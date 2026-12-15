@@ -55,7 +55,7 @@
 .PARAMETER Only
     Comma-separated agent names: only these are installed, updated or checked;
     every other agent is left as it is (state "kept"). The installer passes the
-    agents someone chose, one question each (#311).
+    agents someone chose, one question each.
 #>
 
 [CmdletBinding()]
