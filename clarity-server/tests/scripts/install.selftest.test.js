@@ -177,6 +177,15 @@ maybe('install.ps1 -SelfTest', () => {
       'irm | iex: a run that stops says why, keeps the window open, and leaves its settings as they were',
       'irm | iex: the whole installer runs in a block of its own, and nothing outside Stop-Installer exits',
       'success: a finished install ends with a party popper and Success! Clarity is installed.',
+      // Brett, 2026-12-15 - the page opens only when the Root Session can answer:
+      'root agent: signed in already - ready, nothing asked',
+      'root agent: not signed in - its sign-in is offered (Enter is yes), run, and then it is ready',
+      'root agent: a sign-in that does not take is offered again, until the person says no',
+      'root agent: no one to ask - not signed in, nothing asked or run',
+      'root agent: its program is not installed - not installed, nothing asked',
+      'root agent: not signed in says which agent, its sign-in command, and how to open Clarity after',
+      'root agent: the one this install wrote, else the one projects.json names for root-session, else none',
+      'root agent: checked after the sign-ins and before the page; when it cannot answer, no page and no success line',
       "success: the last line of a finished install, after the closing lines and after -NoSetup's line",
       'agents: Codex is the bridge Clarity runs and the CLI that signs in; each signs in with its own command',
       // An install review: a headless fresh install names its agents and never opens a browser:
