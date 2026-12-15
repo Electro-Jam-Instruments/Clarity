@@ -1590,6 +1590,11 @@ function Invoke-Swap {
         throw "Swap reversed - the old version is back in place"
     }
 
+    # start-clarity.bat and stop-clarity.bat at the top (issue #57): an install
+    # from before them gets them now. Never a reason to undo the update.
+    try { & (Join-Path $StagingPath 'scripts\root-commands.ps1') -Root $InstallPath; Write-Log "start-clarity.bat and stop-clarity.bat are in $InstallPath" }
+    catch { Write-Log "start-clarity.bat and stop-clarity.bat were not written: $_" 'WARN' }
+
     # The service definition at the root keeps this machine's account, PATH and
     # settings. Only its restart policy is brought up to this version's.
     Update-RestartPolicy -XmlPath (Join-Path $InstallPath (Get-ServiceXmlName)) -TemplatePath (Join-Path $StagingPath 'bin\ClarityServer.xml.template')

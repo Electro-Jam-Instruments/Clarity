@@ -755,6 +755,13 @@ function Complete-InstallLayout {
     if (Test-IsJunction $current) { [IO.Directory]::Delete($current, $false) }
     New-Item -ItemType Junction -Path $current -Target $Folder -ErrorAction Stop | Out-Null
     if ((Get-JunctionTarget $current) -ine $Folder.TrimEnd('\')) { throw "$current does not point at $Folder" }
+    # start-clarity.bat and stop-clarity.bat at the top (issue #57), by the
+    # package's own script - with Bypass, as a new Windows refuses script files.
+    # A package from before them has no script: nothing to write.
+    $script_ = Join-Path $Folder 'scripts\root-commands.ps1'
+    if (-not (Test-Path -LiteralPath $script_)) { return }
+    $said = Invoke-Native { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script_ -Root $Root }
+    if ($LASTEXITCODE -ne 0) { Say "[WARN] start-clarity.bat and stop-clarity.bat were not written in ${Root}: $(@($said) -join ' ')" 'Yellow' }
 }
 
 # --- update: ONE path, side by side -----------------------------------------
@@ -1618,6 +1625,18 @@ function Invoke-InstallerSelfTest {
         $kokoroAt = Join-Path $t 'kokoro-install'
         Request-KokoroVoice -Folder $kokoroAt -Why 'install.ps1 -WithKokoro'
         Check '-WithKokoro asks the server for the Kokoro voice: addons\kokoro.wanted in the install' (Test-Path -LiteralPath (Join-Path $kokoroAt 'addons\kokoro.wanted'))
+        # START AND STOP AT THE TOP OF THE INSTALL (issue #57): the two files run
+        # current's start-servers.bat; started by a person it runs in the background.
+        $rcRoot = Join-Path $t 'root-commands'; New-Item -ItemType Directory -Path $rcRoot -Force | Out-Null
+        $null = Invoke-Native { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'scripts\root-commands.ps1') -Root $rcRoot }
+        $startBat = if (Test-Path -LiteralPath (Join-Path $rcRoot 'start-clarity.bat')) { [IO.File]::ReadAllText((Join-Path $rcRoot 'start-clarity.bat')) } else { '' }
+        $stopBat = if (Test-Path -LiteralPath (Join-Path $rcRoot 'stop-clarity.bat')) { [IO.File]::ReadAllText((Join-Path $rcRoot 'stop-clarity.bat')) } else { '' }
+        Check 'top of the install: start-clarity.bat and stop-clarity.bat run current''s start-servers.bat, to start and to stop' (($startBat -match [regex]::Escape('call "%~dp0current\start-servers.bat" %*')) -and ($stopBat -match [regex]::Escape('call "%~dp0current\start-servers.bat" stop')))
+        Check 'top of the install: written when current is pointed at a version, and the installer names start-clarity.bat' (((Get-Command Complete-InstallLayout).Definition -match [regex]::Escape("scripts\root-commands.ps1")) -and ($flow -match [regex]::Escape('To start it, run: `"$root\start-clarity.bat`"')))
+        $batText = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'start-servers.bat'))
+        Check 'start-servers.bat: started by a person it runs in the background (start-background.ps1); stop stops it through server-ports.ps1 -Stop' (($batText -match '(?m)^set "IN_BACKGROUND=1"') -and ($batText -match [regex]::Escape('scripts\start-background.ps1" -Install "%SCRIPT_DIR%"')) -and ($batText -match [regex]::Escape('if /i "%MODE%"=="stop" goto :stop_server')) -and ($batText -match [regex]::Escape('scripts\server-ports.ps1" -Install "%SCRIPT_DIR%" -EnvFile "%ENV_DIR%\.env" -Stop')))
+        $swapText2 = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'scripts\update-swap.ps1'))
+        Check 'top of the install: an update writes them too, after current points at the new version' (($swapText2.IndexOf("scripts\root-commands.ps1') -Root `$InstallPath") -gt $swapText2.IndexOf('Set-Junction -Path $CurrentLink -Target $StagingPath')))
         Check 'start-servers.bat kills nothing by port: only its own earlier server, through scripts\server-ports.ps1' ((@($bat | Where-Object { $_ -match '(?i)netstat|Get-NetTCPConnection' }).Count -eq 0) -and (@($bat | Where-Object { $_ -match '(?i)taskkill' -and $_ -notmatch 'CommandLine -like' }).Count -eq 0) -and (@($bat | Where-Object { $_ -match 'server-ports\.ps1' -and $_ -match '^\s*for /f' }).Count -eq 1) -and (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'scripts\server-ports.ps1')))
 
         # RUN AS `irm ... | iex` (no file), in a window with a new Windows's
@@ -2174,7 +2193,7 @@ function Complete-FreshInstall {
     $code = Join-Path $Path 'current'
     $server = Join-Path $code 'clarity-server'
     $retryInstall = [pscustomobject]@{ Retry = (Get-InstallerCommand); Admin = $false }
-    $retryStart = [pscustomobject]@{ Retry = "& `"$code\start-servers.bat`""; Admin = $false }
+    $retryStart = [pscustomobject]@{ Retry = "& `"$Path\start-clarity.bat`""; Admin = $false }
     $retrySetup = [pscustomobject]@{ Retry = "& `"$code\setup-service.bat`" -ServiceName $ServiceName"; Admin = $true }
     $envFile = Join-Path $Path '.env'
     $accessFile = Get-AccessFilePath -Account $script:ServerAccount -ServerPort $Port
@@ -2475,7 +2494,7 @@ function Install-Clarity {
     }
     if ($NoSetup) {
         if (-not $PackagePath) { Remove-Item -LiteralPath $DownloadFolder -Recurse -Force -ErrorAction SilentlyContinue }
-        Say "Clarity is installed in $root. To start it, run: `"$current\start-servers.bat`""
+        Say "Clarity is installed in $root. To start it, run: `"$root\start-clarity.bat`""
         Say-Success
         return
     }
