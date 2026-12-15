@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.9.10] - 2026-12-15
+
+### Fixed
+- **You can always back out of a sign-in:** an agent's sign-in now opens in its own window. Finish it there, or skip it by closing that window or pressing Escape in the installer. Before, the sign-in ran in the installer's window, and backing out of it left the installer stuck, with Ctrl+C not getting you out.
+- **No means no:** a sign-in you skip isn't offered again.
+
 ## [0.9.9] - 2026-12-15
 
 ### Fixed
