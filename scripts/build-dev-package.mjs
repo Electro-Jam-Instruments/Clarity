@@ -37,12 +37,13 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const PACKAGE_PATHS = [
     'clarity-server/', 'frontend/', 'shared/', 'bin/', 'install.ps1',
     'scripts/update-swap.ps1', 'scripts/update-agents.ps1', 'scripts/preflight-ports.ps1', 'scripts/setup-service.ps1', 'scripts/server-ports.ps1',
+    'scripts/start-background.ps1', 'scripts/root-commands.ps1',
     'start-servers.bat', 'setup-service.bat', 'package.json', 'package-lock.json', '.env.example',
     'LICENSE'
 ];
 // release.yml's own checks on the zip, and what the installer and updater need in it.
 const REQUIRED = ['LICENSE', 'THIRD-PARTY-NOTICES.txt', 'frontend/dist/THIRD-PARTY-NOTICES.txt', 'frontend/dist/index.html', 'frontend/dist/vendor/soundtouchjs/soundtouch.js',
-    'frontend/dist/vendor/soundtouchjs/LICENSE', 'frontend/dist/assets/atkinson-hyperlegible-LICENSE.txt', 'clarity-server/kokoro-addon.json', 'clarity-server/package.json', 'install.ps1', 'scripts/update-swap.ps1', 'scripts/setup-service.ps1', 'scripts/server-ports.ps1'];
+    'frontend/dist/vendor/soundtouchjs/LICENSE', 'frontend/dist/assets/atkinson-hyperlegible-LICENSE.txt', 'clarity-server/kokoro-addon.json', 'clarity-server/package.json', 'install.ps1', 'scripts/update-swap.ps1', 'scripts/setup-service.ps1', 'scripts/server-ports.ps1', 'scripts/start-background.ps1', 'scripts/root-commands.ps1'];
 // Needed to build, not shipped: the licence notices' generator and its texts.
 const BUILD_ONLY = ['scripts/third-party-notices.mjs', 'scripts/licences/'];
 const VERSIONED = ['package.json', 'frontend/package.json', 'clarity-server/package.json'];   // scripts/bump-version.cjs PACKAGE_FILES

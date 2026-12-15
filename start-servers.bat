@@ -2,8 +2,10 @@
 setlocal enabledelayedexpansion
 
 REM Start Clarity. start-servers.bat --help says how. It never opens another
-REM window: the server runs in this console, and says ONE line when it is up
-REM (decisions 5, 19, 24); the detail is in the log file.
+REM window. Started by a person (no mode, or local), Clarity runs in the
+REM background and this says ONE line when it is up, then returns: the window
+REM is the person's again (issue #57). stop stops it. Service, dev and test
+REM run in the foreground, in this console. The detail is in the log files.
 
 REM Get the directory where this batch file is located (removes trailing backslash)
 set "SCRIPT_DIR=%~dp0"
@@ -87,6 +89,7 @@ if /i "%MODE%"=="--help" goto :show_help
 if /i "%MODE%"=="-h" goto :show_help
 if /i "%MODE%"=="/?" goto :show_help
 if /i "%MODE%"=="service" goto :service
+if /i "%MODE%"=="stop" goto :stop_server
 if /i "%MODE%"=="frontend" goto :start_frontend_only
 if /i "%MODE%"=="local" goto :start_local_server
 if /i "%MODE%"=="dev" goto :start_dev_server
@@ -101,7 +104,8 @@ REM ================================================
 :show_help
 echo Usage: start-servers.bat [mode] [-LogLevel error^|warn^|info^|debug^|trace]
 echo.
-echo   (none), local   Start Clarity in this console and open its page
+echo   (none), local   Start Clarity in the background and open its page
+echo   stop            Stop this install's Clarity
 echo   test            A test server on 3003/3403, in this console
 echo   dev             A dev server on 3002/3402 with the Vite page on 5174, in this console
 echo   frontend        Only the Vite page on 5174, for a server already running
@@ -216,6 +220,8 @@ REM decides; never as a service, from the updater or in a test run).
 set "CLARITY_OPEN_PAGE=1"
 REM THE SERVER SERVES THE APP ITSELF (0.7.51): no second process, and no
 REM Vite on an installed machine. A checkout with no built app builds it once.
+REM In the background (scripts\start-background.ps1).
+set "IN_BACKGROUND=1"
 if not exist "%SCRIPT_DIR%\frontend\dist\index.html" (
     echo Building the app once - this checkout has no built copy yet.
     pushd "%SCRIPT_DIR%\frontend"
@@ -253,7 +259,16 @@ set "PROJECTS_ROOT=%PROJECTS_ROOT%\test-projects"
 goto :start_main_server
 
 REM ================================================
-REM MAIN SERVER STARTUP (local, dev, test): in the foreground, in this console
+REM STOP: this install's own server on its ports, by scripts\server-ports.ps1's
+REM rule - a process that is not this install's server is named, never stopped.
+REM ================================================
+:stop_server
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT_DIR%\scripts\server-ports.ps1" -Install "%SCRIPT_DIR%" -EnvFile "%ENV_DIR%\.env" -Stop
+exit /b %errorlevel%
+
+REM ================================================
+REM MAIN SERVER STARTUP (local in the background; dev and test in the
+REM foreground, in this console)
 REM ================================================
 :start_main_server
 REM The ports, and this install's own earlier server stopped - nothing else
@@ -277,6 +292,12 @@ if defined START_VITE (
     set "VITE_SERVER_PORT=%SERVER_PORT%"
     start "" /b cmd /d /c npm run dev -- --port %FRONTEND_PORT%
     popd
+)
+
+REM LOCAL: in the background, and the window is the person's again once it is up.
+if defined IN_BACKGROUND (
+    "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT_DIR%\scripts\start-background.ps1" -Install "%SCRIPT_DIR%" -Port !SERVER_PORT! -LogDir "%LOG_DIR%"
+    exit /b !errorlevel!
 )
 
 pushd "%SCRIPT_DIR%\clarity-server"

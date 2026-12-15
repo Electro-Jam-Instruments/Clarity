@@ -25,11 +25,15 @@
     behind by a crash. Anything else holding a port is named, nothing is
     stopped, and the start is refused.
 
+    -Stop (start-servers.bat stop, stop-clarity.bat): stops this install's own
+    server on its ports, by the same rule, and says what it did. A process that
+    is not this install's server is named and left running.
+
     Dot-sourced with no -Install, it only defines its functions (the setup
     self-test, scripts\setup-service.ps1 -SelfTest, checks them with stand-ins
     for the port list and for stopping a process).
 #>
-param([string]$Install = '', [string]$EnvFile = '')
+param([string]$Install = '', [string]$EnvFile = '', [switch]$Stop)
 
 # One setting's value from an .env file, or ''.
 function Get-EnvFileValue {
@@ -129,10 +133,32 @@ function Clear-StartPorts {
     return ''
 }
 
+# Stop this install's own server on its ports: the lines that say what was
+# done. Only a listener proven to be this install's server is stopped.
+function Stop-OwnServer {
+    param([int[]]$Ports, [string]$Install)
+    $own = [ordered]@{}; $lines = @()
+    foreach ($port in $Ports) {
+        foreach ($id in (Get-PortListener -Port $port)) {
+            $p = Get-ProcessById -Id $id
+            if (Test-OwnServerProcess -Process $p -Install $Install) { $own["$id"] = $true; continue }
+            $what = if ($p) { "$($p.Name) (process $id)" } else { "process $id" }
+            $lines += "Port $port is used by $what, not this install's Clarity, so it was left running."
+        }
+    }
+    foreach ($id in $own.Keys) { Stop-ListenerProcess -Id ([int]$id) }
+    $first = if ($own.Count) { "Clarity on port $($Ports[0]) was stopped." } else { "Clarity is not running on port $($Ports[0])." }
+    return , (@($first) + $lines)
+}
+
 if ($Install) {
     $Install = $Install.TrimEnd('\')
     $ports = Get-StartPorts -Install $Install -EnvFile $EnvFile -EnvServerPort $env:SERVER_PORT -EnvHttpsPort $env:HTTPS_PORT -EnvRole $env:CLARITY_ROLE
     if ($ports.Refusal) { [Console]::Error.WriteLine("[ERROR] $($ports.Refusal)"); exit 1 }
+    if ($Stop) {
+        foreach ($line in (Stop-OwnServer -Ports @($ports.Server, $ports.Https) -Install $Install)) { Write-Output $line }
+        exit 0
+    }
     $refusal = Clear-StartPorts -Ports @($ports.Server, $ports.Https) -Install $Install
     if ($refusal) { [Console]::Error.WriteLine("[ERROR] $refusal"); exit 1 }
     Write-Output "$($ports.Server) $($ports.Https)"

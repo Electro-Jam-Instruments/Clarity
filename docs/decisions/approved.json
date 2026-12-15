@@ -216,6 +216,38 @@
       "approved_by": "Brett",
       "date": "2026-12-15",
       "note": "Brett, 2026-12-15: i noticed tah the mesage \"I'll be back when it's done.\" siets on thhe same ine as \"inilligin now. This can take a few mintues;  fesl like we hsold have these on diffrent linkes"
+    },
+    {
+      "id": "39a23736a6c8",
+      "file": "install.ps1",
+      "summary": "what is shown: install.ps1 line 764: now \"if ($LASTEXITCODE -ne 0) { Say \"[WARN] start-clarity.bat and stop-clarity.bat were not written in...\"",
+      "approved_by": "Brett",
+      "date": "2026-12-15",
+      "note": "Brett approved the #57 design (background start, stop command, start-clarity.bat and stop-clarity.bat at the top of the install, the wording): \"yes, i like that a lot\". Bug report: \"to get back to the powershell i need to ctrl + c .. can we look at fixing that\""
+    },
+    {
+      "id": "4bd3cb80feed",
+      "file": "install.ps1",
+      "summary": "what is shown: install.ps1 line 2497: now \"Say \"Clarity is installed in $root. To start it, run: `\"$root\\start-clarity.bat`\"\"\", was \"Say \"Clarity is installed in $root. To start it, run: `\"$current\\start-servers.bat`\"\"\"",
+      "approved_by": "Brett",
+      "date": "2026-12-15",
+      "note": "Brett approved the #57 design (background start, stop command, start-clarity.bat and stop-clarity.bat at the top of the install, the wording): \"yes, i like that a lot\". Bug report: \"to get back to the powershell i need to ctrl + c .. can we look at fixing that\""
+    },
+    {
+      "id": "e7285c8f9f2e",
+      "file": "scripts/update-swap.ps1",
+      "summary": "what is shown: scripts/update-swap.ps1 line 1595: now \"try { & (Join-Path $StagingPath 'scripts\\root-commands.ps1') -Root $InstallPath; Write-Log \"start...\" and 1 more lines",
+      "approved_by": "Brett",
+      "date": "2026-12-15",
+      "note": "Brett approved the #57 design (background start, stop command, start-clarity.bat and stop-clarity.bat at the top of the install, the wording): \"yes, i like that a lot\". Bug report: \"to get back to the powershell i need to ctrl + c .. can we look at fixing that\""
+    },
+    {
+      "id": "4c6f102e6026",
+      "file": "start-servers.bat",
+      "summary": "what is shown: start-servers.bat line 107: now \"echo   (none), local   Start Clarity in the background and open its page\" and 1 more lines, was \"echo   (none), local   Start Clarity in this console and open its page\"",
+      "approved_by": "Brett",
+      "date": "2026-12-15",
+      "note": "Brett approved the #57 design (background start, stop command, start-clarity.bat and stop-clarity.bat at the top of the install, the wording): \"yes, i like that a lot\". Bug report: \"to get back to the powershell i need to ctrl + c .. can we look at fixing that\""
     }
   ]
 }
