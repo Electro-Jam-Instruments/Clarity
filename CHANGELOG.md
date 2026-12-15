@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.9.8] - 2026-12-15
+
+### Fixed
+- **Clarity opens only when its Root Session can answer:** a new install checks that the Root Session's agent is installed and signed in before it opens the page. If it isn't signed in, the installer offers the sign-in again. If it still can't be used, the installer says what to do instead of opening a page that can't answer.
+
+### Changed
+- **Easier to hear:** "Installing now. This can take a few minutes." and "I'll be back when it's done." are now two lines.
+
 ## [0.9.7] - 2026-12-15
 
 ### Fixed

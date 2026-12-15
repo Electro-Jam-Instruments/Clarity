@@ -200,6 +200,22 @@
       "approved_by": "Brett",
       "date": "2026-12-15",
       "note": "Brett, 2026-12-15: yes it is ok to chagne the string (the Node.js message; the other three lines keep their words, only exit became Stop-Installer)"
+    },
+    {
+      "id": "210f74a7b4e8",
+      "file": "install.ps1",
+      "summary": "what is shown: install.ps1 line 2495: now \"Write-Error (Get-RootAgentNotReadyText -Agent $rootNow -State $rootState -OpenCommand \"& `\"$curre...\"",
+      "approved_by": "Brett",
+      "date": "2026-12-15",
+      "note": "Brett, 2026-12-15: we cannot launch into the app without having a logged in root session so we need to work on manging that better ... this is needed -- can we file the isntaller bug and work on it and get ti dpelooyed"
+    },
+    {
+      "id": "0309f448f379",
+      "file": "install.ps1",
+      "summary": "what is shown: install.ps1 line 2385: now \"Say 'Installing now. This can take a few minutes.'\" and 1 more lines, was \"Say \"Installing now. This can take a few minutes; I'll be back when it's done.\"\"",
+      "approved_by": "Brett",
+      "date": "2026-12-15",
+      "note": "Brett, 2026-12-15: i noticed tah the mesage \"I'll be back when it's done.\" siets on thhe same ine as \"inilligin now. This can take a few mintues;  fesl like we hsold have these on diffrent linkes"
     }
   ]
 }
