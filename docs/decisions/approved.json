@@ -144,6 +144,62 @@
       "approved_by": "Brett",
       "date": "2026-12-14",
       "note": "Brett 2026-12-14: 'drop anyting with the .io page now - that was for when we created a WPA and we are not doing that now'"
+    },
+    {
+      "id": "8570942e6480",
+      "file": "install.ps1",
+      "summary": "what is shown: install.ps1 line 410: now \"Say \"You didn't pick an agent. Clarity needs at least one, so here are the questions again.\" 'Yel...\"",
+      "approved_by": "Brett",
+      "date": "2026-12-15",
+      "note": "Brett, 2026-12-15: can we note tot them that no getn was selected and reestart the selection so that we knwo ther eis one agent ?"
+    },
+    {
+      "id": "02e1e0e06b86",
+      "file": "install.ps1",
+      "summary": "what is shown: install.ps1 line 2198: now \"Say \"$([char]::ConvertFromUtf32(0x1F389)) Success! Clarity is installed.\" 'Green'\"",
+      "approved_by": "Brett",
+      "date": "2026-12-15",
+      "note": "Brett, 2026-12-15: our final message if sucess shold be a party popper emoji and success message or soething like that that w can do in the console"
+    },
+    {
+      "id": "aa1123bb5142",
+      "file": "install.ps1",
+      "summary": "what is shown: install.ps1 line 2257: now \"Write-Error \"No agent was picked, so nothing was installed. Clarity needs at least one: Claude Co...\"",
+      "approved_by": "Brett",
+      "date": "2026-12-15",
+      "note": "Brett, 2026-12-15: We shold acually default all of the to no and let the suer pick -- if they picke dnothing error out and let them now they picked nothing that way we are not puttin thigns on their tysem they do not want"
+    },
+    {
+      "id": "644c094ae628",
+      "file": "install.ps1",
+      "summary": "what is shown: install.ps1 line 2308: now \"if (-not $wingetOk) { Write-Error \"Node.js was not installed: winget could not install it. This h...\" and 1 more lines, was \"if (-not (Test-NodeOk)) { Write-Error \"Node.js was installed but is not on PATH yet. Close and re...\"",
+      "approved_by": "Brett",
+      "date": "2026-12-15",
+      "note": "Brett, 2026-12-15: yes it is ok to chagne the string (the Node.js message; the other three lines keep their words, only exit became Stop-Installer)"
+    },
+    {
+      "id": "353a249a661b",
+      "file": "install.ps1",
+      "summary": "what is shown: install.ps1 line 2465: now \"try { $found = Find-ExistingInstall (Get-InstallPlace -Given $InstallPath -ScriptPath $InstallerF...\", was \"try { $found = Find-ExistingInstall (Get-InstallPlace -Given $InstallPath -ScriptPath $InstallerF...\"",
+      "approved_by": "Brett",
+      "date": "2026-12-15",
+      "note": "Brett, 2026-12-15: yes it is ok to chagne the string (the Node.js message; the other three lines keep their words, only exit became Stop-Installer)"
+    },
+    {
+      "id": "4ff8556ff173",
+      "file": "install.ps1",
+      "summary": "what is shown: install.ps1 line 2467: now \"try { Register-SignInStart $found } catch { Say \"[ERROR] Clarity could not be set to start when y...\", was \"try { Register-SignInStart $found } catch { Say \"[ERROR] Clarity could not be set to start when y...\"",
+      "approved_by": "Brett",
+      "date": "2026-12-15",
+      "note": "Brett, 2026-12-15: yes it is ok to chagne the string (the Node.js message; the other three lines keep their words, only exit became Stop-Installer)"
+    },
+    {
+      "id": "4755a84d89b3",
+      "file": "install.ps1",
+      "summary": "what is shown: install.ps1 line 2477: now \"try { $found = Find-ExistingInstall $place } catch { Say $_.Exception.Message 'Red'; Stop-Install...\" and 1 more lines, was \"try { $found = Find-ExistingInstall $place } catch { Say $_.Exception.Message 'Red'; exit 1 }\"",
+      "approved_by": "Brett",
+      "date": "2026-12-15",
+      "note": "Brett, 2026-12-15: yes it is ok to chagne the string (the Node.js message; the other three lines keep their words, only exit became Stop-Installer)"
     }
   ]
 }

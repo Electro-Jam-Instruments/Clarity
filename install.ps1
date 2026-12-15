@@ -136,12 +136,18 @@ param(
     [switch]$NoKokoro
 )
 
+# THE WHOLE INSTALLER RUNS IN A BLOCK OF ITS OWN. Run as `irm ... | iex`, it runs
+# in the person's own PowerShell: what it sets ($ErrorActionPreference, its
+# functions, its own Write-Error) stays in this block and not in their window.
+# The block's own $PSBoundParameters is empty, so the script's comes in as $Bound.
+& { param($Bound)
+
 $ErrorActionPreference = "Stop"
 
 # The install root: the one given, else found (an install already here) or asked.
 $InstallPathGiven = [bool]$InstallPath
 # -InstallAgents given (even "none") names a fresh install's agents; "none" adds nothing anywhere.
-$InstallAgentsGiven = $PSBoundParameters.ContainsKey('InstallAgents')
+$InstallAgentsGiven = [bool]($Bound -and $Bound.ContainsKey('InstallAgents'))
 if ($InstallAgents -eq 'none') { $InstallAgents = '' }
 if ($Service -and -not $ServiceName) { $ServiceName = switch ($Role) { 'dev' { 'ClarityServer-dev' } 'test' { 'ClarityServer-test' } default { 'ClarityServer' } } }
 
@@ -157,7 +163,7 @@ $VersionUrl = "$BaseUrl/VERSION"
 $DownloadFolder = Join-Path $env:TEMP 'clarity-downloads'
 # How this installer was run, so a setup that did not finish can say how to run it again.
 $InstallerFile = $PSCommandPath
-$InstallerOptions = $PSBoundParameters
+$InstallerOptions = if ($Bound) { $Bound } else { @{} }
 
 # Enable TLS 1.2 for HTTPS requests
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -377,8 +383,9 @@ function Get-AgentSignInCommand {
 }
 
 # THE AGENT QUESTIONS (decisions 2 and 6): the ones already installed named in
-# one line; each other one asked, naming its maker's terms, default yes. A run
-# that cannot ask (-Yes, no console) takes the default, and still says the terms.
+# one line; each other one asked, naming its maker's terms, default NO: nothing
+# goes on the computer that the person didn't pick. A run that cannot ask (-Yes,
+# no console) takes the default, and still says the terms.
 # -Named (from -InstallAgents): exactly those, none asked; each still says its terms.
 function Select-Agents {
     param([object[]]$Have = @(), [switch]$Given, [object[]]$Named = @())
@@ -387,7 +394,21 @@ function Select-Agents {
     foreach ($a in @($InstallerAgents | Where-Object { @($Have | ForEach-Object { $_.Key }) -notcontains $_.Key })) {
         if ($Given -and @($Named | ForEach-Object { $_.Key }) -notcontains $a.Key) { continue }
         Say "$($a.Label) is $($a.Maker)'s software, used under $($a.Maker)'s terms."
-        if ($Given -or (Read-YesNo "Install $($a.Label)?" $true)) { $chosen += $a }
+        if ($Given -or (Read-YesNo "Install $($a.Label)?" $false)) { $chosen += $a }
+    }
+    return , $chosen
+}
+
+# AT LEAST ONE AGENT (Brett, 2026-12-15): Clarity does nothing without one. With
+# none here and none picked, it says so and asks the questions again until one
+# is. A run that cannot ask gets $null: the installer stops before anything changes.
+function Select-AgentsUntilOne {
+    param([object[]]$Have = @())
+    $chosen = Select-Agents -Have $Have
+    while (-not (@($Have).Count + @($chosen).Count)) {
+        if (-not (Test-CanAsk)) { return $null }
+        Say "You didn't pick an agent. Clarity needs at least one, so here are the questions again." 'Yellow'
+        $chosen = Select-Agents -Have $Have
     }
     return , $chosen
 }
@@ -1200,7 +1221,7 @@ function Invoke-InstallerSelfTest {
             function Invoke-WithoutClaritySettings { param([scriptblock]$Run) & $Run }
             function Invoke-Native { param([scriptblock]$Command)
                 $text = $Command.ToString()
-                if ($text -notmatch 'npm ci') { $global:LASTEXITCODE = 1; return '[ERROR] The download of https://example.invalid/WinSW-x64.exe did not finish after 4 tries (the connection closed).' }
+                if ($text -notmatch 'npm\.cmd ci') { $global:LASTEXITCODE = 1; return '[ERROR] The download of https://example.invalid/WinSW-x64.exe did not finish after 4 tries (the connection closed).' }
                 $global:LASTEXITCODE = 0; return 'npm ci ok' }
             $ServiceName = 'ClarityServer-selftest'; $Port = 39390
             $InstallerFile = 'C:\scratch\install.ps1'; $InstallerOptions = @{ ServiceName = 'ClarityServer-selftest' }
@@ -1239,7 +1260,11 @@ function Invoke-InstallerSelfTest {
             $nsAccess = Get-Content -LiteralPath (Join-Path $ns 'profile\.clarity-server\access-3011.json') -Raw | ConvertFrom-Json
             Check '-NoSetup: the .env and the access file are written, and nothing is started (no process, no service)' (($null -eq $left) -and ($nsEnv -contains 'SERVER_PORT=3011') -and ($nsEnv -contains 'CLARITY_ROLE=test') -and ($nsEnv -contains 'CLARITY_ACCESS=locked') -and ($nsAccess.listen -eq 'this-computer') -and ($nsAccess.server_id -eq (Get-EnvValue $nsEnv 'CLARITY_SERVER_ID')) -and ($script:started.Count -eq 0))
         }
-        Check '-NoSetup: the packages and the first run''s settings come before it stops, and the page after' (($flow.IndexOf('npm ci') -gt 0) -and ($flow.IndexOf('npm ci') -lt $flow.IndexOf('Complete-FreshInstall -Path')) -and ($flow.IndexOf('Complete-FreshInstall -Path') -lt $flow.IndexOf('To start it, run:')) -and ($flow.IndexOf('To start it, run:') -lt $flow.IndexOf('Open-FirstPage -Path')))
+        Check 'agents: with none picked, the install stops before anything changes' (($flow.IndexOf('Select-AgentsUntilOne -Have') -gt 0) -and ($flow.IndexOf("No agent was picked") -gt $flow.IndexOf('Select-AgentsUntilOne -Have')) -and ($flow.IndexOf("No agent was picked") -lt $flow.IndexOf("Installing now.")))
+        Check 'npm: the packages are installed with npm.cmd - npm.ps1 is refused under a new Windows''s Restricted policy' (($flow -match [regex]::Escape('& npm.cmd ci --omit=dev')) -and ($flow -notmatch '&\s*npm\s'))
+        Check 'node: a winget that could not install Node.js says so, not "not on PATH yet"' (($flow.IndexOf('$wingetOk = Invoke-Winget -Verb install -Id ''OpenJS.NodeJS.LTS''') -gt 0) -and ($flow.IndexOf('Node.js was not installed: winget could not install it.') -gt $flow.IndexOf('$wingetOk = Invoke-Winget')) -and ($flow.IndexOf('Node.js was not installed: winget could not install it.') -lt $flow.IndexOf('Node.js was installed but is not on PATH yet')))
+        Check 'success: the last line of a finished install, after the closing lines and after -NoSetup''s line' (($flow.IndexOf('Say-Success') -gt $flow.IndexOf('To start it, run:')) -and ($flow.LastIndexOf('Say-Success') -gt $flow.IndexOf('Get-ClosingLines -ServerPort $Port')))
+        Check '-NoSetup: the packages and the first run''s settings come before it stops, and the page after' (($flow.IndexOf('npm.cmd ci') -gt 0) -and ($flow.IndexOf('npm.cmd ci') -lt $flow.IndexOf('Complete-FreshInstall -Path')) -and ($flow.IndexOf('Complete-FreshInstall -Path') -lt $flow.IndexOf('To start it, run:')) -and ($flow.IndexOf('To start it, run:') -lt $flow.IndexOf('Open-FirstPage -Path')))
 
         # THE SIGN-INS FIRST, THEN THE PAGE: the
         # agents need signing in before Clarity is any use. The pairing link is made
@@ -1308,13 +1333,25 @@ function Invoke-InstallerSelfTest {
             Check 'questions: a run that cannot ask (-Yes, no console) takes each default without asking' ((Read-YesNo 'E?' $true) -and -not (Read-YesNo 'F?' $false) -and ($script:asked.Count -eq 0))
 
             # The agents: found ones named once; each other one asked with its maker's terms.
-            $script:said = @(); $script:asked = @(); $script:console = $true; $script:answers = @('', 'n', '')
+            $script:said = @(); $script:asked = @(); $script:console = $true; $script:answers = @('y', 'n', '')
             $picked = Select-Agents -Have @($InstallerAgents | Where-Object { $_.Key -eq 'claude' })
             Check 'agents: those installed are named in one line and not asked' (($script:said[0] -ceq 'Found Claude Code, already installed.') -and -not ($script:asked -match 'Claude Code'))
-            Check 'agents: one question each, naming its maker''s terms, default yes' ((($script:said | Select-Object -Skip 1) -join '|') -ceq "Codex is OpenAI's software, used under OpenAI's terms.|GitHub Copilot CLI is GitHub's software, used under GitHub's terms.|Grok is xAI's software, used under xAI's terms." -and (($script:asked -join '|') -ceq 'Install Codex? Default is yes|Install GitHub Copilot CLI? Default is yes|Install Grok? Default is yes') -and ((@($picked | ForEach-Object { $_.Key }) -join ',') -eq 'codex,grok'))
+            Check 'agents: one question each, naming its maker''s terms, default no' ((($script:said | Select-Object -Skip 1) -join '|') -ceq "Codex is OpenAI's software, used under OpenAI's terms.|GitHub Copilot CLI is GitHub's software, used under GitHub's terms.|Grok is xAI's software, used under xAI's terms." -and (($script:asked -join '|') -ceq 'Install Codex? Default is no|Install GitHub Copilot CLI? Default is no|Install Grok? Default is no') -and ((@($picked | ForEach-Object { $_.Key }) -join ',') -eq 'codex'))
             $script:said = @(); $script:asked = @(); $script:console = $false
             $all = Select-Agents -Have @()
-            Check 'agents: a run that cannot ask (-Yes) takes the default, yes, and still says each maker''s terms' (((@($all | ForEach-Object { $_.Key }) -join ',') -eq 'claude,codex,copilot,grok') -and ($script:asked.Count -eq 0) -and (@($script:said | Where-Object { $_ -like "*'s software, used under *'s terms." }).Count -eq 4))
+            Check 'agents: a run that cannot ask (-Yes) takes the default, no, and still says each maker''s terms' ((@($all).Count -eq 0) -and ($script:asked.Count -eq 0) -and (@($script:said | Where-Object { $_ -like "*'s software, used under *'s terms." }).Count -eq 4))
+            # At least one agent: none picked says so and asks again; a run that cannot ask gets $null.
+            $script:said = @(); $script:asked = @(); $script:console = $true; $script:answers = @('', '', '', '', 'y', '', '', '')
+            $again = Select-AgentsUntilOne -Have @()
+            Check 'agents: none picked says so and asks the questions again, until one is picked' (((@($again | ForEach-Object { $_.Key }) -join ',') -eq 'claude') -and ($script:asked.Count -eq 8) -and (@($script:said | Where-Object { $_ -ceq "You didn't pick an agent. Clarity needs at least one, so here are the questions again." }).Count -eq 1))
+            $script:said = @(); $script:asked = @(); $script:answers = @('n', 'n', 'n')
+            $kept = Select-AgentsUntilOne -Have @($InstallerAgents | Where-Object { $_.Key -eq 'claude' })
+            Check 'agents: one already installed is enough - none picked is fine, and nothing is asked again' ((@($kept).Count -eq 0) -and ($null -ne $kept) -and ($script:asked.Count -eq 3))
+            $script:said = @(); $script:asked = @(); $script:console = $false
+            Check 'agents: a run that cannot ask, with none picked, gets nothing to install (the installer stops)' (($null -eq (Select-AgentsUntilOne -Have @())) -and ($script:asked.Count -eq 0))
+            $script:said = @()
+            Say-Success
+            Check 'success: a finished install ends with a party popper and Success! Clarity is installed.' ((@($script:said) -join '|') -ceq "$([char]::ConvertFromUtf32(0x1F389)) Success! Clarity is installed.")
             Check 'agents: Codex is the bridge Clarity runs and the CLI that signs in; each signs in with its own command' ((($InstallerAgents | Where-Object { $_.Key -eq 'codex' }).Names -eq 'codex-acp,codex') -and ((Get-AgentSignInCommand ($InstallerAgents | Where-Object { $_.Key -eq 'codex' })) -eq 'codex') -and ((($InstallerAgents | Where-Object { $_.Key -eq 'claude' }).SignIn -join ' ') -eq 'auth login'))
 
             # -InstallAgents on a fresh install: exactly those named, none asked, even with a console.
@@ -1328,7 +1365,7 @@ function Invoke-InstallerSelfTest {
             $why = ''; try { $null = Get-NamedAgents 'claude,gh' } catch { $why = $_.Exception.Message }
             Check 'agents: -InstallAgents with any other name is refused, before anything changes' ($why -ceq '-InstallAgents takes claude, codex, copilot, grok or none on a new install, not gh. Nothing was changed.')
             $fresh = (Get-Command Install-Clarity).Definition
-            Check 'agents: -InstallAgents is read on the fresh-install path only, before the first question' (($fresh.IndexOf('Get-NamedAgents') -gt $fresh.IndexOf('Update-Existing')) -and ($fresh.IndexOf('Get-NamedAgents') -lt $fresh.IndexOf("Read-YesNo 'Install Clarity in")) -and ($fresh -match [regex]::Escape('Select-Agents -Have $have -Given:$InstallAgentsGiven -Named $named')))
+            Check 'agents: -InstallAgents is read on the fresh-install path only, before the first question' (($fresh.IndexOf('Get-NamedAgents') -gt $fresh.IndexOf('Update-Existing')) -and ($fresh.IndexOf('Get-NamedAgents') -lt $fresh.IndexOf("Read-YesNo 'Install Clarity in")) -and ($fresh -match [regex]::Escape('elseif ($InstallAgentsGiven) { Select-Agents -Have $have -Given -Named $named }')))
 
             # THE ROOT SESSION'S AGENT (Brett, 2026-12-13): written into a fresh install's projects.json.
             $byKey = { param([string[]]$Keys) , @($InstallerAgents | Where-Object { $Keys -contains $_.Key }) }
@@ -1492,6 +1529,17 @@ function Invoke-InstallerSelfTest {
         Request-KokoroVoice -Folder $kokoroAt -Why 'install.ps1 -WithKokoro'
         Check '-WithKokoro asks the server for the Kokoro voice: addons\kokoro.wanted in the install' (Test-Path -LiteralPath (Join-Path $kokoroAt 'addons\kokoro.wanted'))
         Check 'start-servers.bat kills nothing by port: only its own earlier server, through scripts\server-ports.ps1' ((@($bat | Where-Object { $_ -match '(?i)netstat|Get-NetTCPConnection' }).Count -eq 0) -and (@($bat | Where-Object { $_ -match '(?i)taskkill' -and $_ -notmatch 'CommandLine -like' }).Count -eq 0) -and (@($bat | Where-Object { $_ -match 'server-ports\.ps1' -and $_ -match '^\s*for /f' }).Count -eq 1) -and (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'scripts\server-ports.ps1')))
+
+        # RUN AS `irm ... | iex` (no file), in a window with a new Windows's
+        # Restricted policy: a run that stops leaves the window open, with its
+        # message, its exit code in $LASTEXITCODE, and the window's own settings
+        # (ErrorActionPreference, Write-Error) as they were.
+        if ($PSCommandPath) {
+            $probe = "& ([scriptblock]::Create([IO.File]::ReadAllText('$PSCommandPath'))) -Update -InstallPath '$t\nothing-here'; 'AFTER|' + `$LASTEXITCODE + '|' + `$ErrorActionPreference + '|' + (Get-Command Write-Error).CommandType"
+            $out = @(Invoke-Native { & powershell.exe -NoProfile -ExecutionPolicy Restricted -Command $probe }) | ForEach-Object { "$_" }
+            Check 'irm | iex: a run that stops says why, keeps the window open, and leaves its settings as they were' ((@($out | Where-Object { $_ -match 'No Clarity install was found' }).Count -eq 1) -and ($out -contains 'AFTER|1|Continue|Cmdlet'))
+            Check 'irm | iex: the whole installer runs in a block of its own, and nothing outside Stop-Installer exits' (($flow -ne $null) -and ([IO.File]::ReadAllText($PSCommandPath) -match '(?m)^& \{ param\(\$Bound\)\s*$') -and ([IO.File]::ReadAllText($PSCommandPath) -match '(?m)^\} \$PSBoundParameters\s*$') -and (@([IO.File]::ReadAllLines($PSCommandPath) | Where-Object { $_ -match '^\s*[^#].*\bexit\s+[\d($]' -and $_ -notmatch 'if \(\$PSCommandPath\) \{ exit \$Code \}' -and $_ -notmatch "Check '" -and $_ -notmatch 'Detail "exit' }).Count -eq 0))
+        }
     } finally {
         foreach ($d in @(Get-ChildItem -LiteralPath $t -Directory -Force -ErrorAction SilentlyContinue)) {
             if (Test-IsJunction $d.FullName) { [IO.Directory]::Delete($d.FullName, $false) }
@@ -2144,6 +2192,12 @@ function Find-ExistingInstall {
 }
 
 # THE CLOSING LINES (decision 10), in order; (4) and (5) only when they apply.
+# The last line of an install that finished. The party popper is made from its
+# code point: this file is read as ANSI when run from disk by Windows PowerShell.
+function Say-Success {
+    Say "$([char]::ConvertFromUtf32(0x1F389)) Success! Clarity is installed." 'Green'
+}
+
 function Get-ClosingLines {
     param([int]$ServerPort, [string[]]$NotSignedIn = @(), [string]$SignInCommand = '')
     $lines = @(
@@ -2197,7 +2251,12 @@ function Install-Clarity {
 
     # The agents (not with -NoSetup, which lays out Clarity only, not started).
     $have = @($InstallerAgents | Where-Object { Test-AgentInstalled $_ })
-    $chosen = if ($NoSetup) { @() } else { Select-Agents -Have $have -Given:$InstallAgentsGiven -Named $named }
+    # -InstallAgents names them (none is a choice made on purpose); else asked until one is picked.
+    $chosen = if ($NoSetup) { @() } elseif ($InstallAgentsGiven) { Select-Agents -Have $have -Given -Named $named } else { Select-AgentsUntilOne -Have $have }
+    if ($null -eq $chosen) {
+        Write-Error "No agent was picked, so nothing was installed. Clarity needs at least one: Claude Code, Codex, GitHub Copilot CLI or Grok. Name one with -InstallAgents, or run this again where you can answer the questions."
+        return
+    }
     # The Root Session's agent, unless the projects folder already has its projects.json.
     $rootAgent = $null
     if (-not (Test-Path -LiteralPath (Join-Path $projectsPath 'projects.json'))) {
@@ -2240,8 +2299,15 @@ function Install-Clarity {
 
     if ($installNode) {
         Say 'Installing Node.js.'
-        [void](Invoke-Winget -Verb install -Id 'OpenJS.NodeJS.LTS')
-        if (-not (Test-NodeOk)) { Write-Error "Node.js was installed but is not on PATH yet. Close and reopen PowerShell, then run this again. Details: $script:InstallLog"; return }
+        # winget's own answer says which of the two it was: Node's installer is
+        # machine-wide, so a declined administrator prompt, an account that can't
+        # install programs, or a winget still setting itself up after a first
+        # sign-in all end here without Node.
+        $wingetOk = Invoke-Winget -Verb install -Id 'OpenJS.NodeJS.LTS'
+        if (-not (Test-NodeOk)) {
+            if (-not $wingetOk) { Write-Error "Node.js was not installed: winget could not install it. This happens when the administrator prompt is declined, when this account can't install programs, or while winget is still setting itself up after a first sign-in. Install Node.js 20 or later from https://nodejs.org, then run this again. Details: $script:InstallLog"; return }
+            Write-Error "Node.js was installed but is not on PATH yet. Close and reopen PowerShell, then run this again. Details: $script:InstallLog"; return
+        }
     }
     if ($installGit) {
         Say 'Installing Git.'
@@ -2302,7 +2368,7 @@ function Install-Clarity {
     if ($rootAgent -and (Write-RootSession -ProjectsPath $projectsPath -Agent $rootAgent)) { Write-Detail "projects.json written: the Root Session runs $($rootAgent.Label)." }
 
     Say 'Installing packages.'
-    $out = Invoke-Native { Push-Location -LiteralPath (Join-Path $current 'clarity-server'); try { & npm ci --omit=dev --no-audit --no-fund --loglevel=error } finally { Pop-Location } }
+    $out = Invoke-Native { Push-Location -LiteralPath (Join-Path $current 'clarity-server'); try { & npm.cmd ci --omit=dev --no-audit --no-fund --loglevel=error } finally { Pop-Location } }
     Write-Detail (@($out) -join "`n")
     if ($LASTEXITCODE -ne 0) { Write-Error "npm ci failed in clarity-server:`n$(@($out) -join "`n")"; Write-NotFinished -What 'install' -Retry (Get-InstallerCommand); return }
 
@@ -2320,6 +2386,7 @@ function Install-Clarity {
     if ($NoSetup) {
         if (-not $PackagePath) { Remove-Item -LiteralPath $DownloadFolder -Recurse -Force -ErrorAction SilentlyContinue }
         Say "Clarity is installed in $root. To start it, run: `"$current\start-servers.bat`""
+        Say-Success
         return
     }
     if ($startAtSignIn) {
@@ -2341,6 +2408,7 @@ function Install-Clarity {
     if (-not $PackagePath) { Remove-Item -LiteralPath $DownloadFolder -Recurse -Force -ErrorAction SilentlyContinue }
     $signInCommand = if ($startAtSignIn -or $ServiceName) { '' } else { Get-SignInStartCommand $root }
     foreach ($line in (Get-ClosingLines -ServerPort $Port -NotSignedIn $notSignedIn -SignInCommand $signInCommand)) { Say $line }
+    Say-Success
 }
 
 # AN INSTALL THAT IS ALREADY HERE (decisions 14, 17, 18): what would be updated
@@ -2379,17 +2447,26 @@ function Update-Existing {
     $script:AgentsOnlyRun = -not $withClarity
     return (Invoke-SideBySideUpdate -Path $Root)
 }
+# Leave with an exit code. Run from a file, that is exit. Run as `irm ... | iex`,
+# exit would close the person's PowerShell window, and with it the message that
+# says what went wrong: the code is left in $LASTEXITCODE and the block returns.
+function Stop-Installer {
+    param([int]$Code)
+    if ($PSCommandPath) { exit $Code }
+    $global:LASTEXITCODE = $Code
+}
+
 # Run: self-test, start at sign-in, update, or install.
 if ($SelfTest) {
-    exit (Invoke-InstallerSelfTest)
+    Stop-Installer (Invoke-InstallerSelfTest); return
 }
 if ($StartAtSignIn -and -not $Update) {
     # On an install that is already there, -StartAtSignIn only turns that on.
-    try { $found = Find-ExistingInstall (Get-InstallPlace -Given $InstallPath -ScriptPath $InstallerFile) } catch { Say $_.Exception.Message 'Red'; exit 1 }
+    try { $found = Find-ExistingInstall (Get-InstallPlace -Given $InstallPath -ScriptPath $InstallerFile) } catch { Say $_.Exception.Message 'Red'; Stop-Installer 1; return }
     if ($found) {
-        try { Register-SignInStart $found } catch { Say "[ERROR] Clarity could not be set to start when you sign in: $($_.Exception.Message)" 'Red'; exit 1 }
+        try { Register-SignInStart $found } catch { Say "[ERROR] Clarity could not be set to start when you sign in: $($_.Exception.Message)" 'Red'; Stop-Installer 1; return }
         Say "Clarity in $found will start when you sign in."
-        exit 0
+        Stop-Installer 0; return
     }
 }
 if ($Update -or $AgentsOnly) {
@@ -2397,11 +2474,13 @@ if ($Update -or $AgentsOnly) {
     # from -PackagePath), so an old copy of this script still updates with the
     # current logic.
     $place = Get-InstallPlace -Given $InstallPath -ScriptPath $InstallerFile
-    try { $found = Find-ExistingInstall $place } catch { Say $_.Exception.Message 'Red'; exit 1 }
-    if (-not $found) { Say "No Clarity install was found in $place. Nothing was changed." 'Red'; exit 1 }
+    try { $found = Find-ExistingInstall $place } catch { Say $_.Exception.Message 'Red'; Stop-Installer 1; return }
+    if (-not $found) { Say "No Clarity install was found in $place. Nothing was changed." 'Red'; Stop-Installer 1; return }
     if ($AgentsOnly) { $script:AgentsOnlyRun = $true }
-    exit (Invoke-SideBySideUpdate -Path $found)
+    Stop-Installer (Invoke-SideBySideUpdate -Path $found); return
 }
 $script:InstallExit = 0
 Install-Clarity
-exit $script:InstallExit
+Stop-Installer $script:InstallExit
+
+} $PSBoundParameters
