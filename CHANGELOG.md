@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.9.9] - 2026-12-15
+
+### Fixed
+- **Starting Clarity gives you your window back:** Clarity now starts in the background. When it is up, it says its address and how to stop it, and your window is yours again. Before, the window sat on "Clarity is running" until you pressed Ctrl+C.
+
+### Added
+- **Start and stop from the top of the install:** `start-clarity.bat` and `stop-clarity.bat` are in the install folder itself, so you don't need to go into `current`. An update keeps them.
+
 ## [0.9.8] - 2026-12-15
 
 ### Fixed
