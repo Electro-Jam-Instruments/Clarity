@@ -168,6 +168,9 @@ maybe('install.ps1 -SelfTest', () => {
       'agents: one already installed is enough - none picked is fine, and nothing is asked again',
       'agents: a run that cannot ask, with none picked, gets nothing to install (the installer stops)',
       'agents: with none picked, the install stops before anything changes',
+      'agents: -NoSetup and -InstallAgents none add no agents, and the install goes on',
+      'agents: none picked and no one to ask stops the install',
+      'agents: one already installed and none picked goes on, even with no one to ask',
       // A new Windows computer, and the one-line install (irm | iex):
       "npm: the packages are installed with npm.cmd - npm.ps1 is refused under a new Windows's Restricted policy",
       'node: a winget that could not install Node.js says so, not "not on PATH yet"',

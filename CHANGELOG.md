@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [0.9.6] - 2026-12-15
+## [0.9.7] - 2026-12-15
 
 ### Fixed
 - **The one-line install works on a new Windows computer:** it no longer stops at "Installing packages" when PowerShell scripts are turned off, as they are on a new computer.
