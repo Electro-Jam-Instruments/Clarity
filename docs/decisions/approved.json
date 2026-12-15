@@ -1,0 +1,149 @@
+{
+  "baseline": "1ac47f1b4d30368ee5193a5460cbbff9982c4209",
+  "approved": [
+    {
+      "id": "359f94c17b17",
+      "file": "scripts/compare-announcements.mjs",
+      "summary": "what is said: scripts/compare-announcements.mjs line 67: now \"const RACE = ['sent', 'Completed']\" and 7 more lines",
+      "approved_by": "Brett",
+      "date": "2026-12-11",
+      "note": "Brett 2026-12-11: no forced order - 'it should come in as they come in'; the speech test accepts sent/Completed in either order"
+    },
+    {
+      "id": "8aa170ec5b4f",
+      "file": "scripts/compare-announcements.mjs",
+      "summary": "what is said: scripts/compare-announcements.mjs line 91: now \"report(`${name} / page ${page} / SAID`, arrivalOrder(bt.pages?.[page]?.said), arrivalOrder(nt.pag...\", was \"report(`${name} / page ${page} / SAID`, bt.pages?.[page]?.said, nt.pages?.[page]?.said, true)\"",
+      "approved_by": "Brett",
+      "date": "2026-12-11",
+      "note": "Brett 2026-12-11: no forced order - 'it should come in as they come in'; the speech test accepts sent/Completed in either order"
+    },
+    {
+      "id": "1d1e0cccd45c",
+      "file": "shared/config/serverState.js",
+      "summary": "the wording: shared/config/serverState.js line 143: now \"return `${serverStateWord(state, { key_rejected, wire_version })}${since ? ` since ${since}` : ''}`\"",
+      "approved_by": "Brett",
+      "date": "2026-12-11",
+      "note": "Brett 2026-12-11, asked about 'not answering since 14:32': 'depends on where you are in the world, use the location to get this right' - time follows the reader's locale"
+    },
+    {
+      "id": "d1b5320be094",
+      "file": "shared/config/serverState.js",
+      "summary": "the wording: shared/config/serverState.js line 167: now \"`State: ${serverStateText(state, { key_rejected, wire_version, last_seen })}${state === 'updating...\", was \"`State: ${serverStateWord(state, { key_rejected, wire_version })}${since ? ` since ${since}` : ''...\"",
+      "approved_by": "Brett",
+      "date": "2026-12-11",
+      "note": "Brett 2026-12-11, asked about 'not answering since 14:32': 'depends on where you are in the world, use the location to get this right' - time follows the reader's locale"
+    },
+    {
+      "id": "6752a758d0d5",
+      "file": "frontend/src/components/Settings/ServerSettings.jsx",
+      "summary": "what is said: frontend/src/components/Settings/ServerSettings.jsx line 136: now \"announce('Copied')\" and 1 more lines",
+      "approved_by": "Brett",
+      "date": "2026-12-11",
+      "note": "Brett 2026-12-11: the button is 'Copy server info' ('it is not really diagnostics'); after pressing: 'copied or failed to copy'"
+    },
+    {
+      "id": "3b98d561efb5",
+      "file": "frontend/src/components/Settings/ServerSettings.jsx",
+      "summary": "what is shown: frontend/src/components/Settings/ServerSettings.jsx line 373: now \"<Button appearance=\"secondary\" onClick={copyDiagnostics}>Copy server info</Button>\"",
+      "approved_by": "Brett",
+      "date": "2026-12-11",
+      "note": "Brett 2026-12-11: the button is 'Copy server info' ('it is not really diagnostics'); after pressing: 'copied or failed to copy'"
+    },
+    {
+      "id": "3cdf5810c634",
+      "file": "frontend/src/components/AppWithSidebar.jsx",
+      "summary": "what is said: frontend/src/components/AppWithSidebar.jsx line 2209: now \"announceToLiveRegion(`${what}. The server will restart, and running sessions will pick up again w...\", was \"announceToLiveRegion(`${what}. The server will restart and its sessions will end.`, { assertive: ...\"",
+      "approved_by": "Brett",
+      "date": "2026-12-12",
+      "note": "Brett 2026-12-12: 'yes, do that please' - 'The server will restart, and running sessions will pick up again when it's back.'"
+    },
+    {
+      "id": "a128445b9ea6",
+      "file": "frontend/src/components/Settings/ServerSettings.jsx",
+      "summary": "what is said: frontend/src/components/Settings/ServerSettings.jsx line 252: now \"announce(shown ? `${nameOf(s)} shown in the session list` : `${nameOf(s)} hidden from the session...\", was \"announce(shown ? `${nameOf(s)} shown in the rail` : `${nameOf(s)} hidden from the rail on this de...\"",
+      "approved_by": "Brett",
+      "date": "2026-12-13",
+      "note": "Brett 2026-12-13: App labels that still say rail - session list"
+    },
+    {
+      "id": "64239855947f",
+      "file": "frontend/src/components/Settings/AppearanceSettings.jsx",
+      "summary": "what is shown: frontend/src/components/Settings/AppearanceSettings.jsx line 144: now \"<Field id=\"appearance-show-active\" label=\"Show the Active sessions heading\" hint=\"Running session...\", was \"<Field id=\"appearance-show-active\" label=\"Show the Active sessions heading\" hint=\"Running session...\"",
+      "approved_by": "Brett",
+      "date": "2026-12-13",
+      "note": "Brett 2026-12-13: App labels that still say rail - session list"
+    },
+    {
+      "id": "04e66503e6d7",
+      "file": "frontend/src/components/Settings/ServerSettings.jsx",
+      "summary": "what is shown: frontend/src/components/Settings/ServerSettings.jsx line 297: now \"aria-label={`Show ${nameOf(s)} in the session list`}\", was \"aria-label={`Show ${nameOf(s)} in the rail`}\"",
+      "approved_by": "Brett",
+      "date": "2026-12-13",
+      "note": "Brett 2026-12-13: App labels that still say rail - session list"
+    },
+    {
+      "id": "d613cf3ef35f",
+      "file": "install.ps1",
+      "summary": "what is shown: install.ps1 line 2205: now \"try { $rootAgent = Select-RootAgent -Agents $rootAgents -Given $RootAgent } catch { Say $_.Except...\" and 4 more lines",
+      "approved_by": "Brett",
+      "date": "2026-12-14",
+      "note": "Brett 2026-12-13: yes and confirm what happened and note it can be changed later; tell them the root session is there as a starting session to work with the agent as you get started"
+    },
+    {
+      "id": "d1ac50565d0a",
+      "file": "install.ps1",
+      "summary": "what is shown: install.ps1 line 2302: now \"if ($rootAgent -and (Write-RootSession -ProjectsPath $projectsPath -Agent $rootAgent)) { Write-De...\"",
+      "approved_by": "Brett",
+      "date": "2026-12-14",
+      "note": "Brett 2026-12-13: yes (make the installer change now: the installer writes the Root Session with the chosen agent)"
+    },
+    {
+      "id": "79e70d3baf8f",
+      "file": "install.ps1",
+      "summary": "defaults: install.ps1 line 97: now \"[string]$RootAgent = \"\",\"",
+      "approved_by": "Brett",
+      "date": "2026-12-14",
+      "note": "Brett 2026-12-13: yes (installer change now, including -RootAgent for scripts)"
+    },
+    {
+      "id": "d06d2605a3e8",
+      "file": "install.ps1",
+      "summary": "defaults: install.ps1 line 44: now \"[string]$Channel = \"stable\",\", was \"[string]$Channel = \"beta\",\"",
+      "approved_by": "Brett",
+      "date": "2026-12-14",
+      "note": "Brett 2026-12-14: need to have a production channel and assume this starts with the prod channel"
+    },
+    {
+      "id": "a46e5b2c086e",
+      "file": "scripts/update-swap.ps1",
+      "summary": "defaults: scripts/update-swap.ps1 line 44: now \"[string]$Channel = 'stable',\", was \"[string]$Channel = 'beta',\"",
+      "approved_by": "Brett",
+      "date": "2026-12-14",
+      "note": "Brett 2026-12-14: need to have a production channel and assume this starts with the prod channel"
+    },
+    {
+      "id": "f4a1e14dbf8f",
+      "file": "install.ps1",
+      "summary": "what is shown: install.ps1 line 1977: now \"if (-not (Test-CanAsk)) { Say \"$question Default is no\" 'Yellow' }\", was \"if (-not (Test-CanAsk)) { Say \"$question [y/N]\" 'Yellow' }\"",
+      "approved_by": "Brett",
+      "date": "2026-12-14",
+      "note": "Brett 2026-12-14: the [y/N] or [Y/n] does not read different for a screen reader - we should note default is yes or default is no"
+    },
+    {
+      "id": "6aa5d45a3bb0",
+      "file": "scripts/update-swap.ps1",
+      "summary": "what is shown: scripts/update-swap.ps1 line 1462: now \"Write-Log \"No service, and $Rules is missing, so this install's own server cannot be told from an...\" and 8 more lines",
+      "approved_by": "Brett",
+      "date": "2026-12-14",
+      "note": "Brett 2026-12-14: 'we have both service and non serice isntalls -- both need to be work and are valid' - then 'yes' to the updater restarting a plain install's own server"
+    },
+    {
+      "id": "4fe6d3c02fbb",
+      "file": "clarity-server/lib/config.js",
+      "summary": "defaults: clarity-server/lib/config.js line 303: now \"corsOrigins: [],\", was \"corsOrigins: [\"",
+      "approved_by": "Brett",
+      "date": "2026-12-14",
+      "note": "Brett 2026-12-14: 'drop anyting with the .io page now - that was for when we created a WPA and we are not doing that now'"
+    }
+  ]
+}

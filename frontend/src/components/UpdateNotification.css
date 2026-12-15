@@ -1,0 +1,89 @@
+/* UpdateNotification Component Styles */
+
+.update-notification {
+  background-color: var(--colorNeutralBackground4) !important;
+  border: var(--strokeWidthThin) solid var(--colorBrandStroke1) !important;
+  border-radius: var(--borderRadiusMedium);
+  margin: var(--spacingVerticalS) var(--spacingHorizontalL);
+  padding: var(--spacingVerticalS) var(--spacingHorizontalM);
+}
+
+.update-notification-content {
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalMNudge);
+  width: 100%;
+}
+
+.update-notification-icon {
+  flex-shrink: 0;
+  color: var(--colorBrandForeground1);
+  font-size: 20px;
+  line-height: 1;
+}
+
+.update-notification-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.update-notification-title {
+  color: var(--colorBrandForeground1) !important;
+  font-weight: var(--fontWeightSemibold);
+  font-size: var(--fontSizeBase300);
+}
+
+.update-notification-message {
+  color: var(--colorNeutralForeground2);
+  font-size: var(--fontSizeBase200);
+  margin: 0;
+  line-height: 1.4;
+}
+
+.update-notification-message strong {
+  font-weight: var(--fontWeightSemibold);
+  color: var(--colorNeutralForeground1);
+}
+
+.update-notification-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--spacingHorizontalS);
+  flex-shrink: 0;
+}
+
+.update-notification-link {
+  font-size: var(--fontSizeBase300);
+  white-space: nowrap;
+}
+
+.update-notification-dismiss {
+  color: var(--colorNeutralForeground3) !important;
+}
+
+.update-notification-dismiss:hover {
+  color: var(--colorNeutralForeground1) !important;
+  background-color: var(--colorNeutralBackground1Hover) !important;
+}
+
+.update-notification-dismiss:focus {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+  outline-offset: 2px;
+}
+
+/* Responsive layout for mobile */
+@media (max-width: 640px) {
+  .update-notification {
+    margin: var(--spacingVerticalS);
+  }
+
+  .update-notification-content {
+    flex-wrap: wrap;
+    gap: var(--spacingHorizontalS);
+  }
+
+  .update-notification-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}

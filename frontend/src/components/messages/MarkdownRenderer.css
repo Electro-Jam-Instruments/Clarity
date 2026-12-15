@@ -1,0 +1,182 @@
+/* MarkdownRenderer.css - Styles for markdown content */
+
+/* Wrapper for markdown rendering */
+.markdown-wrapper {
+  position: relative;
+  display: inline;
+}
+
+/* Plain text content - visually hidden but in DOM for Fluent UI Option */
+.markdown-text-content {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.markdown-content {
+  font-family: inherit;
+  line-height: 1.6;
+  word-wrap: break-word;
+}
+
+/* Remove margin from first and last children to prevent extra spacing */
+.markdown-content > *:first-child {
+  margin-top: 0;
+}
+
+.markdown-content > *:last-child {
+  margin-bottom: 0;
+}
+
+/* Headings */
+.markdown-content h1,
+.markdown-content h2,
+.markdown-content h3,
+.markdown-content h4,
+.markdown-content h5,
+.markdown-content h6 {
+  margin-top: 1em;
+  margin-bottom: 0.5em;
+  font-weight: 600;
+}
+
+.markdown-content h1 { font-size: 1.5em; }
+.markdown-content h2 { font-size: 1.3em; }
+.markdown-content h3 { font-size: 1.1em; }
+
+/* Paragraphs */
+.markdown-content p {
+  margin: 0.5em 0;
+}
+
+/* Inline code */
+.markdown-content code {
+  background: var(--colorNeutralBackground3, #2d2d2d);
+  color: var(--colorNeutralForeground1, #e0e0e0);
+  padding: 0.2em 0.4em;
+  border-radius: 3px;
+  font-family: 'Cascadia Code', 'Consolas', monospace;
+  font-size: 0.9em;
+}
+
+/* Code blocks */
+.markdown-content pre {
+  background: var(--colorNeutralBackground3, #1e1e1e);
+  padding: 1em;
+  overflow-x: auto;
+  border-radius: 4px;
+  margin: 0.5em 0;
+  /* Preserve ASCII art and diagrams - don't wrap lines */
+  white-space: pre;
+  /* Allow horizontal scroll for wide content */
+  max-width: 100%;
+  /* Tighter line spacing for ASCII art box characters to connect */
+  line-height: 1.2;
+}
+
+.markdown-content pre code {
+  background: none;
+  padding: 0;
+  font-size: 0.85em;
+  /* Inherit pre's white-space to preserve formatting */
+  white-space: inherit;
+  line-height: inherit;
+}
+
+/* Tables */
+.markdown-content table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 1em 0;
+}
+
+.markdown-content th,
+.markdown-content td {
+  border: 1px solid var(--colorNeutralStroke1, #444);
+  padding: 0.5em 0.75em;
+  text-align: left;
+}
+
+.markdown-content th {
+  background: var(--colorNeutralBackground3, #2d2d2d);
+  font-weight: 600;
+}
+
+.markdown-content tr:nth-child(even) {
+  background: var(--colorNeutralBackground2, #252525);
+}
+
+/* Blockquotes */
+.markdown-content blockquote {
+  border-left: 4px solid var(--colorBrandBackground, #0078d4);
+  margin: 1em 0;
+  padding: 0.5em 1em;
+  background: var(--colorNeutralBackground2, #252525);
+  color: var(--colorNeutralForeground2, #b0b0b0);
+}
+
+/* Lists */
+.markdown-content ul,
+.markdown-content ol {
+  margin: 0.5em 0;
+  padding-left: 2em;
+}
+
+.markdown-content li {
+  margin: 0.25em 0;
+}
+
+/* Task lists (GFM) */
+.markdown-content input[type="checkbox"] {
+  margin-right: 0.5em;
+}
+
+/* Links */
+.markdown-content a {
+  color: var(--colorBrandForeground1, #60cdff);
+  text-decoration: underline;
+}
+
+.markdown-content a:hover {
+  color: var(--colorBrandForeground2, #88dcff);
+}
+
+.markdown-content a:focus {
+  outline: 2px solid var(--colorBrandStroke1, #0078d4);
+  outline-offset: 2px;
+}
+
+/* Horizontal rules */
+.markdown-content hr {
+  border: none;
+  border-top: 1px solid var(--colorNeutralStroke1, #444);
+  margin: 1em 0;
+}
+
+/* Images */
+.markdown-content img {
+  max-width: 100%;
+  height: auto;
+}
+
+/* Strikethrough (GFM) */
+.markdown-content del,
+.markdown-content s {
+  text-decoration: line-through;
+  opacity: 0.7;
+}
+
+/* Strong and emphasis */
+.markdown-content strong {
+  font-weight: 600;
+}
+
+.markdown-content em {
+  font-style: italic;
+}

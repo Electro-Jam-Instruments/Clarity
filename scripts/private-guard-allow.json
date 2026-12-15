@@ -1,0 +1,12 @@
+{
+  "allow": [
+    { "file": "scripts/private-guard-allow.json", "why": "this list quotes the reviewed false positives below" },
+    { "file": "scripts/licences/onnxruntime-ThirdPartyNotices.txt", "why": "third-party licence notices: public author addresses, copied verbatim" },
+    { "file": "scripts/licences/third-party-extra.json", "text": "tj@learnboost.com", "why": "a package author's public address, in its copyright line" },
+    { "file": "clarity-server/package-lock.json", "text": "i@izs.me", "why": "an npm package author's public address" },
+    { "file": "frontend/package-lock.json", "text": "i@izs.me", "why": "an npm package author's public address" },
+    { "file": "clarity-server/lib/platform.js", "text": "C:\\Users\\Jo", "why": "made-up \"Jo Smith\" profile in a comment" },
+    { "file": "docs/WINDOWS-SERVICE-SETUP.md", "text": "C:\\Users\\ClarityService.MACHINENAME", "why": "the guide's recommended name for the service account (2026-12-02)" },
+    { "file": "scripts/updater-testbed.ps1", "text": "C:\\Users\\ClarityService.Server-A", "why": "the recommended service account name, as in docs/WINDOWS-SERVICE-SETUP.md" }
+  ]
+}

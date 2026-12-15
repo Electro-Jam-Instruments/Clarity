@@ -1,0 +1,38 @@
+// clarity-server/tests/lib/agentsInUse.test.js
+//
+// WHAT THIS SERVER LAUNCHES (lib/agents/inUse.js, 2026-10-29). What this protects:
+//   - Claude is found by the SAME lookup sessions use (findClaudeCli): the
+//     service's CLAUDE_CMD_PATH wins - on Server-C a stale .env named another copy,
+//     and the copy sessions run was left on an old version;
+//   - each version is read from the program's own words.
+import path from 'path';
+import os from 'os';
+import { versionIn, agentsInUse } from '../../lib/agents/inUse.js';
+import { findClaudeCli } from '../../src/DirectCliSessionManager.js';
+
+describe('what runs', () => {
+    it("a version in each program's own words", () => {
+        expect(versionIn('2.1.312 (Claude Code)')).toBe('2.1.312');
+        expect(versionIn('GitHub Copilot CLI 1.0.105.')).toBe('1.0.105');
+        expect(versionIn('azure-cli                         2.91.0')).toBe('2.91.0');
+        expect(versionIn('nothing')).toBeNull();
+    });
+
+    it('Claude: CLAUDE_CMD_PATH first - the lookup sessions use', () => {
+        const svc = path.join(os.tmpdir(), 'svc', 'claude.exe');
+        expect(findClaudeCli({ CLAUDE_CMD_PATH: svc })).toBe(svc);
+    });
+
+    it('reports every agent, Claude as sessions launch it', async () => {
+        const was = process.env.CLAUDE_CMD_PATH;
+        const gone = path.join(os.tmpdir(), 'no-such-dir-clarity', 'claude.exe');
+        process.env.CLAUDE_CMD_PATH = gone;
+        try {
+            const list = await agentsInUse();
+            expect(list.map(a => a.name)).toEqual(['claude', 'codex-acp', 'copilot', 'grok', 'gh', 'az']);
+            expect(list[0]).toMatchObject({ path: gone, found_by: 'CLAUDE_CMD_PATH', version: null, missing: true });
+        } finally {
+            if (was === undefined) delete process.env.CLAUDE_CMD_PATH; else process.env.CLAUDE_CMD_PATH = was;
+        }
+    }, 120000);
+});

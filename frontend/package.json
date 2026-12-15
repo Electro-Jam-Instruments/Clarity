@@ -1,0 +1,76 @@
+{
+  "name": "clarity-frontend",
+  "version": "0.8.21-beta",
+  "description": "Clarity - Accessible AI Coding Assistant - Frontend (React + Fluent UI)",
+  "private": true,
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Electro-Jam-Instruments/Clarity.git",
+    "directory": "frontend"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "build:kokoro": "node scripts/build-kokoro-addon.mjs",
+    "preview": "vite preview",
+    "test": "jest --config=tests/jest.config.js",
+    "test:watch": "jest --config=tests/jest.config.js --watch",
+    "test:coverage": "jest --config=tests/jest.config.js --coverage"
+  },
+  "keywords": [
+    "ai",
+    "assistant",
+    "accessible",
+    "fluent-ui",
+    "react",
+    "vite"
+  ],
+  "author": "Electro Jam Instruments",
+  "license": "MIT",
+  "dependencies": {
+    "@fluentui-contrib/react-tree-grid": "^0.4.1",
+    "@fluentui/react-aria": "^9.17.16",
+    "@fluentui/react-components": "^9.75.0",
+    "@fluentui/react-icons": "^2.0.344",
+    "@fontsource/atkinson-hyperlegible": "^5.3.0",
+    "@lexical/a11y": "https://github.com/Electro-Jam-Instruments/lexical/releases/download/v0.53.0-a11y.8/lexical-a11y-0.53.0.tgz",
+    "@lexical/accessibility": "https://github.com/Electro-Jam-Instruments/lexical/releases/download/v0.53.0-a11y.8/lexical-accessibility-0.53.0.tgz",
+    "@lexical/code": "https://github.com/Electro-Jam-Instruments/lexical/releases/download/v0.53.0-a11y.8/lexical-code-0.53.0.tgz",
+    "@lexical/image": "https://github.com/Electro-Jam-Instruments/lexical/releases/download/v0.53.0-a11y.8/lexical-image-0.53.0.tgz",
+    "@lexical/link": "https://github.com/Electro-Jam-Instruments/lexical/releases/download/v0.53.0-a11y.8/lexical-link-0.53.0.tgz",
+    "@lexical/list": "https://github.com/Electro-Jam-Instruments/lexical/releases/download/v0.53.0-a11y.8/lexical-list-0.53.0.tgz",
+    "@lexical/markdown": "https://github.com/Electro-Jam-Instruments/lexical/releases/download/v0.53.0-a11y.8/lexical-markdown-0.53.0.tgz",
+    "@lexical/react": "https://github.com/Electro-Jam-Instruments/lexical/releases/download/v0.53.0-a11y.8/lexical-react-0.53.0.tgz",
+    "@lexical/rich-text": "https://github.com/Electro-Jam-Instruments/lexical/releases/download/v0.53.0-a11y.8/lexical-rich-text-0.53.0.tgz",
+    "@lexical/table": "https://github.com/Electro-Jam-Instruments/lexical/releases/download/v0.53.0-a11y.8/lexical-table-0.53.0.tgz",
+    "dompurify": "^3.3.0",
+    "kokoro-js": "^1.2.1",
+    "lexical": "https://github.com/Electro-Jam-Instruments/lexical/releases/download/v0.53.0-a11y.8/lexical-0.53.0.tgz",
+    "marked": "^18.1.3",
+    "qrcode": "^1.5.4",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
+    "socket.io-client": "^4.8.1",
+    "soundtouchjs": "0.2.3"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.23.0",
+    "@babel/preset-env": "^7.23.0",
+    "@babel/preset-react": "^7.23.0",
+    "@fluentui/react-combobox": "^9.17.8",
+    "@testing-library/jest-dom": "^6.1.0",
+    "@testing-library/react": "^13.4.0",
+    "@testing-library/user-event": "^14.5.0",
+    "@vitejs/plugin-react": "^4.2.0",
+    "babel-jest": "^29.7.0",
+    "fast-check": "^3.23.2",
+    "jest": "^29.7.0",
+    "jest-environment-jsdom": "^29.7.0",
+    "jsdom": "^28.1.0",
+    "vite": "^5.0.0"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

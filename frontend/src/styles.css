@@ -1,0 +1,374 @@
+/* Clarity - Global Styles
+ * WCAG 2.1 AA Compliant Styles with AAA enhancements
+ * Optimized for NVDA screen reader and keyboard navigation
+ */
+
+/* === RESET AND BASE STYLES === */
+* {
+  box-sizing: border-box;
+}
+
+html {
+  font-size: 16px; /* Base font size for rem calculations - fixed px: the rem anchor must not follow the text-size setting */
+  /* No smooth scrolling (2026-10-30): a control Tab or an arrow key brings into
+     view should be there at once, not slide in under the focus. */
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  /* Transitions take NO time - 0s, not 0.01ms (Brett, 2026-10-31: a fat
+     rectangle flashed on every Tab in Settings, only on Server-C, which has
+     "reduce motion" on). A duration on EVERY element made every property of
+     every element without a transition list of its own animate, and a 0.01ms
+     transition is still painted for one frame at its STARTING value: a
+     drop-down's focus outline (none -> solid 2px transparent) showed for a
+     frame as solid, 3px, text-coloured. A zero-length transition never runs.
+     headless-devtest.mjs reducedflash. */
+  * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
+  }
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  font-family: 'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system,
+               BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif;
+  line-height: 1.6;
+  color: var(--colorNeutralForeground1, #242424);
+  background: var(--colorNeutralBackground1, #ffffff);
+
+  /* Improve text rendering */
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+/* === ACCESSIBILITY ENHANCEMENTS === */
+
+/* Screen reader only content */
+.sr-only {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
+
+/* ONE FOCUS OUTLINE EVERYWHERE (Settings > Appearance > Focus outline).
+   "theme" (default) and "bold": the session list's wide outline on EVERY
+   control reached by keyboard - steady, never a flash of the browser's outline
+   before Fluent's own - in --colorStrokeFocus2: the theme's accent for "theme"
+   (appearance.js focusInTheme, at least 3:1), Fluent's white/black for "bold". It lies OVER the control's own edge (offset -1px), so it merges with
+   Fluent's own ring into ONE wide outline. Drawn 2px outside the edge it left a
+   dark gap and read as a double outline (0.7.40, Brett 2026-10-23);
+   `headless-devtest.mjs focus` counts the rings. "standard": Fluent's indicator
+   everywhere, the session list included (TreeView.css applies its outline
+   only under "theme" and "bold"). */
+html:is([data-focus-ring="bold"], [data-focus-ring="theme"]) :focus-visible {
+  outline: var(--strokeWidthThicker) solid var(--colorStrokeFocus2) !important;
+  outline-offset: -1px !important;
+}
+
+/* A LIST WITH AN ACTIVE ROW (the message list): focus stays on the list and
+   the row you are on is marked active. The ring belongs on that row - drawn
+   around the whole list as well, it made a second rectangle (Brett, 2026-10-24).
+   A list with no active row yet keeps its own outline, so focus never vanishes. */
+html:is([data-focus-ring="bold"], [data-focus-ring="theme"]) [role="listbox"][aria-activedescendant]:not([aria-activedescendant=""]):focus-visible {
+  outline: none !important;
+}
+html:is([data-focus-ring="bold"], [data-focus-ring="theme"]) [data-activedescendant-focusvisible] {
+  outline: var(--strokeWidthThicker) solid var(--colorStrokeFocus2) !important;
+  outline-offset: -1px !important;
+}
+
+
+/* Ensure minimum touch target size (44px) */
+button,
+input[type="button"],
+input[type="submit"],
+input[type="reset"],
+a[role="button"],
+[role="button"] {
+  min-height: 44px;
+  min-width: 44px;
+  padding: var(--spacingVerticalS) var(--spacingHorizontalL);
+}
+
+/* === TYPOGRAPHY === */
+
+/* Ensure sufficient color contrast */
+h1, h2, h3, h4, h5, h6 {
+  color: var(--colorNeutralForeground1, #242424);
+  margin-top: 0;
+  margin-bottom: 0.5em;
+  line-height: 1.3;
+}
+
+/* Better text spacing for readability. */
+p, li, dd {
+  margin-bottom: 1em;
+}
+
+/* Line width: text fills its box by default, so a message, its border and
+   the prompt box line up at any zoom; Settings > Appearance can bring back the
+   reading width of the original design. */
+html[data-line-width="reading"] p,
+html[data-line-width="reading"] li,
+html[data-line-width="reading"] dd {
+  max-width: 70ch;
+}
+
+/* Code formatting */
+code, pre {
+  font-family: 'Cascadia Code', 'Fira Code', 'SF Mono', Monaco, 'Inconsolata',
+               'Roboto Mono', 'Source Code Pro', monospace;
+  font-size: 0.9em;
+}
+
+pre {
+  overflow-x: auto;
+  padding: 1rem;
+  border-radius: var(--borderRadiusMedium);
+  background: var(--colorNeutralBackground2, #fafafa);
+  border: var(--strokeWidthThin) solid var(--colorNeutralStroke1, #e0e0e0);
+}
+
+/* === FORM ELEMENTS === */
+
+/* Ensure form labels are properly associated */
+label {
+  display: block;
+  margin-bottom: 0.5rem;
+  font-weight: var(--fontWeightSemibold);
+  color: var(--colorNeutralForeground1, #242424);
+}
+
+/* Input styling with proper contrast */
+input, textarea, select {
+  font-family: inherit;
+  font-size: 1rem;
+  line-height: 1.5;
+  padding: var(--spacingVerticalM);
+  border: var(--strokeWidthThick) solid var(--colorNeutralStroke1, #e0e0e0);
+  border-radius: var(--borderRadiusMedium);
+  background: var(--colorNeutralBackground1, #ffffff);
+  color: var(--colorNeutralForeground1, #242424);
+  transition: border-color 0.2s ease-in-out;
+}
+
+input:hover, textarea:hover, select:hover {
+  border-color: var(--colorNeutralStroke2, #d1d1d1);
+}
+
+/* Focus styles removed - using browser defaults for accessibility */
+
+/* Disabled state */
+input:disabled, textarea:disabled, select:disabled {
+  background: var(--colorNeutralBackground4, #ebebeb);
+  color: var(--colorNeutralForeground4, #707070);
+  cursor: not-allowed;
+}
+
+/* === BUTTONS === */
+
+/* OUR BARE-BUTTON STYLES ARE FOR OUR OWN BUTTONS, NEVER A FLUENT CONTROL
+   (2026-10-30). Fluent controls (class "fui-...") draw their own focus and
+   hover; these rules reached some of them anyway - the Dropdown's inner
+   button, and on hover any Fluent Button, where our shadow replaced Fluent's
+   focus shadow and eased over 0.2s with the pointer parked over Settings. */
+button:not([class*="fui-"]) {
+  font-family: inherit;
+  font-size: 1rem;
+  font-weight: var(--fontWeightSemibold);
+  border: none;
+  border-radius: var(--borderRadiusMedium);
+  cursor: pointer;
+  /* Never `all`: it animated the focus outline too, so a control you Tab to
+     drew its outline growing into place - the "flash" on Settings' drop-downs
+     (Brett, 2026-10-30; headless-devtest.mjs focusflash). */
+  transition: background-color 0.2s ease-in-out, color 0.2s ease-in-out, box-shadow 0.2s ease-in-out, transform 0.2s ease-in-out;
+  position: relative;
+}
+
+/* Button hover states */
+button:not([class*="fui-"]):hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow4);
+}
+
+button:not([class*="fui-"]):active:not(:disabled) {
+  transform: translateY(0);
+  box-shadow: var(--shadow2);
+}
+
+button:not([class*="fui-"]):disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  transform: none;
+}
+
+/* === RESPONSIVE DESIGN === */
+
+/* Safe area support for iPhone notch/home indicator */
+.app-with-sidebar {
+  padding-top: env(safe-area-inset-top);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
+/* Mobile-first responsive design */
+@media (max-width: 768px) {
+  body {
+    font-size: 16px; /* Maintain readable font size on mobile - fixed px: under 16px iOS zooms on focus */
+  }
+
+  /* Ensure touch targets are large enough on mobile */
+  button {
+    min-height: 48px;
+    min-width: 48px;
+  }
+}
+
+/* === PRINT STYLES === */
+
+@media print {
+  * {
+    background: transparent !important;
+    color: black !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+
+  a, a:visited {
+    text-decoration: underline;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  pre, blockquote {
+    border: var(--strokeWidthThin) solid black;
+    page-break-inside: avoid;
+  }
+}
+
+/* === DARK THEME ADJUSTMENTS === */
+
+[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+/* === UTILITY CLASSES === */
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
+
+/* Text size utilities for user customization */
+.text-small { font-size: 0.875rem; }
+.text-base { font-size: 1rem; }
+.text-large { font-size: 1.125rem; }
+.text-xl { font-size: 1.25rem; }
+
+/* === ACCESSIBILITY ANNOUNCEMENTS === */
+
+/* Screen reader only announcement regions
+ * Use .sr-only class for visually hidden but screen reader accessible elements.
+ * NOTE: Do NOT hide [role="alert"] globally - visible error displays use this attribute!
+ * Only elements that need to be visually hidden should use .sr-only class.
+ */
+.sr-only,
+#sr-announcements {
+  position: absolute;
+  left: -10000px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+
+/* === FLUENT UI STYLE SCROLLBARS === */
+
+/* Global scrollbar styling */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--colorNeutralStroke1) transparent;
+}
+
+/* Webkit scrollbars (Chrome, Edge, Safari) */
+::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--colorNeutralStroke1, #c4c4c4);
+  border-radius: var(--borderRadiusLarge);
+  border: var(--strokeWidthThicker) solid transparent;
+  background-clip: padding-box;
+  transition: background-color 0.2s ease;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--colorNeutralStroke2, #949494);
+  border-radius: var(--borderRadiusLarge);
+  border: var(--strokeWidthThicker) solid transparent;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:active {
+  background: var(--colorNeutralStroke1Pressed, #6d6d6d);
+  border-radius: var(--borderRadiusLarge);
+  border: var(--strokeWidthThicker) solid transparent;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* A TOOLTIP IS HIDDEN UNTIL FLUENT HAS PLACED IT (Brett, 2026-10-30: tooltips
+   flashed at the top, then jumped to their control). Fluent writes
+   data-popper-placement on the tooltip in the SAME task it writes its position
+   (react-positioning writeContainerUpdates), so nothing of ours can lag it; and
+   it marks data-popper-reference-hidden when the control is out of view (a row
+   re-rendered or moved). The rule before this targeted ".fui-Tooltip", a class
+   Fluent never creates - its only class is fui-Tooltip__content, on the
+   role="tooltip" box itself, arrow inside - so it hid nothing, ever. */
+.fui-Tooltip__content:not([data-popper-placement]),
+.fui-Tooltip__content[data-popper-reference-hidden] {
+  visibility: hidden;
+}
+
+/* A FOCUSED TABLE CELL SHOWS ONLY FLUENT'S RING (2026-10-30). Fluent draws the
+   cell's ring once it marks keyboard focus (data-fui-focus-visible); until then
+   the browser's own ring showed around the whole cell, then swapped for
+   Fluent's. The "bold" setting's ring still applies (it is !important). */
+.fui-TableCell:focus:not([data-fui-focus-visible]) {
+  outline: none;
+}

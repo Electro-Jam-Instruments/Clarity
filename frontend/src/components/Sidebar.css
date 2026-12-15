@@ -1,0 +1,184 @@
+/* Sidebar Component Styles */
+
+/* Desktop Sidebar */
+.sidebar-desktop {
+  position: relative;
+  height: 100vh;
+  background-color: var(--colorNeutralBackground2);
+  border-right: var(--strokeWidthThin) solid var(--colorNeutralStroke2);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+}
+
+.sidebar-desktop.sidebar-collapsed {
+  width: 48px !important;
+}
+
+/* Resize Handle */
+.sidebar-resize-handle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 4px;
+  height: 100%;
+  cursor: col-resize;
+  background-color: transparent;
+  transition: background-color 0.2s;
+  z-index: 10;
+}
+
+.sidebar-resize-handle:hover,
+.sidebar-resize-handle:focus {
+  background-color: var(--colorBrandBackground);
+  outline: none;
+}
+
+.sidebar-resize-handle:focus-visible {
+  background-color: var(--colorBrandBackground);
+  outline: var(--strokeWidthThick) solid var(--colorBrandForeground1);
+  outline-offset: -2px;
+}
+/* The one focus colour with the wide outline (see styles.css). */
+html:is([data-focus-ring="bold"], [data-focus-ring="theme"]) .sidebar-resize-handle:focus-visible {
+  outline-color: var(--colorStrokeFocus2);
+}
+
+/* Sidebar Content Area */
+.sidebar-content {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+/* Sidebar Header (mobile only) */
+.sidebar-header {
+  padding: var(--spacingVerticalS);
+  border-bottom: var(--strokeWidthThin) solid var(--colorNeutralStroke2);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+.sidebar-title {
+  margin: 0;
+  font-size: var(--fontSizeBase500);
+  font-weight: var(--fontWeightSemibold);
+  color: var(--colorNeutralForeground1);
+}
+
+/* Mobile Sidebar (Drawer) */
+.sidebar-mobile {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: min(300px, 85vw);
+  height: 100vh;
+  padding-top: env(safe-area-inset-top);
+  background-color: var(--colorNeutralBackground2);
+  border-right: var(--strokeWidthThin) solid var(--colorNeutralStroke2);
+  z-index: 1000;
+  transform: translateX(-100%);
+  transition: transform 0.25s ease;
+  display: flex;
+  flex-direction: column;
+}
+
+.sidebar-mobile.sidebar-mobile-open {
+  transform: translateX(0);
+}
+
+.sidebar-mobile .sidebar-header {
+  display: block; /* Show header on mobile */
+}
+
+/* Mobile sidebar header with title and toolbar */
+.sidebar-header-mobile {
+  display: flex !important;
+  justify-content: space-between;
+  align-items: center;
+  padding: var(--spacingVerticalS) var(--spacingHorizontalM);
+}
+
+.sidebar-header-mobile .sidebar-title {
+  flex: 1;
+  margin: 0;
+}
+
+/* Backdrop for mobile drawer */
+.sidebar-backdrop {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  background-color: var(--colorBackgroundOverlay);
+  z-index: 999;
+  animation: fadeIn 0.2s ease;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Responsive breakpoint */
+@media (max-width: 480px) {
+  .sidebar-desktop {
+    display: none;
+  }
+}
+
+@media (min-width: 481px) {
+  .sidebar-mobile {
+    display: none;
+  }
+
+  .sidebar-backdrop {
+    display: none;
+  }
+}
+
+/* Scrollbar styling for sidebar content */
+.sidebar-content::-webkit-scrollbar {
+  width: 8px;
+}
+
+.sidebar-content::-webkit-scrollbar-track {
+  background: var(--colorNeutralBackground2);
+}
+
+.sidebar-content::-webkit-scrollbar-thumb {
+  background: var(--colorNeutralStroke1);
+  border-radius: var(--borderRadiusMedium);
+}
+
+.sidebar-content::-webkit-scrollbar-thumb:hover {
+  background: var(--colorNeutralStroke2);
+}
+
+/* Zoom mode: auto-hide sidebar, show as overlay on focus */
+.sidebar-zoom-mode {
+  transition: transform 0.3s ease, box-shadow 0.3s ease;
+}
+
+.sidebar-hidden {
+  transform: translateX(-100%);
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 999;
+}
+
+.sidebar-overlay {
+  transform: translateX(0);
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 999;
+  box-shadow: var(--shadow16);
+}

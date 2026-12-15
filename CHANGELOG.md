@@ -1,0 +1,19 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [0.9.5] - 2026-12-14
+
+The first public release of Clarity: an accessible front end for the AI coding agents Claude Code, Codex, GitHub Copilot CLI and Grok. Clarity runs on Windows.
+
+### What's in it
+- **A chat app for your agents:** every session is a chat, grouped by project. Read back through it, follow it live, and reply.
+- **Built for the keyboard and screen readers:** arrow keys through sessions and messages, replies read as they arrive and then "Completed", and every shortcut listed in one place.
+- **Colours and text to suit you:** light and dark themes with three contrast levels, a High Contrast theme, low-light themes, readable fonts and text size from 90% to 150%.
+- **A voice of its own:** the optional Kokoro voice says when a background session finishes or runs into a problem.
+- **Locked by default:** a new install reaches only its own computer. Other browsers pair with a one-time link, and Settings lists and removes them.
+- **From any computer:** open your sessions from a laptop or another computer, and join several Clarity servers into a group so one pairing works on all of them.
+- **Sessions that control other sessions:** when you turn it on, a session can start, stop, restart or message another.
+- **An installer and updater:** one line in PowerShell installs Clarity, with or without a Windows service, on the port you choose. Updates keep your projects, sessions and voice.

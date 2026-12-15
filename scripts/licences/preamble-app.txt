@@ -1,0 +1,36 @@
+THIRD-PARTY NOTICES - Clarity
+
+Clarity is released under the MIT licence (see LICENSE). It uses the third-party
+software listed below. This file is generated at every build from what the build
+really contains (scripts/third-party-notices.mjs): every package built into the
+app, the packages the server installs when it is set up, and the files shipped
+beside them. Each licence's full text is at the end, once for all the packages
+that use the same text.
+
+SOUNDTOUCHJS (GNU LGPL 2.1)
+  What it does in Clarity: it speeds up Clarity's own voice without changing its
+  pitch. It is not compiled into Clarity's code: every build ships it as its own
+  file, vendor/soundtouchjs/soundtouch.js - the package's own dist/soundtouch.js,
+  unchanged and not minified, with its source map, its LICENSE and a README.txt
+  that lists the interface Clarity uses. You may replace that file with your own
+  build of the library. Source: https://github.com/cutterbl/SoundTouchJS (at the
+  tag of the version below), and npm. The original C++ SoundTouch is at
+  https://www.surina.net/soundtouch/.
+
+THE ATKINSON HYPERLEGIBLE FONT (SIL Open Font License 1.1)
+  Its licence and copyright line also travel beside the font files, in
+  assets/atkinson-hyperlegible-LICENSE.txt.
+
+THE KOKORO VOICE IS NOT PART OF THIS PACKAGE
+  The Kokoro voice is an optional download (Settings > Voice). It contains eSpeak
+  NG, which is under the GNU GPL version 3, so it is published as its own package,
+  kokoro-voice.zip, with its own notices. Nothing in this package is under the GPL.
+  Its speech model and voices (onnx-community/Kokoro-82M-v1.0-ONNX, Apache-2.0)
+  are not shipped either: the browser downloads them from Hugging Face the first
+  time the Kokoro voice is used.
+
+NOT PART OF CLARITY
+  WinSW (MIT), which scripts/setup-service.ps1 downloads from GitHub to run
+  Clarity as a Windows service, is not shipped. The AI agent tools Clarity works
+  with - Claude Code, OpenAI Codex, GitHub Copilot CLI and Grok - are not part of
+  Clarity, and each is under its vendor's own terms.
