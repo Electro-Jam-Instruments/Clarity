@@ -513,14 +513,54 @@ function Invoke-AgentSignIns {
         try {
             if (Test-AgentSignedIn $a) { continue }
             if (-not (Test-CanAsk) -or -not (Read-YesNo "Sign in to $($a.Label) now?" $true)) { $left += $a.Label; continue }
-            $cmd = Find-AgentProgram (Get-AgentSignInCommand $a)
-            if (-not $cmd) { $left += $a.Label; continue }
-            $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-            try { & $cmd @($a.SignIn) } catch { } finally { $ErrorActionPreference = $prev }
-            if (-not (Test-AgentSignedIn $a)) { $left += $a.Label }
+            if (-not (Start-AgentSignIn $a)) { $left += $a.Label }
         } catch { $left += $a.Label }
     }
     return , $left
+}
+
+# A SIGN-IN THE INSTALLER CAN ALWAYS END (Brett, 2026-12-15: "we should be able
+# to launch it in a safe way"). Run in this window, an agent's own sign-in took
+# the window: backed out of, it sat waiting, and Ctrl+C did not end it. So it
+# runs in its own window, and this one waits for that to close - or for Escape
+# or Ctrl+C here, which ends it, by the process id it was started as. Never
+# offered again: what it ends with is the answer. $true: signed in after.
+function Start-AgentSignIn {
+    param($Agent)
+    $cmd = Find-AgentProgram (Get-AgentSignInCommand $Agent)
+    if (-not $cmd) { return $false }
+    Say "$($Agent.Label)'s sign-in opens in its own window. Finish it there. To skip it, close that window, or press Escape here."
+    $p = Start-SignInWindow -Program $cmd -Arguments $Agent.SignIn
+    if (Wait-SignInWindow -Process $p) { Stop-SignInWindow -Id $p.Id }
+    if (Test-AgentSignedIn $Agent) { return $true }
+    Say "Skipped the $($Agent.Label) sign-in."
+    return $false
+}
+
+function Start-SignInWindow {
+    param([string]$Program, [string[]]$Arguments)
+    return (Start-Process -FilePath $Program -ArgumentList $Arguments -PassThru)
+}
+
+# $true when Escape or Ctrl+C was pressed here; $false when the window closed.
+function Wait-SignInWindow {
+    param($Process)
+    $ctrlC = $null
+    try { $ctrlC = [Console]::TreatControlCAsInput; [Console]::TreatControlCAsInput = $true } catch { }
+    try {
+        while (-not $Process.WaitForExit(200)) {
+            $key = $null
+            try { if ([Console]::KeyAvailable) { $key = [Console]::ReadKey($true) } } catch { }
+            if ($key -and (($key.Key -eq 'Escape') -or (($key.Key -eq 'C') -and ($key.Modifiers -band [ConsoleModifiers]::Control)))) { return $true }
+        }
+        return $false
+    } finally { if ($null -ne $ctrlC) { try { [Console]::TreatControlCAsInput = $ctrlC } catch { } } }
+}
+
+# The sign-in this installer started, with what it started (a .cmd's node).
+function Stop-SignInWindow {
+    param([int]$Id)
+    $null = Invoke-Native { & taskkill.exe /PID $Id /T /F }
 }
 
 # THE ROOT SESSION'S AGENT: the one this install wrote, else the one the projects
@@ -538,22 +578,15 @@ function Get-RootSessionAgent {
 
 # THE ROOT SESSION MUST BE ABLE TO ANSWER BEFORE THE PAGE OPENS (Brett,
 # 2026-12-15): a page whose Root Session's agent isn't signed in opens to a
-# session that can't answer. Its agent must be installed and signed in; while it
-# isn't signed in, the sign-in is offered again until it is, or the person says
-# no. 'ready', 'not-installed' or 'not-signed-in'.
+# session that can't answer. Its agent must be installed and signed in. Its
+# sign-in was offered once, with the others: a no is not asked again ("I thought
+# I said no", Brett, 2026-12-15). 'ready', 'not-installed' or 'not-signed-in'.
 function Confirm-RootAgentReady {
     param($Agent)
     if (-not $Agent) { return 'ready' }
-    while ($true) {
-        if (-not (Find-AgentProgram $Agent.Command)) { return 'not-installed' }
-        if (Test-AgentSignedIn $Agent) { return 'ready' }
-        if (-not (Test-CanAsk)) { return 'not-signed-in' }
-        if (-not (Read-YesNo "The Root Session runs $($Agent.Label), and $($Agent.Label) isn't signed in yet. Sign in to $($Agent.Label) now?" $true)) { return 'not-signed-in' }
-        $cmd = Find-AgentProgram (Get-AgentSignInCommand $Agent)
-        if (-not $cmd) { return 'not-signed-in' }
-        $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-        try { & $cmd @($Agent.SignIn) } catch { } finally { $ErrorActionPreference = $prev }
-    }
+    if (-not (Find-AgentProgram $Agent.Command)) { return 'not-installed' }
+    if (Test-AgentSignedIn $Agent) { return 'ready' }
+    return 'not-signed-in'
 }
 
 # What to do when the Root Session's agent can't be used: said instead of
@@ -1364,7 +1397,7 @@ function Invoke-InstallerSelfTest {
             $neverEnds = $false
             try { $neverEnds = (Test-AgentSignedIn $claudeAgent) -and (Test-AgentSignedIn $grokAgent) } catch { $neverEnds = $false }
             Check 'agents: a program that will not run - the sign-in check says yes, and never ends the installer' $neverEnds
-            Check 'agents: every agent is run by the path found, never by name' (((Get-Command Test-AgentSignedIn).Definition -notmatch '&\s+(claude|grok|codex|copilot)\b') -and ((Get-Command Invoke-AgentSignIns).Definition -match [regex]::Escape('Find-AgentProgram (Get-AgentSignInCommand $a)')))
+            Check 'agents: every agent is run by the path found, never by name' (((Get-Command Test-AgentSignedIn).Definition -notmatch '&\s+(claude|grok|codex|copilot)\b') -and ((Get-Command Start-AgentSignIn).Definition -match [regex]::Escape('Find-AgentProgram (Get-AgentSignInCommand $Agent)')))
         } finally {
             foreach ($n in $agentEnv.Keys) { [Environment]::SetEnvironmentVariable($n, $agentEnv[$n]) }
         }
@@ -1430,11 +1463,23 @@ function Invoke-InstallerSelfTest {
                 function Test-AgentSignedIn { param($Agent) return $script:signedIn }
                 $script:installed = $true; $script:signedIn = $true; $script:signIns = 0; $script:console = $true; $script:asked = @(); $script:answers = @()
                 Check 'root agent: signed in already - ready, nothing asked' (((Confirm-RootAgentReady -Agent $claude) -eq 'ready') -and ($script:asked.Count -eq 0))
-                $script:signedIn = $false; $script:signInWorks = $true; $script:answers = @('')
-                Check 'root agent: not signed in - its sign-in is offered (Enter is yes), run, and then it is ready' (((Confirm-RootAgentReady -Agent $claude) -eq 'ready') -and ($script:signIns -eq 1) -and (($script:asked -join '|') -ceq "The Root Session runs Claude Code, and Claude Code isn't signed in yet. Sign in to Claude Code now? Default is yes"))
-                $script:signedIn = $false; $script:signInWorks = $false; $script:signIns = 0; $script:asked = @(); $script:answers = @('y', 'y', 'n')
-                Check 'root agent: a sign-in that does not take is offered again, until the person says no' (((Confirm-RootAgentReady -Agent $claude) -eq 'not-signed-in') -and ($script:signIns -eq 2) -and ($script:asked.Count -eq 3))
-                $script:asked = @(); $script:console = $false; $script:signIns = 0
+                $script:signedIn = $false; $script:asked = @(); $script:answers = @('y', 'y', 'y')
+                Check 'root agent: not signed in - not ready, and its sign-in is not offered again (it was offered once, with the others)' (((Confirm-RootAgentReady -Agent $claude) -eq 'not-signed-in') -and ($script:asked.Count -eq 0))
+                # THE SIGN-IN IN ITS OWN WINDOW (Brett, 2026-12-15), with stand-ins for the window.
+                function Start-SignInWindow { param($Program, $Arguments) $script:started += "$Program $($Arguments -join ' ')"; return [pscustomobject]@{ Id = 4242 } }
+                function Wait-SignInWindow { param($Process) if ($script:signInWorks) { $script:signedIn = $true }; return $script:pressed }
+                function Stop-SignInWindow { param($Id) $script:stopped += $Id }
+                $script:said = @(); $script:started = @(); $script:stopped = @(); $script:signedIn = $false; $script:signInWorks = $false; $script:pressed = $true; $script:asked = @(); $script:answers = @('')
+                $left = Invoke-AgentSignIns -Agents @($claude)
+                Check 'sign-in: in its own window, said first, with how to skip it' ((@($script:started).Count -eq 1) -and (@($script:said)[0] -ceq "Claude Code's sign-in opens in its own window. Finish it there. To skip it, close that window, or press Escape here."))
+                Check 'sign-in: Escape or Ctrl+C here ends it, by the id it was started as, and it is not offered again' (((@($script:stopped) -join ',') -eq '4242') -and ($script:asked.Count -eq 1) -and (($left -join ',') -ceq 'Claude Code') -and (@($script:said) -contains 'Skipped the Claude Code sign-in.'))
+                $script:said = @(); $script:stopped = @(); $script:pressed = $false; $script:asked = @(); $script:answers = @('')
+                $left = Invoke-AgentSignIns -Agents @($claude)
+                Check 'sign-in: its window closed without signing in - nothing to end, named as still to sign in, not offered again' ((@($script:stopped).Count -eq 0) -and ($script:asked.Count -eq 1) -and (($left -join ',') -ceq 'Claude Code'))
+                $script:said = @(); $script:signedIn = $false; $script:signInWorks = $true; $script:asked = @(); $script:answers = @('')
+                $left = Invoke-AgentSignIns -Agents @($claude)
+                Check 'sign-in: finished in its window - signed in, nothing skipped' ((@($left).Count -eq 0) -and -not (@($script:said) -contains 'Skipped the Claude Code sign-in.'))
+                $script:asked = @(); $script:console = $false; $script:signIns = 0; $script:signedIn = $false
                 Check 'root agent: no one to ask - not signed in, nothing asked or run' (((Confirm-RootAgentReady -Agent $claude) -eq 'not-signed-in') -and ($script:asked.Count -eq 0) -and ($script:signIns -eq 0))
                 $script:installed = $false; $script:console = $true
                 Check 'root agent: its program is not installed - not installed, nothing asked' (((Confirm-RootAgentReady -Agent $claude) -eq 'not-installed') -and ($script:asked.Count -eq 0))
@@ -1442,6 +1487,17 @@ function Invoke-InstallerSelfTest {
                 $text = Get-RootAgentNotReadyText -Agent $claude -State 'not-signed-in' -OpenCommand 'OPEN'
                 Check 'root agent: not signed in says which agent, its sign-in command, and how to open Clarity after' ($text -ceq "Clarity is running, but its Root Session can't answer until Claude Code is signed in. Sign in with: claude auth login, then open Clarity with: OPEN")
             }
+            # The real waiting and ending, on real (hidden) processes: one whose window
+            # closes is waited for; one that is ended goes with what it started.
+            $quick = Start-Process -FilePath cmd.exe -ArgumentList '/d /c rem' -WindowStyle Hidden -PassThru
+            $closed = Wait-SignInWindow -Process $quick
+            $slow = Start-Process -FilePath cmd.exe -ArgumentList '/d /c ping -n 60 127.0.0.1 >nul' -WindowStyle Hidden -PassThru
+            Start-Sleep -Milliseconds 500
+            $child = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($slow.Id)" | ForEach-Object { $_.ProcessId })
+            Stop-SignInWindow -Id $slow.Id
+            $slowGone = $slow.WaitForExit(5000)
+            $childLeft = @($child | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
+            Check 'sign-in: a window that closes ends the wait; ending one ends what it started too' (($closed -eq $false) -and $slowGone -and ($child.Count -ge 1) -and ($childLeft.Count -eq 0))
             $rp = Join-Path $t 'root-projects'; New-Item -ItemType Directory -Path $rp -Force | Out-Null
             [IO.File]::WriteAllText((Join-Path $rp 'projects.json'), '{"version":"1.0","projects":[{"project_id":"root-session","name":"Root Session","relative_path":null,"session_type":"grok"}]}')
             $rpNone = Join-Path $t 'root-projects-none'; New-Item -ItemType Directory -Path $rpNone -Force | Out-Null

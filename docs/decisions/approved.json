@@ -248,6 +248,14 @@
       "approved_by": "Brett",
       "date": "2026-12-15",
       "note": "Brett approved the #57 design (background start, stop command, start-clarity.bat and stop-clarity.bat at the top of the install, the wording): \"yes, i like that a lot\". Bug report: \"to get back to the powershell i need to ctrl + c .. can we look at fixing that\""
+    },
+    {
+      "id": "adbb38f48355",
+      "file": "install.ps1",
+      "summary": "what is shown: install.ps1 line 532: now \"Say \"$($Agent.Label)'s sign-in opens in its own window. Finish it there. To skip it, close that w...\" and 1 more lines",
+      "approved_by": "Brett",
+      "date": "2026-12-15",
+      "note": "Brett on the sign-in in its own window and its two lines: \"we should be able to launch it in a safe way\", then \"ok sounds good ... please push through these changes to stable\""
     }
   ]
 }
