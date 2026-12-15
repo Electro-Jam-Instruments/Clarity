@@ -186,6 +186,11 @@ maybe('install.ps1 -SelfTest', () => {
       'root agent: not signed in says which agent, its sign-in command, and how to open Clarity after',
       'root agent: the one this install wrote, else the one projects.json names for root-session, else none',
       'root agent: checked after the sign-ins and before the page; when it cannot answer, no page and no success line',
+      // Issue #57 - start and stop at the top of the install, in the background:
+      "top of the install: start-clarity.bat and stop-clarity.bat run current's start-servers.bat, to start and to stop",
+      'top of the install: written when current is pointed at a version, and the installer names start-clarity.bat',
+      'start-servers.bat: started by a person it runs in the background (start-background.ps1); stop stops it through server-ports.ps1 -Stop',
+      'top of the install: an update writes them too, after current points at the new version',
       "success: the last line of a finished install, after the closing lines and after -NoSetup's line",
       'agents: Codex is the bridge Clarity runs and the CLI that signs in; each signs in with its own command',
       // An install review: a headless fresh install names its agents and never opens a browser:

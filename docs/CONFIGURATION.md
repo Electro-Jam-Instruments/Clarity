@@ -217,10 +217,16 @@ Each has its own ports, so all of them can run at once.
 
 ### Starting them
 
-`start-servers.bat` starts each of these. Run it from the install folder:
+In an install, use the two files at the top of the install folder:
 
-- `start-servers.bat`: the server on 3001 and 3401, serving the built app.
+- `start-clarity.bat`: starts Clarity in the background and gives you your window back. It says the address, and how to stop it.
+- `stop-clarity.bat`: stops this install's Clarity.
+
+They run `current\start-servers.bat`, which starts each of these:
+
+- `start-servers.bat`: the server on 3001 and 3401, serving the built app, in the background.
 - `start-servers.bat local`: the same as `start-servers.bat` alone.
+- `start-servers.bat stop`: stops this install's server. A server on the same port from another install, or any other program, is named and left running.
 - `start-servers.bat dev`: the dev server on 3002 and 3402, and Vite on 5174.
 - `start-servers.bat test`: the test server on 3003 and 3403.
 - `start-servers.bat frontend`: Vite only, on 5174. It talks to the server on `SERVER_PORT`, which is 3001 unless you set it.

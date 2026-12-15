@@ -538,6 +538,17 @@ function Invoke-SetupSelfTest {
             $script:procs = @{ 600 = [pscustomobject]@{ Name = 'node.exe'; ExecutablePath = 'C:\Program Files\nodejs\node.exe'; CommandLine = "node `"$dev\clarity-server\lib\server.js`"" } }
             $freed = Clear-StartPorts -Ports @(3008, 3408) -Install $dev
             Check 'ports: this install''s own earlier server is stopped, so a crashed service recovers' (($freed -eq '') -and (($script:stopped -join ',') -ceq '600'))
+
+            # stop-clarity.bat (issue #57): this install's own server is stopped; anything else is named and left running.
+            $script:stopped = @(); $script:listeners = @{ 3008 = 600; 3408 = 600 }
+            $said = Stop-OwnServer -Ports @(3008, 3408) -Install $dev
+            Check 'stop: this install''s own server is stopped, once, and that is said' ((($said -join '|') -ceq 'Clarity on port 3008 was stopped.') -and (($script:stopped -join ',') -ceq '600'))
+            $script:stopped = @(); $script:listeners = @{ 3008 = 500 }
+            $script:procs = @{ 500 = [pscustomobject]@{ Name = 'node.exe'; ExecutablePath = 'C:\Program Files\nodejs\node.exe'; CommandLine = "node `"$prod\clarity-server\lib\server.js`"" } }
+            $said = Stop-OwnServer -Ports @(3008, 3408) -Install $dev
+            Check 'stop: another install''s server on the port is named and never stopped' ((($said -join '|') -ceq 'Clarity is not running on port 3008.|Port 3008 is used by node.exe (process 500), not this install''s Clarity, so it was left running.') -and ($script:stopped.Count -eq 0))
+            $script:listeners = @{}
+            Check 'stop: nothing running says so, and stops nothing' ((((Stop-OwnServer -Ports @(3008, 3408) -Install $dev) -join '|') -ceq 'Clarity is not running on port 3008.') -and ($script:stopped.Count -eq 0))
         }
     } finally {
         $script:WinSWSha256 = $pinned
