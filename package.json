@@ -1,0 +1,19 @@
+{
+  "name": "clarity",
+  "version": "0.8.21-beta",
+  "description": "Clarity - Accessible AI Coding Assistant",
+  "license": "MIT",
+  "author": "Electro Jam Instruments",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Electro-Jam-Instruments/Clarity.git"
+  },
+  "homepage": "https://github.com/Electro-Jam-Instruments/Clarity#readme",
+  "scripts": {
+    "setup": "npm ci --prefix clarity-server && npm ci --prefix frontend",
+    "verify": "node scripts/verify.mjs",
+    "guard:private": "node scripts/private-guard.mjs --check",
+    "check:docs": "node scripts/docs-rules.mjs",
+    "test:browser": "node scripts/browser-suite.mjs"
+  }
+}

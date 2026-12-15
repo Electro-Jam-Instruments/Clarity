@@ -1,0 +1,30 @@
+{
+  "_comment": "WHAT THE PACKAGES' OWN METADATA DOES NOT SAY (scripts/third-party-notices.mjs). copyright: the holder named in a licence text built from the standard text, for a package that ships no licence file. shipped_files: packages that ship as files the source maps cannot see, listed when the build holds the file named in 'when'. contains: code inside a package under another licence than the package's own.",
+  "copyright": {
+    "@fluentui/react-icons": "Copyright (c) Microsoft Corporation",
+    "@fluentui-contrib/react-tree-grid": "Copyright (c) Microsoft Corporation",
+    "onnxruntime-web": "Copyright (c) Microsoft Corporation",
+    "onnxruntime-common": "Copyright (c) Microsoft Corporation",
+    "cookie-signature": "Copyright (c) 2012 LearnBoost <tj@learnboost.com>",
+    "undici-types": "Copyright (c) Matteo Collina and Undici contributors"
+  },
+  "shipped_files": [
+    { "package": "@fontsource/atkinson-hyperlegible", "when": "assets/atkinson-hyperlegible-", "licence_beside": "assets/atkinson-hyperlegible-LICENSE.txt" },
+    { "package": "soundtouchjs", "when": "vendor/soundtouchjs/soundtouch.js" },
+    { "package": "onnxruntime-web", "when": "ort-wasm-simd-threaded.jsep.wasm" }
+  ],
+  "contains": {
+    "phonemizer": {
+      "name": "eSpeak NG (compiled into phonemizer)",
+      "license": "GPL-3.0-or-later",
+      "homepage": "https://github.com/espeak-ng/espeak-ng",
+      "text": "GPL-3.0.txt"
+    },
+    "onnxruntime-web": {
+      "name": "ONNX Runtime's third-party components (in its .wasm)",
+      "license": "ONNX Runtime ThirdPartyNotices (MIT, BSD, Apache-2.0, MPL-2.0 for Eigen - source at https://gitlab.com/libeigen/eigen - and others)",
+      "homepage": "https://onnxruntime.ai",
+      "text": "onnxruntime-ThirdPartyNotices.txt"
+    }
+  }
+}

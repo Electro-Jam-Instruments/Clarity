@@ -1,0 +1,468 @@
+/* TreeView Component Styles */
+
+/* Design Tokens */
+:root {
+  /* Tree container */
+  --tree-padding-vertical: var(--spacingVerticalS);
+
+  /* Tree item spacing */
+  --tree-item-padding-vertical: var(--spacingVerticalS);
+  --tree-item-padding-horizontal: var(--spacingHorizontalL);
+  --tree-item-padding-left: var(--spacingHorizontalM);
+  --tree-item-min-height: 24px;
+  --tree-item-text-gap: var(--spacingVerticalXXS);
+
+  /* Tree item icon */
+  --tree-item-icon-offset: -12px;
+
+  /* Tree item typography */
+  --tree-item-font-size: var(--fontSizeBase400);
+  --tree-item-font-weight: 400;
+  --tree-item-font-weight-bold: 600;
+  --tree-item-line-height: 1.4;
+
+  /* Tree item borders */
+  --tree-item-border-width: var(--strokeWidthThicker);
+
+  /* Focus indicator */
+  --tree-focus-outline-width: var(--strokeWidthThick);
+  --tree-focus-outline-offset: -2px;
+
+  /* Collapsed sidebar */
+  --tree-collapsed-padding-vertical: var(--spacingVerticalM);
+  --tree-collapsed-padding-horizontal: var(--spacingHorizontalS);
+}
+
+.tree-view-container {
+  width: 100%;
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.tree-view {
+  padding: var(--tree-padding-vertical) 0;
+}
+
+.tree-item {
+  position: relative;
+  cursor: pointer;
+  transition: background-color 0.2s ease;
+  border-left: var(--tree-item-border-width) solid transparent;
+}
+
+.tree-item:hover {
+  background-color: var(--colorNeutralBackground2Hover);
+}
+
+.tree-item-selected {
+  background-color: var(--colorNeutralBackground1Selected);
+  border-left: var(--tree-item-border-width) solid var(--colorBrandForeground1);
+}
+/* A selected group lead marks its own row, not its members (see the focus note). */
+.tree-item-selected.tree-item-group-lead {
+  background-color: transparent;
+  border-left: none;
+}
+.tree-item-selected.tree-item-group-lead > .fui-TreeItemLayout {
+  background-color: var(--colorNeutralBackground1Selected);
+  border-left: var(--tree-item-border-width) solid var(--colorBrandForeground1);
+}
+
+.tree-item-selected:hover {
+  background-color: var(--colorNeutralBackground1Hover);
+}
+
+.tree-item-layout {
+  padding: 0;
+  width: 100%;
+  display: block;
+}
+
+.tree-item-content {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  padding: var(--tree-item-padding-vertical) var(--tree-item-padding-horizontal);
+  padding-left: var(--tree-item-padding-left);
+  width: 100%;
+  min-height: var(--tree-item-min-height);
+}
+
+/* Sessions without icons need placeholder space so text aligns with sessions that have icons */
+/* Icon is ~16px + 4px margin-right = 20px */
+.tree-item-content:not(:has(.tree-item-icon)) .tree-item-text {
+  margin-left: var(--spacingHorizontalXL);
+}
+
+.tree-item-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tree-item-text-gap);
+  flex: 1;
+  min-width: 0; /* Allow text truncation */
+}
+
+.tree-item-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-right: var(--spacingHorizontalXS);
+  flex-shrink: 0;
+  color: var(--colorNeutralForeground2);
+}
+
+.tree-item-icon-error {
+  color: var(--colorPaletteRedForeground1);
+}
+
+.tree-item-label {
+  font-size: var(--tree-item-font-size);
+  font-weight: var(--tree-item-font-weight);
+  color: var(--colorNeutralForeground1);
+  line-height: var(--tree-item-line-height);
+}
+
+.tree-item-label-bold {
+  font-weight: var(--tree-item-font-weight-bold);
+}
+
+/* A group's lead: "2 of 4" (running of all) beside its name (docs/research/024). */
+.tree-item-group-count {
+  margin-left: var(--spacingHorizontalS);
+  font-size: var(--fontSizeBase200);
+  color: var(--colorNeutralForeground3);
+  white-space: nowrap;
+}
+
+/* AGENT GROUPS IN THE RAIL (Brett, 2026-11-01: "the arrow + the ready is in
+   way too far ... the sub sections do not seem to be under the main group").
+   The rail is flat by design (below): a server's sessions need no indent, its
+   header separates them. A group's members DO: they sit under their lead. */
+.tree-item-group-member .tree-item-content {
+  padding-left: calc(var(--tree-item-padding-left) + 28px);
+}
+/* The lead: the arrow at the row's edge (as on a server row), no extra
+   padding before its icon, and "2 of 4" on the same line as its name. */
+.tree-item-group-lead > .fui-TreeItemLayout .tree-item-content {
+  padding-left: 0;
+}
+.tree-item-group-lead > .fui-TreeItemLayout .fui-TreeItemLayout__expandIcon {
+  color: var(--colorNeutralForeground3);
+  width: 16px;
+  height: 16px;
+  font-size: 16px;
+  margin-right: var(--spacingHorizontalXS);
+  margin-left: 0;
+  padding: 0;
+}
+.tree-item-group-lead > .fui-TreeItemLayout .tree-item-text {
+  flex-direction: row;
+  align-items: baseline;
+}
+.tree-item-group-lead > .fui-TreeItemLayout .tree-item-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tree-item-label-dimmed {
+  color: var(--colorNeutralForeground3);
+}
+
+/* Focus indicator for keyboard navigation - shows on ALL items including selected.
+   Inside the row (offset -2px), where it merges with Fluent's own ring into the
+   one wide outline; !important so the app-wide rule in styles.css cannot move it. */
+html:is([data-focus-ring="bold"], [data-focus-ring="theme"]) .tree-item:focus,
+html:is([data-focus-ring="bold"], [data-focus-ring="theme"]) .tree-item:focus-visible {
+  outline: var(--tree-focus-outline-width) solid var(--colorStrokeFocus2) !important;
+  outline-offset: var(--tree-focus-outline-offset) !important;
+}
+/* AN OPEN ROW'S FOCUS IS ITS OWN ROW (2026-11-01): a server or a group's
+   element wraps everything inside it, so an outline on it boxed the whole
+   group and read as the group's border. The outline goes on the row itself. */
+html:is([data-focus-ring="bold"], [data-focus-ring="theme"]) .tree-item[aria-expanded="true"]:focus,
+html:is([data-focus-ring="bold"], [data-focus-ring="theme"]) .tree-item[aria-expanded="true"]:focus-visible {
+  outline: none !important;
+}
+html:is([data-focus-ring="bold"], [data-focus-ring="theme"]) .tree-item[aria-expanded="true"]:focus > .fui-TreeItemLayout,
+html:is([data-focus-ring="bold"], [data-focus-ring="theme"]) .tree-item[aria-expanded="true"]:focus-visible > .fui-TreeItemLayout {
+  outline: var(--tree-focus-outline-width) solid var(--colorStrokeFocus2) !important;
+  outline-offset: var(--tree-focus-outline-offset) !important;
+}
+
+/* Error state styling - red border when NOT selected */
+.tree-item-error {
+  border-left: var(--tree-item-border-width) solid var(--colorPaletteRedBorder2);
+}
+
+/* Error state when SELECTED - use selection color, not error color */
+.tree-item-error.tree-item-selected {
+  border-left: var(--tree-item-border-width) solid var(--colorBrandForeground1);
+}
+
+
+/* Collapsed sidebar - hide text, show only icons */
+.sidebar-collapsed .tree-item-label {
+  display: none;
+}
+
+.sidebar-collapsed .tree-item-content {
+  justify-content: center;
+  padding: var(--tree-collapsed-padding-vertical) var(--tree-collapsed-padding-horizontal);
+}
+
+.sidebar-collapsed .tree-item-text {
+  justify-content: center;
+}
+
+/* Server header styling */
+.tree-item-server {
+  border-bottom: var(--strokeWidthThin) solid var(--colorNeutralStroke2);
+}
+
+/* Server header content - horizontal row with chevron, label, icon */
+/* Uses separate class to avoid interfering with session item layout */
+.tree-item-server-content {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  width: 100%;
+  padding: var(--tree-item-padding-vertical) var(--tree-item-padding-horizontal);
+  padding-left: var(--tree-item-padding-left);
+  min-height: var(--tree-item-min-height);
+}
+
+/* Force TreeItemLayout's internal main wrapper to fill available width */
+/* This allows margin-left: auto on server-icon to push it to the right edge */
+.tree-item-server .fui-TreeItemLayout__main {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Server header layout wrapper */
+.tree-item-server-header {
+  /* No extra padding - handled by server-content */
+}
+
+/* Fluent UI expand icon on server branch items - style to match our design */
+.tree-item-server .fui-TreeItemLayout__expandIcon {
+  color: var(--colorNeutralForeground3);
+  width: 16px;
+  height: 16px;
+  font-size: 16px;
+  margin-right: var(--spacingHorizontalXS);
+  margin-left: 0;
+  padding: 0;
+}
+
+/* Server header icon - pushed to far right */
+.tree-item-server-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: auto;
+  color: var(--colorNeutralForeground3);
+}
+
+/* THE UPDATE ICON SITS JUST BEFORE THE SERVER ICON. It shared the
+   server icon's class, so both had margin-left: auto: the free space was split
+   between them and the download arrow floated partway along the row, moving
+   with the name's length. It takes the auto margin; the server icon then sits
+   right beside it. */
+.tree-item-server-update-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: auto;
+  margin-right: var(--spacingHorizontalXS, 4px);
+  color: var(--colorNeutralForeground3);
+}
+.tree-item-server-update-icon + .tree-item-server-icon {
+  margin-left: 0;
+}
+
+/* Server header label - match normal session styling (no bold, dimmed like idle sessions) */
+/* The name and its state words: one line when they fit, the words under the name when not. */
+.tree-item-server-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--spacingHorizontalS);
+  flex: 1;
+  min-width: 0;
+}
+
+.tree-item-server-label {
+  font-size: var(--tree-item-font-size);
+  font-weight: var(--tree-item-font-weight);
+  color: var(--colorNeutralForeground3);
+  line-height: var(--tree-item-line-height);
+}
+
+/* Offline server styling - visually distinct from online */
+.tree-item-server-offline .tree-item-server-label {
+  color: var(--colorNeutralForeground4);
+  font-style: italic;
+}
+
+.tree-item-server-offline .tree-item-server-icon {
+  color: var(--colorPaletteRedForeground3);
+}
+
+/* Server header icon before the label */
+.tree-item-server .fui-TreeItemLayout__iconBefore {
+  color: var(--colorNeutralForeground2);
+}
+
+.tree-item-server-offline .fui-TreeItemLayout__iconBefore {
+  color: var(--colorNeutralForeground3);
+}
+
+/* Offline icon styling */
+.tree-item-icon-offline {
+  color: var(--colorNeutralForeground3);
+}
+
+/* ========================================
+   FLAT TREE APPEARANCE - Remove all indentation
+   ======================================== */
+
+/* Remove Fluent UI Tree's default level-based indentation */
+.tree-view .fui-TreeItem {
+  --fluent-TreeItem--level: 0 !important;
+  --fui-Tree--level: 0 !important;
+}
+
+/* Force all tree items to have no indentation regardless of nesting level */
+.tree-view .fui-TreeItem,
+.tree-view .fui-TreeItem .fui-TreeItem {
+  padding-left: 0 !important;
+  margin-left: 0 !important;
+}
+
+/* Remove indentation from nested groups (subtrees) */
+.tree-view [role="group"],
+.tree-view .fui-TreeItem__subtree {
+  padding-left: 0 !important;
+  margin-left: 0 !important;
+}
+
+/* Remove any padding-inline-start from tree item layouts */
+.tree-view .fui-TreeItemLayout {
+  padding-inline-start: 0 !important;
+  /* Reset any calculated indent */
+  --fui-TreeItemLayout--spacingHorizontal: 0px !important;
+}
+
+/* Override the expand icon container that adds indent */
+.tree-view .fui-TreeItemLayout__aside {
+  padding-inline-start: 0 !important;
+}
+
+/* Server header: remove extra padding, content handles its own layout */
+.tree-item-server .fui-TreeItemLayout {
+  padding-left: 0 !important;
+}
+
+/* Make Fluent UI's internal main wrapper fill available width */
+/* This allows margin-left: auto on server icon to push it to the right */
+.tree-item-server .fui-TreeItemLayout__main {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Session items under server headers - same padding as standalone sessions */
+/* (padding-left is already set via .tree-item-content) */
+
+/* (Expand icon styling is in the server header section above) */
+
+/* Server icon before label */
+.tree-item-server .fui-TreeItemLayout__iconBefore {
+  margin-right: var(--spacingHorizontalXS);
+}
+
+/* ========================================
+   SESSION SEARCH / FILTER
+   ======================================== */
+
+/* Search input container - sits above the tree, inside tree-view-container */
+.tree-search-container {
+  padding: var(--spacingVerticalXS) var(--spacingHorizontalS);
+  border-bottom: var(--strokeWidthThin) solid var(--colorNeutralStroke2);
+}
+
+/* Search input - uses Fluent UI design tokens for consistency */
+.tree-search-input {
+  /* Fluent's Input draws its own border and focus; it fills the row. */
+  width: 100%;
+}
+
+/* "No results" message shown when search filter matches nothing */
+.tree-search-no-results {
+  padding: var(--spacingVerticalM) var(--spacingHorizontalS);
+  color: var(--colorNeutralForeground3);
+  font-size: var(--fontSizeBase300);
+  font-style: italic;
+  text-align: center;
+}
+
+/* Visual highlight for the active-descendant item during search */
+/* Must be strong enough to distinguish from hover and selected states */
+.tree-item-search-highlighted {
+  background-color: var(--colorNeutralBackground1Selected) !important;
+  border-left: var(--tree-item-border-width) solid var(--colorBrandForeground1) !important;
+}
+
+/* Screen reader only - visually hidden but exposed to assistive technology */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border-width: 0;
+}
+
+/* Mobile: larger touch targets for tree items */
+@media (max-width: 480px) {
+  .tree-item-content {
+    min-height: 48px;
+    padding: var(--spacingVerticalM) var(--tree-item-padding-horizontal);
+    padding-left: var(--tree-item-padding-left);
+  }
+}
+
+/* Retrying/connecting server icon: the two-arrow sync glyph (line-drawn to match the outlined
+   set — server box, cloud). Slow spin so it reads as "actively trying" without a colored spinner. */
+@keyframes tree-server-retry-spin { to { transform: rotate(360deg); } }
+.tree-server-retry-icon { animation: tree-server-retry-spin 1.4s linear infinite; }
+
+/* "Offline" beside a server that cannot be reached (2026-10-18).
+   Spoken via the row's aria-label; this is the visible copy. */
+.tree-item-server-offline-word {
+  font-size: var(--fontSizeBase200);
+  color: var(--colorNeutralForeground3, #8a8a8a);
+  white-space: nowrap;
+}
+
+/* A refused action on this server (a refused update): in the danger colour,
+   so it reads as a problem, not a state. */
+.tree-item-server-notice {
+  color: var(--colorPaletteRedForeground1);
+}
+
+/* A server UPDATING: a download arrow that bobs downward - distinct from
+   the spinning arrows of "connecting". Still for anyone who asked for less motion. */
+@keyframes tree-server-updating-bob {
+  0%, 100% { transform: translateY(-2px); opacity: 0.75; }
+  50% { transform: translateY(2px); opacity: 1; }
+}
+.tree-server-updating-icon { animation: tree-server-updating-bob 1.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .tree-server-updating-icon { animation: none; }
+}

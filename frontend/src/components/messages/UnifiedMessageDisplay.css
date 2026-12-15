@@ -1,0 +1,43 @@
+/* UnifiedMessageDisplay - Mobile Responsive Styles */
+
+/* CSS custom properties for message margins - can be overridden by media query */
+:root {
+  --message-margin-user: 13%;
+  --message-margin-assistant: 13%;
+}
+
+/* Remove margins on mobile for full-width messages */
+@media (max-width: 480px) {
+  :root {
+    --message-margin-user: 0;
+    --message-margin-assistant: 0;
+  }
+}
+
+/* The visual layer of a message: the mouse can select its text and click its
+   links (it is hidden from screen readers, which read the row's own text). */
+.message-visual {
+  user-select: text;
+}
+.message-visual a {
+  cursor: pointer;
+}
+
+/* Inside a message (Enter / Ctrl+Enter): its text can be selected and its links clicked. */
+.message-document { user-select: text; }
+.message-document a { cursor: pointer; }
+
+/* An older page on its way (Brett, 2026-11-21): a bar over the top of the list. */
+.older-loading {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 1;
+  display: flex;
+  justify-content: center;
+  padding: var(--spacingVerticalXS) var(--spacingHorizontalS);
+  background: var(--colorNeutralBackground3);
+  border-bottom: var(--strokeWidthThin) solid var(--colorNeutralStroke2);
+  pointer-events: none;
+}

@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Clarity</title>
+
+    <!-- Icons -->
+    <link rel="icon" href="icon-192.png">
+    <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+    <link rel="icon" type="image/png" sizes="32x32" href="icon-192.png">
+    <!-- Prevent browser from requesting /favicon.ico (returns 404 without this) -->
+    <link rel="shortcut icon" href="icon-192.png">
+    <meta name="theme-color" content="#0078d4">
+    <meta name="description" content="Clarity: an accessible front end for AI coding agents">
+
+    <!-- Accessibility and SEO -->
+    <meta name="robots" content="noindex, nofollow">
+
+    <style>
+        /* Loading spinner for initial load - respects system theme */
+        :root {
+            --loading-bg: #ffffff;
+            --loading-text: #242424;
+            --loading-subtext: #616161;
+            --spinner-track: #f3f3f3;
+            --spinner-accent: #0078d4;
+        }
+
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --loading-bg: #1f1f1f;
+                --loading-text: #ffffff;
+                --loading-subtext: #b3b3b3;
+                --spinner-track: #3d3d3d;
+                --spinner-accent: #479ef5;
+            }
+        }
+
+        body {
+            background-color: var(--loading-bg);
+            color: var(--loading-text);
+            margin: 0;
+        }
+
+        .loading-container {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            flex-direction: column;
+            gap: 16px;
+            background-color: var(--loading-bg);
+            color: var(--loading-text);
+        }
+
+        .loading-container p {
+            margin: 0;
+        }
+
+        .loading-container small {
+            color: var(--loading-subtext);
+        }
+
+        .loading-spinner {
+            width: 40px;
+            height: 40px;
+            border: 4px solid var(--spinner-track);
+            border-top: 4px solid var(--spinner-accent);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        /* Hide loading once React loads */
+        #root:not(:empty) + .loading-container {
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <!-- THE ONE screen-reader live region for the whole app (src/services/liveRegion.js).
+         It is here, outside the app, so it exists before the app loads: the loading
+         line below goes through it like every other announcement. Non-atomic and
+         additions-only - each announcement is a new child line (see liveRegion.js
+         for why "text" must not be in aria-relevant). -->
+    <div id="sr-announcements"
+         aria-live="polite"
+         aria-atomic="false"
+         aria-relevant="additions"
+         style="position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden;"></div>
+    <script>
+      // Appended once the page is parsed, so it is an ADDITION to the region (spoken).
+      document.addEventListener('DOMContentLoaded', function () {
+        var line = document.createElement('div');
+        line.textContent = 'Loading, please wait';
+        document.getElementById('sr-announcements').appendChild(line);
+      });
+    </script>
+
+    <!-- Main app container -->
+    <div id="root" role="application" aria-label="Clarity"></div>
+
+    <!-- Loading fallback - hidden from screen readers, live region handles announcements -->
+    <div class="loading-container" aria-hidden="true">
+        <div class="loading-spinner" role="progressbar"></div>
+        <p>Loading Clarity...</p>
+    </div>
+
+    <!-- The service worker is registered by the app (src/services/serviceWorker.js),
+         which also handles a new version taking over. Loading announcements are
+         React's (AppWithSidebar). -->
+
+    <!-- React application entry point -->
+    <script type="module" src="/src/main.jsx"></script>
+</body>
+</html>

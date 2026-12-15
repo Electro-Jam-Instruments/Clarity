@@ -1,0 +1,67 @@
+{
+  "mode": "speechmatrix",
+  "combination": "locked-own-claude",
+  "turns": [
+    {
+      "prompt": "reply",
+      "pages": {
+        "page": {
+          "said": [
+            "sending",
+            "Result\n\nThe first part is ready. It uses code here.\n\nThe last sentence ends the reply.",
+            "Completed"
+          ]
+        }
+      }
+    },
+    {
+      "prompt": "queue",
+      "pages": {
+        "page": {
+          "said": [
+            "sending",
+            "The first half is here.",
+            "queued",
+            "The second half ends it.",
+            "Completed",
+            "A short second answer.",
+            "Completed"
+          ]
+        }
+      }
+    },
+    {
+      "prompt": "stop",
+      "pages": {
+        "page": {
+          "said": [
+            "sending",
+            "The first half is here.",
+            "Stopping",
+            "Stopped"
+          ]
+        }
+      }
+    },
+    {
+      "prompt": "error",
+      "pages": {
+        "page": {
+          "said": [
+            "sending",
+            "Trying that now.",
+            "The fake CLI failed on purpose. Completed"
+          ]
+        }
+      }
+    },
+    {
+      "prompt": "offscreen",
+      "pages": {
+        "page": {
+          "said": []
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,153 @@
+name: CI
+
+# THE ONE CI WORKFLOW: the same gate a contributor runs locally.
+#
+#   verify-windows  `npm run verify` on windows-latest: the private-details
+#                   guard, the decision gate, the server suite (with the installer, updater
+#                   and service self-tests), the frontend suite, the frontend build.
+#   verify-linux    `npm run verify` on ubuntu-latest: the same, where the
+#                   PowerShell self-tests skip themselves.
+#   browser-suite   `npm run test:browser` on windows-latest, the real-browser
+#                   suite (about an hour). Started by hand only, with the
+#                   "browser suite" box ticked.
+#
+# WHERE IT RUNS ON ITS OWN, AND WHERE IT DOES NOT (cost policy):
+#   - In the PUBLIC repository (Electro-Jam-Instruments/Clarity), once it is
+#     public (a private repository's minutes are billed), where Actions
+#     minutes are free, the verify jobs run on every push to main and every pull
+#     request.
+#   - Everywhere else - the private development repository, or a fork - a push or
+#     pull request starts nothing: each job's `if` skips it, and a skipped job
+#     uses no minutes. There it runs only when started by hand (Actions tab ->
+#     CI -> Run workflow). Maintainers run `npm run verify` locally before every
+#     push (docs/TESTING.md).
+# The release workflow (release.yml) keeps its own quick check per tag.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      browser:
+        description: 'Also run the real-browser suite (Windows, about an hour)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-windows:
+    name: Verify (Windows)
+    if: github.event_name == 'workflow_dispatch' || (github.repository == 'Electro-Jam-Instruments/Clarity' && !github.event.repository.private)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0 (the first with SHA-256 repositories)
+        with:
+          persist-credentials: false
+          # The decision gate diffs against its baseline commit: it needs the history.
+          fetch-depth: 0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            clarity-server/package-lock.json
+            frontend/package-lock.json
+
+      - name: Install (npm run setup)
+        # onnxruntime-node (pulled in by the voice library) may try to fetch a
+        # GPU add-on; the app runs in the browser and never loads it.
+        env:
+          ONNXRUNTIME_NODE_INSTALL_CUDA: skip
+        run: npm run setup
+
+      - name: Verify (guards, server suite, frontend suite, frontend build)
+        # The runner's own TEMP is a short (8.3) path name; the tests compare
+        # paths, so they get a temp folder with a plain long name.
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: npm run verify
+
+  verify-linux:
+    name: Verify (Linux)
+    if: github.event_name == 'workflow_dispatch' || (github.repository == 'Electro-Jam-Instruments/Clarity' && !github.event.repository.private)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0 (the first with SHA-256 repositories)
+        with:
+          persist-credentials: false
+          # The decision gate diffs against its baseline commit: it needs the history.
+          fetch-depth: 0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            clarity-server/package-lock.json
+            frontend/package-lock.json
+
+      - name: Install (npm run setup)
+        env:
+          ONNXRUNTIME_NODE_INSTALL_CUDA: skip
+        run: npm run setup
+
+      - name: Verify (guard, server suite, frontend suite, frontend build)
+        run: npm run verify
+
+  browser-suite:
+    name: Browser suite (Windows)
+    if: github.event_name == 'workflow_dispatch' && inputs.browser
+    runs-on: windows-latest
+    timeout-minutes: 180
+    env:
+      # A CI runner is slower than a desktop: the harness's fixed limits doubled.
+      CLARITY_SLOW: '2'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0 (the first with SHA-256 repositories)
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            clarity-server/package-lock.json
+            frontend/package-lock.json
+
+      - name: Install (npm run setup)
+        env:
+          ONNXRUNTIME_NODE_INSTALL_CUDA: skip
+        run: npm run setup
+
+      - name: Browser suite
+        # Edge is installed on the runner; there is no machine kit, so each run
+        # uses a plain throwaway profile. voicefirst needs the internet and is
+        # skipped (CLARITY_NET_TESTS=1 runs it).
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          CLARITY_DEVTEST_ROOT: ${{ runner.temp }}\clarity-devtest-root
+        run: npm run test:browser
+
+      - name: Keep the reports and logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: browser-suite-reports
+          retention-days: 7
+          if-no-files-found: ignore
+          path: |
+            ${{ runner.temp }}/clarity-devtest-root/REPORT-*.md
+            ${{ runner.temp }}/clarity-devtest-root/suite-logs/

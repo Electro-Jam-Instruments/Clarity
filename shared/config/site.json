@@ -1,0 +1,5 @@
+{
+  "_comment": "WHERE CLARITY IS PUBLISHED - the one place. The server, the build and the release scripts read this file; install.ps1, update-swap.ps1 and the workflow run on their own, so they carry the same address, and clarity-server/tests/lib/site.test.js fails if any of them disagrees with this file.",
+  "pages_base": "https://electro-jam-instruments.github.io/Clarity",
+  "repo": "Electro-Jam-Instruments/Clarity"
+}

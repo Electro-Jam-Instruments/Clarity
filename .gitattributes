@@ -1,0 +1,25 @@
+# Line endings, the same on every clone whatever core.autocrlf says.
+#
+# Text is stored with LF. Windows scripts are checked out with CRLF: cmd
+# misreads labels and GOTOs in a .bat with LF endings, and Windows PowerShell
+# is the only thing that runs the .ps1 files. Shell scripts keep LF so they run
+# on Linux and in Git Bash.
+* text=auto
+
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+*.sh  text eol=lf
+
+# Never touched.
+*.png binary
+*.jpg binary
+*.ico binary
+*.gif binary
+*.webp binary
+*.woff binary
+*.woff2 binary
+*.onnx binary
+*.wasm binary
+*.zip binary
+*.exe binary

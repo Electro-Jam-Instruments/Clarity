@@ -1,0 +1,7 @@
+{
+  "name": "@electrojam/clarity-shared",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "//": "TYPE MARKER ONLY — not a real package, no deps, never installed or published. Every file under shared/ is an ES module, but the repo-root package.json declares no `type`, so Node and jest both classify these .js files as CommonJS and choke on `export`. Node has been papering over it with its 'reparsing as ES module because module syntax was detected' fallback; jest has no such fallback, which is how this surfaced (clarity-server importing shared/config/models.js for /api/models). This file simply states what was already true."
+}

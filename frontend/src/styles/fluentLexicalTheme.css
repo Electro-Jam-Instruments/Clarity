@@ -1,0 +1,329 @@
+/* Fluent UI Lexical Theme */
+/* Uses Fluent UI CSS variables for automatic dark/light theme support */
+
+.prompt-editor-container {
+  position: relative;
+  width: 100%;
+}
+
+.prompt-editor-input {
+  /* SIZED IN LINES, CAPPED BY THE WINDOW (Brett, 2026-10-24). Fixed pixels grew
+     with zoom while the window held fewer of them, so a zoomed-in box took most
+     of the screen; a plain percentage would leave less than a line at 400%.
+     Lines (lh) follow zoom and the text-size settings; the window share (vh)
+     keeps room for the messages. 18px = the padding and border.
+       normal - 4 lines, at most a quarter of the window, never under 2 lines.
+                Also where it shrinks back to while you read the messages.
+       grown  - while typing, up to 40% of the window, never under normal. */
+  --prompt-normal-height: clamp(calc(2lh + 18px), 25vh, calc(4lh + 18px));
+  min-height: var(--prompt-normal-height);
+  max-height: max(var(--prompt-normal-height), 40vh);
+  overflow-y: auto;
+  padding: var(--spacingVerticalS) var(--spacingHorizontalM);
+  border: var(--strokeWidthThin) solid var(--colorNeutralStroke1);
+  border-radius: var(--borderRadiusMedium);
+  background: var(--colorNeutralBackground1);
+  color: var(--colorNeutralForeground1);
+  font-family: var(--fontFamilyBase);
+  /* Appearance: the prompt follows the message-and-prompt text size */
+  font-size: var(--clarity-reading-size, var(--fontSizeBase300));
+  line-height: var(--lineHeightBase300);
+  outline: none;
+}
+
+/* Narrow screens (a phone): grow only to a quarter of the window - an on-screen
+   keyboard takes much of the rest. */
+@media (max-width: 480px) {
+  .prompt-editor-input {
+    max-height: max(var(--prompt-normal-height), 25vh);
+  }
+}
+
+/* WHILE YOU READ THE MESSAGES (Brett, 2026-10-24): a prompt box that has grown
+   goes back to its normal four-line size - what you typed stays and scrolls
+   inside it - so the message list gets the room. It grows again when you
+   return to it. */
+.prompt-editor-compact .prompt-editor-input {
+  max-height: var(--prompt-normal-height);
+}
+
+.prompt-editor-input:focus {
+  border-color: var(--colorBrandStroke1);
+  box-shadow: 0 0 0 var(--strokeWidthThin) var(--colorBrandStroke1);
+}
+/* With the wide outline (Track the theme / High visibility) the box takes the
+   one focus colour too, instead of its own accent (Brett, 2026-10-31). */
+html:is([data-focus-ring="bold"], [data-focus-ring="theme"]) .prompt-editor-input:focus {
+  border-color: var(--colorStrokeFocus2);
+  box-shadow: 0 0 0 var(--strokeWidthThin) var(--colorStrokeFocus2);
+}
+
+.prompt-editor-input:disabled,
+.prompt-editor-input[aria-disabled="true"] {
+  background: var(--colorNeutralBackgroundDisabled);
+  color: var(--colorNeutralForegroundDisabled);
+  cursor: not-allowed;
+}
+
+.prompt-editor-placeholder {
+  position: absolute;
+  top: var(--spacingVerticalS);
+  left: var(--spacingHorizontalM);
+  color: var(--colorNeutralForeground4);
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Text formatting */
+.fluent-text-bold {
+  font-weight: var(--fontWeightSemibold);
+}
+
+.fluent-text-italic {
+  font-style: italic;
+}
+
+.fluent-text-underline {
+  text-decoration: underline;
+}
+
+.fluent-text-strikethrough {
+  text-decoration: line-through;
+}
+
+.fluent-text-code {
+  font-family: var(--fontFamilyMonospace);
+  background: var(--colorNeutralBackground3);
+  padding: var(--spacingVerticalXXS) var(--spacingHorizontalXS);
+  border-radius: var(--borderRadiusSmall);
+}
+
+/* Paragraphs */
+.fluent-paragraph {
+  margin: 0 0 var(--spacingVerticalXS) 0;
+}
+
+/* Headings */
+.fluent-heading-h1 {
+  font-size: var(--fontSizeBase500);
+  font-weight: var(--fontWeightSemibold);
+  margin: var(--spacingVerticalS) 0 var(--spacingVerticalXS) 0;
+}
+
+.fluent-heading-h2 {
+  font-size: var(--fontSizeBase400);
+  font-weight: var(--fontWeightSemibold);
+  margin: var(--spacingVerticalSNudge) 0 var(--spacingVerticalXS) 0;
+}
+
+.fluent-heading-h3 {
+  font-size: var(--fontSizeBase300);
+  font-weight: var(--fontWeightSemibold);
+  margin: var(--spacingVerticalXS) 0 var(--spacingVerticalXXS) 0;
+}
+
+/* Lists - Base styles */
+.fluent-list-ul,
+.fluent-list-ol {
+  margin: var(--spacingVerticalXS) 0;
+  padding: 0;
+  list-style-position: outside;
+}
+
+.fluent-list-item {
+  margin: 0 var(--spacingHorizontalXXXL);
+}
+
+/* Nested list items - remove default marker for container items */
+.fluent-nested-list-item {
+  list-style-type: none;
+}
+
+.fluent-nested-list-item::before,
+.fluent-nested-list-item::after {
+  display: none;
+}
+
+/* Ordered list depth styles - different markers for each level */
+.fluent-list-ol1 {
+  list-style-type: decimal;
+}
+
+.fluent-list-ol2 {
+  list-style-type: upper-alpha;
+}
+
+.fluent-list-ol3 {
+  list-style-type: lower-alpha;
+}
+
+.fluent-list-ol4 {
+  list-style-type: upper-roman;
+}
+
+.fluent-list-ol5 {
+  list-style-type: lower-roman;
+}
+
+/* Unordered list depth styles - different markers for each level */
+.fluent-list-ul1 {
+  list-style-type: disc;
+}
+
+.fluent-list-ul2 {
+  list-style-type: circle;
+}
+
+.fluent-list-ul3 {
+  list-style-type: square;
+}
+
+/* Quote */
+.fluent-quote {
+  border-left: var(--strokeWidthThicker) solid var(--colorBrandStroke1);
+  margin: var(--spacingVerticalXS) 0;
+  padding-left: var(--spacingHorizontalM);
+  color: var(--colorNeutralForeground2);
+}
+
+/* Code block */
+.fluent-code-block {
+  font-family: var(--fontFamilyMonospace);
+  background: var(--colorNeutralBackground3);
+  padding: var(--spacingVerticalS) var(--spacingHorizontalM);
+  border-radius: var(--borderRadiusMedium);
+  overflow-x: auto;
+}
+
+/* Table */
+.fluent-table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: var(--spacingVerticalS) 0;
+}
+
+.fluent-table-cell {
+  border: var(--strokeWidthThin) solid var(--colorNeutralStroke2);
+  padding: var(--spacingVerticalXS) var(--spacingHorizontalS);
+}
+
+.fluent-table-cell-header {
+  background: var(--colorNeutralBackground3);
+  font-weight: var(--fontWeightSemibold);
+}
+
+/* Links */
+.fluent-link {
+  color: var(--colorBrandForegroundLink);
+  text-decoration: none;
+}
+
+.fluent-link:hover {
+  text-decoration: underline;
+}
+
+.fluent-link:focus {
+  outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+  outline-offset: 2px;
+}
+
+/* Images */
+.fluent-image {
+  display: inline-block;
+  margin: var(--spacingVerticalXS) 0;
+  vertical-align: middle;
+}
+
+.fluent-image img {
+  border-radius: var(--borderRadiusSmall);
+  display: block;
+}
+
+/* Emoji styles */
+.emoji {
+  vertical-align: middle;
+  display: inline;
+}
+
+.emoji-inner {
+  padding: 0 0.05em;
+}
+
+/* Arrow emoji styles - ensure visibility */
+.emoji.arrow-right,
+.emoji.arrow-left,
+.emoji.arrow-up,
+.emoji.arrow-down {
+  color: inherit;
+  background-image: none;
+}
+
+/* Emoji picker menu styles - targets typeahead-popover.mentions-menu from EmojiPickerPlugin (renamed from emoji-menu in Lexical a11y.7) */
+/* The menu is portaled to document.body, OUTSIDE FluentProvider - so the app
+   also sets the theme's values as CSS variables on the page root
+   (AppWithSidebar), and the menu reads those. */
+
+/* Theme colours from the CSS variables the app sets on the page root,
+   so the menu follows the chosen theme like everything else. */
+div.typeahead-popover.mentions-menu {
+  position: absolute;
+  z-index: 10000;
+  background-color: var(--colorNeutralBackground1) !important;
+  border: var(--strokeWidthThin) solid var(--colorNeutralStroke1) !important;
+  border-radius: var(--borderRadiusMedium);
+  box-shadow: var(--shadow8);
+  padding: var(--spacingVerticalXS) 0;
+  min-width: 200px;
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+div.typeahead-popover.mentions-menu ul {
+  list-style: none !important;
+  list-style-type: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+div.typeahead-popover.mentions-menu ul li {
+  list-style: none !important;
+  list-style-type: none !important;
+  margin: 0 !important;
+  margin-bottom: 0 !important;
+  padding: 0 !important;
+  max-width: none !important;
+}
+
+div.typeahead-popover.mentions-menu ul li.item {
+  display: flex !important;
+  align-items: center !important;
+  gap: var(--spacingHorizontalS) !important;
+  padding: var(--spacingVerticalSNudge) var(--spacingHorizontalM) !important;
+  margin: 0 !important;
+  margin-bottom: 0 !important;
+  cursor: pointer !important;
+  color: var(--colorNeutralForeground1) !important;
+  background-color: transparent !important;
+  font-family: var(--fontFamilyBase);
+  font-size: var(--fontSizeBase300);
+  line-height: var(--lineHeightBase300);
+}
+
+div.typeahead-popover.mentions-menu ul li.item:hover {
+  background-color: var(--colorNeutralBackground1Hover) !important;
+  color: var(--colorNeutralForeground1) !important;
+}
+
+div.typeahead-popover.mentions-menu ul li.item.selected {
+  background-color: var(--colorBrandBackground) !important;
+  color: var(--colorNeutralForegroundOnBrand) !important;
+}
+
+div.typeahead-popover.mentions-menu ul li.item:active {
+  background-color: var(--colorNeutralBackground1Pressed) !important;
+}
+
+div.typeahead-popover.mentions-menu ul li.item span.text {
+  display: inline !important;
+  color: inherit !important;
+}

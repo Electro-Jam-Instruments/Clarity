@@ -1,0 +1,66 @@
+name: Bug report
+description: Something does not work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Never paste keys, pairing codes, tokens or anything from your `.env` file. Remove private paths and names from anything you paste. For a security problem, do not open an issue: read SECURITY.md and report it privately.
+  - type: textarea
+    id: what_you_did
+    attributes:
+      label: What you did
+      description: Start with one sentence that sums it up, then the steps, one per line. Include the keys you pressed.
+    validations:
+      required: true
+  - type: textarea
+    id: heard_or_saw
+    attributes:
+      label: What you heard or saw
+      description: The words the screen reader said, or what appeared, as close as you can. Say if it said nothing.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: input
+    id: screen_reader_browser
+    attributes:
+      label: Screen reader and browser, with versions
+      description: For example NVDA 2025.3 and Edge 130. Say "none" if you do not use a screen reader.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Clarity version
+      description: For example 0.8.21-beta.
+    validations:
+      required: true
+  - type: input
+    id: server_count
+    attributes:
+      label: How many Clarity servers the page is paired with
+      description: For example 1, or 2 (home-server and laptop).
+    validations:
+      required: true
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Agent
+      options:
+        - Claude Code
+        - Codex
+        - GitHub Copilot
+        - Grok
+        - Not agent related
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log lines
+      description: Paste any relevant lines from the logs folder. Remove keys and private paths first.

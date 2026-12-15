@@ -1,0 +1,979 @@
+{
+  "note": "Trimmed from a real capture (scripts/capture-session.mjs, project photo-sorter, Grok, 2026-11-19): the buffered_events a reloading page was sent for one unprompted Grok reply. Every token was kept as its own whole message.",
+  "session_type": "grok",
+  "captured_at": "2026-11-20T02:23:35.130Z",
+  "events": [
+    {
+      "id": "copilot-1795050747793-24932",
+      "type": "thinking",
+      "role": "assistant",
+      "content": "The background HTTP ",
+      "text_content": "The background HTTP ",
+      "timestamp": "2026-11-19T01:12:27.793Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "thinking",
+      "message_type": "ASSISTANT:thinking",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050747794-24933",
+      "type": "thinking",
+      "role": "assistant",
+      "content": "server for the Tailscale",
+      "text_content": "server for the Tailscale",
+      "timestamp": "2026-11-19T01:12:27.794Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "thinking",
+      "message_type": "ASSISTANT:thinking",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050747794-24934",
+      "type": "thinking",
+      "role": "assistant",
+      "content": " game was terminated",
+      "text_content": " game was terminated",
+      "timestamp": "2026-11-19T01:12:27.794Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "thinking",
+      "message_type": "ASSISTANT:thinking",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050747794-24935",
+      "type": "thinking",
+      "role": "assistant",
+      "content": " due to max runtime.",
+      "text_content": " due to max runtime.",
+      "timestamp": "2026-11-19T01:12:27.794Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "thinking",
+      "message_type": "ASSISTANT:thinking",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050748382-24936",
+      "type": "text",
+      "role": "assistant",
+      "content": "The",
+      "text_content": "The",
+      "timestamp": "2026-11-19T01:12:28.382Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050748382-24937",
+      "type": "text",
+      "role": "assistant",
+      "content": " Tail",
+      "text_content": " Tail",
+      "timestamp": "2026-11-19T01:12:28.382Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050748382-24938",
+      "type": "text",
+      "role": "assistant",
+      "content": "scale",
+      "text_content": "scale",
+      "timestamp": "2026-11-19T01:12:28.382Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050748382-24939",
+      "type": "text",
+      "role": "assistant",
+      "content": " game",
+      "text_content": " game",
+      "timestamp": "2026-11-19T01:12:28.382Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050748426-24940",
+      "type": "text",
+      "role": "assistant",
+      "content": " server",
+      "text_content": " server",
+      "timestamp": "2026-11-19T01:12:28.426Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050748426-24941",
+      "type": "text",
+      "role": "assistant",
+      "content": " on",
+      "text_content": " on",
+      "timestamp": "2026-11-19T01:12:28.426Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050748426-24942",
+      "type": "text",
+      "role": "assistant",
+      "content": " port",
+      "text_content": " port",
+      "timestamp": "2026-11-19T01:12:28.426Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050748464-24943",
+      "type": "text",
+      "role": "assistant",
+      "content": " **",
+      "text_content": " **",
+      "timestamp": "2026-11-19T01:12:28.464Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050748464-24944",
+      "type": "text",
+      "role": "assistant",
+      "content": "874",
+      "text_content": "874",
+      "timestamp": "2026-11-19T01:12:28.464Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050748464-24945",
+      "type": "text",
+      "role": "assistant",
+      "content": "8",
+      "text_content": "8",
+      "timestamp": "2026-11-19T01:12:28.464Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050748464-24946",
+      "type": "text",
+      "role": "assistant",
+      "content": "**",
+      "text_content": "**",
+      "timestamp": "2026-11-19T01:12:28.464Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050748526-24947",
+      "type": "text",
+      "role": "assistant",
+      "content": " hit",
+      "text_content": " hit",
+      "timestamp": "2026-11-19T01:12:28.526Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050748526-24948",
+      "type": "text",
+      "role": "assistant",
+      "content": " its",
+      "text_content": " its",
+      "timestamp": "2026-11-19T01:12:28.526Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050748571-24949",
+      "type": "text",
+      "role": "assistant",
+      "content": " runtime",
+      "text_content": " runtime",
+      "timestamp": "2026-11-19T01:12:28.571Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050748571-24950",
+      "type": "text",
+      "role": "assistant",
+      "content": " limit",
+      "text_content": " limit",
+      "timestamp": "2026-11-19T01:12:28.571Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050748571-24951",
+      "type": "text",
+      "role": "assistant",
+      "content": " and",
+      "text_content": " and",
+      "timestamp": "2026-11-19T01:12:28.571Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050748571-24952",
+      "type": "text",
+      "role": "assistant",
+      "content": " stopped",
+      "text_content": " stopped",
+      "timestamp": "2026-11-19T01:12:28.571Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050748612-24953",
+      "type": "text",
+      "role": "assistant",
+      "content": ",",
+      "text_content": ",",
+      "timestamp": "2026-11-19T01:12:28.612Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050748658-24954",
+      "type": "text",
+      "role": "assistant",
+      "content": " so",
+      "text_content": " so",
+      "timestamp": "2026-11-19T01:12:28.658Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050748658-24955",
+      "type": "text",
+      "role": "assistant",
+      "content": " **",
+      "text_content": " **",
+      "timestamp": "2026-11-19T01:12:28.658Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050748711-24956",
+      "type": "text",
+      "role": "assistant",
+      "content": "http",
+      "text_content": "http",
+      "timestamp": "2026-11-19T01:12:28.711Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050748711-24957",
+      "type": "text",
+      "role": "assistant",
+      "content": "://",
+      "text_content": "://",
+      "timestamp": "2026-11-19T01:12:28.711Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050748711-24958",
+      "type": "text",
+      "role": "assistant",
+      "content": "work",
+      "text_content": "work",
+      "timestamp": "2026-11-19T01:12:28.711Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050748711-24959",
+      "type": "text",
+      "role": "assistant",
+      "content": "station",
+      "text_content": "station",
+      "timestamp": "2026-11-19T01:12:28.711Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050748711-24960",
+      "type": "text",
+      "role": "assistant",
+      "content": ":",
+      "text_content": ":",
+      "timestamp": "2026-11-19T01:12:28.711Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050748711-24961",
+      "type": "text",
+      "role": "assistant",
+      "content": "874",
+      "text_content": "874",
+      "timestamp": "2026-11-19T01:12:28.711Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050748711-24962",
+      "type": "text",
+      "role": "assistant",
+      "content": "8",
+      "text_content": "8",
+      "timestamp": "2026-11-19T01:12:28.711Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050748711-24963",
+      "type": "text",
+      "role": "assistant",
+      "content": "/**",
+      "text_content": "/**",
+      "timestamp": "2026-11-19T01:12:28.711Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050748749-24964",
+      "type": "text",
+      "role": "assistant",
+      "content": " will",
+      "text_content": " will",
+      "timestamp": "2026-11-19T01:12:28.749Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050748810-24965",
+      "type": "text",
+      "role": "assistant",
+      "content": " not",
+      "text_content": " not",
+      "timestamp": "2026-11-19T01:12:28.810Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050748858-24966",
+      "type": "text",
+      "role": "assistant",
+      "content": " load",
+      "text_content": " load",
+      "timestamp": "2026-11-19T01:12:28.858Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050748886-24967",
+      "type": "text",
+      "role": "assistant",
+      "content": " until",
+      "text_content": " until",
+      "timestamp": "2026-11-19T01:12:28.886Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050748886-24968",
+      "type": "text",
+      "role": "assistant",
+      "content": " it",
+      "text_content": " it",
+      "timestamp": "2026-11-19T01:12:28.886Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050748931-24969",
+      "type": "text",
+      "role": "assistant",
+      "content": " is",
+      "text_content": " is",
+      "timestamp": "2026-11-19T01:12:28.931Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050748931-24970",
+      "type": "text",
+      "role": "assistant",
+      "content": " started",
+      "text_content": " started",
+      "timestamp": "2026-11-19T01:12:28.931Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050748932-24971",
+      "type": "text",
+      "role": "assistant",
+      "content": " again",
+      "text_content": " again",
+      "timestamp": "2026-11-19T01:12:28.932Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050748932-24972",
+      "type": "text",
+      "role": "assistant",
+      "content": ".\n\n",
+      "text_content": ".\n\n",
+      "timestamp": "2026-11-19T01:12:28.932Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050748932-24973",
+      "type": "text",
+      "role": "assistant",
+      "content": "Want",
+      "text_content": "Want",
+      "timestamp": "2026-11-19T01:12:28.932Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050748932-24974",
+      "type": "text",
+      "role": "assistant",
+      "content": " me",
+      "text_content": " me",
+      "timestamp": "2026-11-19T01:12:28.932Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050748932-24975",
+      "type": "text",
+      "role": "assistant",
+      "content": " to",
+      "text_content": " to",
+      "timestamp": "2026-11-19T01:12:28.932Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050748976-24976",
+      "type": "text",
+      "role": "assistant",
+      "content": " bring",
+      "text_content": " bring",
+      "timestamp": "2026-11-19T01:12:28.976Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050748976-24977",
+      "type": "text",
+      "role": "assistant",
+      "content": " it",
+      "text_content": " it",
+      "timestamp": "2026-11-19T01:12:28.976Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050748976-24978",
+      "type": "text",
+      "role": "assistant",
+      "content": " back",
+      "text_content": " back",
+      "timestamp": "2026-11-19T01:12:28.976Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050749024-24979",
+      "type": "text",
+      "role": "assistant",
+      "content": " up",
+      "text_content": " up",
+      "timestamp": "2026-11-19T01:12:29.024Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050749024-24980",
+      "type": "text",
+      "role": "assistant",
+      "content": " for",
+      "text_content": " for",
+      "timestamp": "2026-11-19T01:12:29.024Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050749062-24981",
+      "type": "text",
+      "role": "assistant",
+      "content": " your",
+      "text_content": " your",
+      "timestamp": "2026-11-19T01:12:29.062Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050749117-24982",
+      "type": "text",
+      "role": "assistant",
+      "content": " headphones",
+      "text_content": " headphones",
+      "timestamp": "2026-11-19T01:12:29.117Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050749163-24983",
+      "type": "text",
+      "role": "assistant",
+      "content": " session",
+      "text_content": " session",
+      "timestamp": "2026-11-19T01:12:29.163Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050749164-24984",
+      "type": "text",
+      "role": "assistant",
+      "content": " later",
+      "text_content": " later",
+      "timestamp": "2026-11-19T01:12:29.164Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    },
+    {
+      "id": "copilot-1795050749164-24985",
+      "type": "text",
+      "role": "assistant",
+      "content": "?",
+      "text_content": "?",
+      "timestamp": "2026-11-19T01:12:29.164Z",
+      "primary_category": "ASSISTANT",
+      "secondary_type": "assistant_text",
+      "message_type": "ASSISTANT:assistant_text",
+      "context": [],
+      "is_history": true,
+      "metadata": {
+        "source": "grok-cli",
+        "session_id": "01a1db01-782f-7e52-8e83-ca57d99fb48a",
+        "is_final": true
+      }
+    }
+  ]
+}

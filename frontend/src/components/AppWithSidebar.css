@@ -1,0 +1,101 @@
+/* AppWithSidebar Layout Styles */
+
+.app-with-sidebar {
+  display: flex;
+  height: 100vh;
+  width: 100vw;
+  overflow: hidden;
+  position: relative;
+}
+
+/* Mobile Header Bar */
+.mobile-header-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 48px;
+  padding: var(--spacingVerticalS) var(--spacingHorizontalL);
+  padding-top: calc(var(--spacingVerticalS) + env(safe-area-inset-top));
+  z-index: 1001;
+  background-color: var(--colorNeutralBackground1);
+  border-bottom: var(--strokeWidthThin) solid var(--colorNeutralStroke1);
+  display: none; /* Hidden on desktop */
+  justify-content: space-between;
+  align-items: center;
+}
+
+/* Hamburger Menu Button (Mobile Only) */
+.hamburger-button {
+  background-color: transparent;
+  border: none;
+}
+
+.mobile-settings-button {
+  background-color: transparent;
+  border: none;
+}
+
+/* Main Content Area */
+.main-content-area {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background-color: var(--colorNeutralBackground1);
+  position: relative; /* Required for absolute overlays (Settings, Voice Settings) */
+}
+
+/* Dynamic Project View (for all projects from projects.json) */
+.project-view {
+  overflow: auto;
+}
+
+.project-view.session-visible {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+}
+
+.project-view.session-hidden {
+  display: none !important;
+}
+
+/* Desktop Layout (>480px) */
+@media (min-width: 481px) {
+  .mobile-header-bar {
+    display: none;
+  }
+
+  .app-with-sidebar {
+    flex-direction: row;
+  }
+
+  .main-content-area {
+    margin-left: 0; /* Sidebar is positioned via flex */
+  }
+}
+
+/* Mobile Layout (<=480px) */
+@media (max-width: 480px) {
+  .mobile-header-bar {
+    display: flex;
+  }
+
+  .app-with-sidebar {
+    flex-direction: column;
+  }
+
+  .main-content-area {
+    width: 100%;
+    padding-top: calc(48px + env(safe-area-inset-top)); /* Space for mobile header bar */
+  }
+}
+
+/* Ensure child components fit properly */
+.project-view > * {
+  max-width: 100%;
+  max-height: 100%;
+}

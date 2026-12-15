@@ -1,0 +1,22 @@
+{
+  "_comment": "Shared exit codes for clarity-server.",
+  "codes": {
+    "SUCCESS": 0,
+    "ERR_PROJECTS_ROOT_NOT_SET": 10,
+    "ERR_PROJECTS_ROOT_NOT_FOUND": 11,
+    "ERR_PROJECTS_JSON_INVALID": 12,
+    "ERR_PROJECTS_JSON_SCHEMA": 13,
+    "ERR_NOT_IN_LAYOUT": 14,
+    "ERR_PORT_IN_USE": 20,
+    "ERR_SERVER_STARTUP": 21
+  },
+  "messages": {
+    "10": "PROJECTS_ROOT environment variable is REQUIRED. Set PROJECTS_ROOT to the directory containing projects.json.",
+    "11": "PROJECTS_ROOT path does not exist or is not a directory.",
+    "12": "projects.json has invalid JSON syntax.",
+    "13": "projects.json missing required fields (need: version, projects).",
+    "14": "A trial start (CLARITY_VERIFY_ONLY) of a server that is not in its install root versions folder: the install is in the old layout.",
+    "20": "Server port is already in use.",
+    "21": "General server startup failure."
+  }
+}

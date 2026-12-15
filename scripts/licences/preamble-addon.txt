@@ -1,0 +1,29 @@
+THIRD-PARTY NOTICES - the Kokoro voice add-on for Clarity (kokoro-voice.zip)
+
+This add-on is the Kokoro voice for Clarity. It is published on its own, beside
+Clarity, because it contains GPL code; Clarity itself is MIT and contains none.
+
+THIS ADD-ON CONTAINS GPL CODE: eSpeak NG (GNU GPL version 3 or later)
+  kokoro.worker.js contains eSpeak NG, compiled to WebAssembly inside the
+  phonemizer package. It turns text into phonemes for the Kokoro voice. The full
+  text of the GNU General Public License, version 3, is below.
+  eSpeak NG's source: https://github.com/espeak-ng/espeak-ng
+  How phonemizer builds it, and phonemizer's own source:
+  https://github.com/xenova/phonemizer.js (and npm, at the version below).
+  Clarity's own code in this add-on is MIT (see Clarity's LICENSE). Taken
+  together, this add-on may be passed on under the terms of the GPL version 3.
+
+THE ONNX RUNTIME
+  ort-wasm-simd-threaded.jsep.mjs and .wasm are ONNX Runtime Web, unchanged,
+  under the MIT licence. They contain other open-source components; ONNX
+  Runtime's own ThirdPartyNotices for them are reproduced in full below.
+
+NOT IN THIS ADD-ON
+  The speech model and voices (onnx-community/Kokoro-82M-v1.0-ONNX, Apache-2.0)
+  are downloaded by the browser from Hugging Face the first time the voice is
+  used, at a fixed revision, and each file is checked against its SHA-256.
+
+Removing it: delete the addons\kokoro folder in the Clarity install.
+
+This file is generated when the add-on is built (scripts/third-party-notices.mjs),
+from what the build really contains.

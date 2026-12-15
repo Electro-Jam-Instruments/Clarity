@@ -1,0 +1,47 @@
+<service>
+  <!-- One service per install, named by the install (CLARITY_SERVICE_NAME in
+       its .env): ClarityServer for production, ClarityServer-dev for dev.
+       {{INSTALL_PATH}} is the install ROOT: this file, the wrapper and .env live
+       there, and it runs whichever version <root>\current names. -->
+  <id>{{SERVICE_NAME}}</id>
+  <name>{{DISPLAY_NAME}}</name>
+  <description>Clarity AI Development Server - Accessible AI coding assistant</description>
+
+  <executable>{{INSTALL_PATH}}\current\start-servers.bat</executable>
+  <arguments>service</arguments>
+  <workingdirectory>{{INSTALL_PATH}}\current</workingdirectory>
+
+  <!-- Run as current user to access Claude CLI credentials -->
+  <serviceaccount>
+    <domain>.\</domain>
+    <user>{{USERNAME}}</user>
+    <allowservicelogon>true</allowservicelogon>
+  </serviceaccount>
+
+  <!-- Environment variables for user profile and PATH access -->
+  <env name="USERPROFILE" value="{{USERPROFILE}}"/>
+  <env name="APPDATA" value="{{APPDATA}}"/>
+  <env name="LOCALAPPDATA" value="{{LOCALAPPDATA}}"/>
+  <env name="PATH" value="{{PATH}}"/>
+
+  <!-- Logging configuration -->
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>5</keepFiles>
+  </log>
+  <logpath>{{INSTALL_PATH}}\logs</logpath>
+
+  <!-- Restart after a crash, with longer gaps each time: 10 seconds, 1 minute,
+       then every 5 minutes (Windows repeats the last one). The count starts
+       again after 1 hour without a crash. Never "none": a remote owner must
+       not be left with a dead server. An update brings an installed
+       service definition up to these four lines (scripts/update-swap.ps1). -->
+  <onfailure action="restart" delay="10 sec"/>
+  <onfailure action="restart" delay="1 min"/>
+  <onfailure action="restart" delay="5 min"/>
+  <resetfailure>1 hour</resetfailure>
+
+  <!-- Service behavior -->
+  <stoptimeout>15 sec</stoptimeout>
+  <startmode>Automatic</startmode>
+</service>

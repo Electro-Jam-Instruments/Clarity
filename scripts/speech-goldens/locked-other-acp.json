@@ -1,0 +1,75 @@
+{
+  "mode": "speechmatrix",
+  "combination": "locked-other-acp",
+  "turns": [
+    {
+      "prompt": "reply",
+      "pages": {
+        "page": {
+          "said": [
+            "sending",
+            "sent",
+            "Result",
+            "The first part is ready.",
+            "It uses code here.",
+            "The last sentence ends the reply.",
+            "Completed"
+          ]
+        }
+      }
+    },
+    {
+      "prompt": "queue",
+      "pages": {
+        "page": {
+          "said": [
+            "sending",
+            "sent",
+            "The first half is here.",
+            "queued",
+            "The second half ends it.",
+            "sent",
+            "Completed",
+            "A short second answer.",
+            "Completed"
+          ]
+        }
+      }
+    },
+    {
+      "prompt": "stop",
+      "pages": {
+        "page": {
+          "said": [
+            "sending",
+            "sent",
+            "The first half is here.",
+            "Stopping",
+            "Stopped"
+          ]
+        }
+      }
+    },
+    {
+      "prompt": "error",
+      "pages": {
+        "page": {
+          "said": [
+            "sending",
+            "sent",
+            "Trying that now.",
+            "RPC error -32603: The fake agent failed on purpose."
+          ]
+        }
+      }
+    },
+    {
+      "prompt": "offscreen",
+      "pages": {
+        "page": {
+          "said": []
+        }
+      }
+    }
+  ]
+}

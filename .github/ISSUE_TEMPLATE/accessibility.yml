@@ -1,0 +1,50 @@
+name: Accessibility problem
+description: Something is wrong, missing or confusing for a screen reader or the keyboard.
+labels: ["accessibility"]
+body:
+  - type: input
+    id: screen_reader
+    attributes:
+      label: Screen reader and its version
+      description: For example NVDA 2025.3 or JAWS 2025.
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and its version
+      description: For example Edge 130.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Clarity version
+      description: For example 0.8.21-beta.
+    validations:
+      required: true
+  - type: textarea
+    id: heard
+    attributes:
+      label: What you heard
+      description: The words the screen reader said, as close as you can. Say if it said nothing.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected to hear
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: One step per line. Include the keys you pressed.
+    validations:
+      required: true
+  - type: textarea
+    id: other
+    attributes:
+      label: Anything else
+      description: Speech or braille settings, browse or focus mode, zoom level.
