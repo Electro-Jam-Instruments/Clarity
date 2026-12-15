@@ -523,6 +523,50 @@ function Invoke-AgentSignIns {
     return , $left
 }
 
+# THE ROOT SESSION'S AGENT: the one this install wrote, else the one the projects
+# folder's projects.json names for root-session (no session_type is Claude Code).
+function Get-RootSessionAgent {
+    param([string]$ProjectsPath, $Written = $null)
+    if ($Written) { return $Written }
+    $file = Join-Path $ProjectsPath 'projects.json'
+    if (-not (Test-Path -LiteralPath $file)) { return $null }
+    try { $root = @((Get-Content -LiteralPath $file -Raw | ConvertFrom-Json).projects | Where-Object { $_.project_id -eq 'root-session' })[0] } catch { return $null }
+    if (-not $root) { return $null }
+    $type = if ($root.session_type) { "$($root.session_type)" } else { 'claude' }
+    return ($InstallerAgents | Where-Object { $_.Key -eq $type } | Select-Object -First 1)
+}
+
+# THE ROOT SESSION MUST BE ABLE TO ANSWER BEFORE THE PAGE OPENS (Brett,
+# 2026-12-15): a page whose Root Session's agent isn't signed in opens to a
+# session that can't answer. Its agent must be installed and signed in; while it
+# isn't signed in, the sign-in is offered again until it is, or the person says
+# no. 'ready', 'not-installed' or 'not-signed-in'.
+function Confirm-RootAgentReady {
+    param($Agent)
+    if (-not $Agent) { return 'ready' }
+    while ($true) {
+        if (-not (Find-AgentProgram $Agent.Command)) { return 'not-installed' }
+        if (Test-AgentSignedIn $Agent) { return 'ready' }
+        if (-not (Test-CanAsk)) { return 'not-signed-in' }
+        if (-not (Read-YesNo "The Root Session runs $($Agent.Label), and $($Agent.Label) isn't signed in yet. Sign in to $($Agent.Label) now?" $true)) { return 'not-signed-in' }
+        $cmd = Find-AgentProgram (Get-AgentSignInCommand $Agent)
+        if (-not $cmd) { return 'not-signed-in' }
+        $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+        try { & $cmd @($Agent.SignIn) } catch { } finally { $ErrorActionPreference = $prev }
+    }
+}
+
+# What to do when the Root Session's agent can't be used: said instead of
+# opening the page, and the install ends with an error code.
+function Get-RootAgentNotReadyText {
+    param($Agent, [string]$State, [string]$OpenCommand)
+    $signIn = "$(Get-AgentSignInCommand $Agent) $(@($Agent.SignIn) -join ' ')"
+    if ($State -eq 'not-installed') {
+        return "Clarity is running, but its Root Session can't answer: $($Agent.Label) was not installed (details: $script:InstallLog). Install $($Agent.Label), sign in with: $signIn, then open Clarity with: $OpenCommand"
+    }
+    return "Clarity is running, but its Root Session can't answer until $($Agent.Label) is signed in. Sign in with: $signIn, then open Clarity with: $OpenCommand"
+}
+
 # --- starting Clarity when you sign in (decision 3) -------------------------
 #
 # A scheduled task for this account, at its sign-in: no administrator needed,
@@ -1275,6 +1319,7 @@ function Invoke-InstallerSelfTest {
         Check 'agents: with none picked, the install stops before anything changes' (($flow.IndexOf('Get-ChosenAgents -Have') -gt 0) -and ($flow.IndexOf("No agent was picked") -gt $flow.IndexOf('Get-ChosenAgents -Have')) -and ($flow.IndexOf("No agent was picked") -lt $flow.IndexOf("Installing now.")))
         Check 'npm: the packages are installed with npm.cmd - npm.ps1 is refused under a new Windows''s Restricted policy' (($flow -match [regex]::Escape('& npm.cmd ci --omit=dev')) -and ($flow -notmatch '&\s*npm\s'))
         Check 'node: a winget that could not install Node.js says so, not "not on PATH yet"' (($flow.IndexOf('$wingetOk = Invoke-Winget -Verb install -Id ''OpenJS.NodeJS.LTS''') -gt 0) -and ($flow.IndexOf('Node.js was not installed: winget could not install it.') -gt $flow.IndexOf('$wingetOk = Invoke-Winget')) -and ($flow.IndexOf('Node.js was not installed: winget could not install it.') -lt $flow.IndexOf('Node.js was installed but is not on PATH yet')))
+        Check 'root agent: checked after the sign-ins and before the page; when it cannot answer, no page and no success line' (($flow.IndexOf('Confirm-RootAgentReady -Agent $rootNow') -gt $flow.IndexOf('Invoke-AgentSignIns -Agents $agentsNow')) -and ($flow.IndexOf('Get-RootAgentNotReadyText') -lt $flow.IndexOf('Open-FirstPage -Path $root')) -and ($flow.IndexOf('Confirm-RootAgentReady -Agent $rootNow') -lt $flow.IndexOf('Open-FirstPage -Path $root')))
         Check 'success: the last line of a finished install, after the closing lines and after -NoSetup''s line' (($flow.IndexOf('Say-Success') -gt $flow.IndexOf('To start it, run:')) -and ($flow.LastIndexOf('Say-Success') -gt $flow.IndexOf('Get-ClosingLines -ServerPort $Port')))
         Check '-NoSetup: the packages and the first run''s settings come before it stops, and the page after' (($flow.IndexOf('npm.cmd ci') -gt 0) -and ($flow.IndexOf('npm.cmd ci') -lt $flow.IndexOf('Complete-FreshInstall -Path')) -and ($flow.IndexOf('Complete-FreshInstall -Path') -lt $flow.IndexOf('To start it, run:')) -and ($flow.IndexOf('To start it, run:') -lt $flow.IndexOf('Open-FirstPage -Path')))
 
@@ -1328,7 +1373,7 @@ function Invoke-InstallerSelfTest {
 
         # THE QUESTIONS, ALL FIRST, IN ORDER: the folder, Node.js and Git, the
         # agents, the Kokoro voice, starting at sign-in - and only then "Installing now".
-        $order = @("Read-YesNo 'Install Clarity in C:\Clarity?'", "Read-YesNo 'Clarity needs Node.js 20 or later. Install Node.js?'", "Read-YesNo 'Agents use Git to work on your projects. Install Git?'", 'Get-ChosenAgents -Have', 'Select-RootAgent -Agents', 'Get-KokoroChoice', "Read-YesNo 'Start Clarity when you sign in?' `$false", 'Confirm-NewServer -ServerPort', "Say `"Installing now. This can take a few minutes; I'll be back when it's done.`"", "Say 'Downloading Clarity.'", 'Write-RootSession -ProjectsPath', "Say 'Installing packages.'", 'Install-ChosenAgents', "Say 'Starting Clarity.'", 'Invoke-AgentSignIns', 'Open-FirstPage -Path', 'Get-ClosingLines')
+        $order = @("Read-YesNo 'Install Clarity in C:\Clarity?'", "Read-YesNo 'Clarity needs Node.js 20 or later. Install Node.js?'", "Read-YesNo 'Agents use Git to work on your projects. Install Git?'", 'Get-ChosenAgents -Have', 'Select-RootAgent -Agents', 'Get-KokoroChoice', "Read-YesNo 'Start Clarity when you sign in?' `$false", 'Confirm-NewServer -ServerPort', "Say 'Installing now. This can take a few minutes.'", "Say `"I'll be back when it's done.`"", "Say 'Downloading Clarity.'", 'Write-RootSession -ProjectsPath', "Say 'Installing packages.'", 'Install-ChosenAgents', "Say 'Starting Clarity.'", 'Invoke-AgentSignIns', 'Open-FirstPage -Path', 'Get-ClosingLines')
         $at = @($order | ForEach-Object { $flow.IndexOf($_) })
         Check 'questions: asked first, in order, then the quiet run in its stages' ((@($at | Where-Object { $_ -lt 0 }).Count -eq 0) -and ((($at | Sort-Object) -join ',') -eq ($at -join ',')))
 
@@ -1370,6 +1415,30 @@ function Invoke-InstallerSelfTest {
             Check 'agents: none picked and no one to ask stops the install' ($null -eq (Get-ChosenAgents -Have @()))
             $haveOne = Get-ChosenAgents -Have @($InstallerAgents | Where-Object { $_.Key -eq 'claude' })
             Check 'agents: one already installed and none picked goes on, even with no one to ask' (($null -ne $haveOne) -and (@($haveOne).Count -eq 0))
+            # THE ROOT SESSION'S AGENT before the page (Brett, 2026-12-15), with stand-ins
+            # for the agent's program, its sign-in state and its sign-in.
+            & {
+                $claude = $InstallerAgents | Where-Object { $_.Key -eq 'claude' }
+                function Find-AgentProgram { param($Command) if ($script:installed) { return { $script:signIns++; if ($script:signInWorks) { $script:signedIn = $true } } } return '' }
+                function Test-AgentSignedIn { param($Agent) return $script:signedIn }
+                $script:installed = $true; $script:signedIn = $true; $script:signIns = 0; $script:console = $true; $script:asked = @(); $script:answers = @()
+                Check 'root agent: signed in already - ready, nothing asked' (((Confirm-RootAgentReady -Agent $claude) -eq 'ready') -and ($script:asked.Count -eq 0))
+                $script:signedIn = $false; $script:signInWorks = $true; $script:answers = @('')
+                Check 'root agent: not signed in - its sign-in is offered (Enter is yes), run, and then it is ready' (((Confirm-RootAgentReady -Agent $claude) -eq 'ready') -and ($script:signIns -eq 1) -and (($script:asked -join '|') -ceq "The Root Session runs Claude Code, and Claude Code isn't signed in yet. Sign in to Claude Code now? Default is yes"))
+                $script:signedIn = $false; $script:signInWorks = $false; $script:signIns = 0; $script:asked = @(); $script:answers = @('y', 'y', 'n')
+                Check 'root agent: a sign-in that does not take is offered again, until the person says no' (((Confirm-RootAgentReady -Agent $claude) -eq 'not-signed-in') -and ($script:signIns -eq 2) -and ($script:asked.Count -eq 3))
+                $script:asked = @(); $script:console = $false; $script:signIns = 0
+                Check 'root agent: no one to ask - not signed in, nothing asked or run' (((Confirm-RootAgentReady -Agent $claude) -eq 'not-signed-in') -and ($script:asked.Count -eq 0) -and ($script:signIns -eq 0))
+                $script:installed = $false; $script:console = $true
+                Check 'root agent: its program is not installed - not installed, nothing asked' (((Confirm-RootAgentReady -Agent $claude) -eq 'not-installed') -and ($script:asked.Count -eq 0))
+                Check 'root agent: no Root Session - nothing to check' ((Confirm-RootAgentReady -Agent $null) -eq 'ready')
+                $text = Get-RootAgentNotReadyText -Agent $claude -State 'not-signed-in' -OpenCommand 'OPEN'
+                Check 'root agent: not signed in says which agent, its sign-in command, and how to open Clarity after' ($text -ceq "Clarity is running, but its Root Session can't answer until Claude Code is signed in. Sign in with: claude auth login, then open Clarity with: OPEN")
+            }
+            $rp = Join-Path $t 'root-projects'; New-Item -ItemType Directory -Path $rp -Force | Out-Null
+            [IO.File]::WriteAllText((Join-Path $rp 'projects.json'), '{"version":"1.0","projects":[{"project_id":"root-session","name":"Root Session","relative_path":null,"session_type":"grok"}]}')
+            $rpNone = Join-Path $t 'root-projects-none'; New-Item -ItemType Directory -Path $rpNone -Force | Out-Null
+            Check 'root agent: the one this install wrote, else the one projects.json names for root-session, else none' (((Get-RootSessionAgent -ProjectsPath $rp -Written ($InstallerAgents | Where-Object { $_.Key -eq 'codex' })).Key -eq 'codex') -and ((Get-RootSessionAgent -ProjectsPath $rp).Key -eq 'grok') -and ($null -eq (Get-RootSessionAgent -ProjectsPath $rpNone)))
             $script:said = @()
             Say-Success
             Check 'success: a finished install ends with a party popper and Success! Clarity is installed.' ((@($script:said) -join '|') -ceq "$([char]::ConvertFromUtf32(0x1F389)) Success! Clarity is installed.")
@@ -1412,7 +1481,7 @@ function Invoke-InstallerSelfTest {
             Check 'root session: -RootAgent picks it, without asking' (($given.Key -eq 'grok') -and ($script:asked.Count -eq 0) -and ($script:said.Count -eq 0))
             $why = ''; try { $null = Select-RootAgent -Agents (& $byKey 'claude', 'codex') -Given 'grok' } catch { $why = $_.Exception.Message }
             $whyNone = ''; try { $null = Select-RootAgent -Agents @() -Given 'claude' } catch { $whyNone = $_.Exception.Message }
-            Check 'root session: -RootAgent this install does not have is refused in one line, before anything changes' (($why -ceq "-RootAgent takes one of this install's agents, claude or codex, not grok. Nothing was changed.") -and ($whyNone -ceq '-RootAgent needs an agent this install has, and it has none. Nothing was changed.') -and ($fresh -match [regex]::Escape("try { `$rootAgent = Select-RootAgent -Agents `$rootAgents -Given `$RootAgent } catch { Say `$_.Exception.Message 'Red'; `$script:InstallExit = 1; return }")) -and ($fresh.IndexOf('Select-RootAgent -Agents') -lt $fresh.IndexOf("Say `"Installing now.")))
+            Check 'root session: -RootAgent this install does not have is refused in one line, before anything changes' (($why -ceq "-RootAgent takes one of this install's agents, claude or codex, not grok. Nothing was changed.") -and ($whyNone -ceq '-RootAgent needs an agent this install has, and it has none. Nothing was changed.') -and ($fresh -match [regex]::Escape("try { `$rootAgent = Select-RootAgent -Agents `$rootAgents -Given `$RootAgent } catch { Say `$_.Exception.Message 'Red'; `$script:InstallExit = 1; return }")) -and ($fresh.IndexOf('Select-RootAgent -Agents') -lt $fresh.IndexOf("Say 'Installing now.")))
             [IO.File]::WriteAllText((Join-Path $rs 'projects.json'), '{"mine":true}')
             $again = Write-RootSession -ProjectsPath $rs -Agent $given
             Check 'root session: a projects.json already there is left as it is, and nothing is asked' ((-not $again) -and ([IO.File]::ReadAllText((Join-Path $rs 'projects.json')) -ceq '{"mine":true}') -and ($fresh -match [regex]::Escape("if (-not (Test-Path -LiteralPath (Join-Path `$projectsPath 'projects.json'))) {")))
@@ -1539,7 +1608,7 @@ function Invoke-InstallerSelfTest {
             $cannot = Confirm-NewServer -ServerPort 3010
             Check 'replace: a run that cannot ask says the question and stops' ((-not $cannot) -and ($script:asked.Count -eq 0) -and (($script:said -join '|') -ceq $approved))
         }
-        Check 'replace: asked before anything changes - No says Nothing was changed and stops' (($flow -match 'Test-ReplacesServer -AccessFile \(Get-AccessFilePath -Account \$script:ServerAccount -ServerPort \$Port\) -EnvFile \(Join-Path \$root ''\.env''\) -Id \$ServerId\) -and -not \(Confirm-NewServer -ServerPort \$Port\)\) \{\s+Say ''Nothing was changed\.''\s+return') -and ($flow.IndexOf('Confirm-NewServer') -lt $flow.IndexOf("Say `"Installing now.")) -and ($flow.IndexOf('Confirm-NewServer') -gt $flow.IndexOf('Port $Port is already in use')))
+        Check 'replace: asked before anything changes - No says Nothing was changed and stops' (($flow -match 'Test-ReplacesServer -AccessFile \(Get-AccessFilePath -Account \$script:ServerAccount -ServerPort \$Port\) -EnvFile \(Join-Path \$root ''\.env''\) -Id \$ServerId\) -and -not \(Confirm-NewServer -ServerPort \$Port\)\) \{\s+Say ''Nothing was changed\.''\s+return') -and ($flow.IndexOf('Confirm-NewServer') -lt $flow.IndexOf("Say 'Installing now.")) -and ($flow.IndexOf('Confirm-NewServer') -gt $flow.IndexOf('Port $Port is already in use')))
         Check 'no -Reinstall: an install already here is updated, and an update repairs it' ((-not (Get-Command -Name $PSCommandPath).Parameters.ContainsKey('Reinstall')) -and ($flow -match [regex]::Escape("if (`$found) { `$script:InstallExit = Update-Existing -Root `$found; return }")))
 
         # 2026-10-18 and 2026-11-21: an install's start-servers.bat killed whatever
@@ -2313,7 +2382,8 @@ function Install-Clarity {
     }
 
     # --- the quiet run (decision 9) -----------------------------------------------------
-    Say "Installing now. This can take a few minutes; I'll be back when it's done."
+    Say 'Installing now. This can take a few minutes.'
+    Say "I'll be back when it's done."
     Open-InstallLog $root
     Write-Detail "Install root $root; projects $projectsPath; port $Port; channel $Channel"
 
@@ -2419,6 +2489,13 @@ function Install-Clarity {
     # cannot expire during the sign-ins; they never end the installer, so the link
     # is always given (a laptop, rc30). Then the closing lines.
     $notSignedIn = Invoke-AgentSignIns -Agents $agentsNow
+    # Then the Root Session's agent, which must be able to answer before the page opens.
+    $rootNow = Get-RootSessionAgent -ProjectsPath $projectsPath -Written $rootAgent
+    $rootState = Confirm-RootAgentReady -Agent $rootNow
+    if ($rootState -ne 'ready') {
+        Write-Error (Get-RootAgentNotReadyText -Agent $rootNow -State $rootState -OpenCommand "& `"$current\bin\clarity-pair.cmd`" --first --open$(Get-PortOption -ServerPort $Port)")
+        return
+    }
     $unfinished = Open-FirstPage -Path $root
     if ($unfinished) {
         Write-NotFinished -What 'install' -Retry $unfinished.Retry -Admin:$unfinished.Admin
@@ -2452,7 +2529,8 @@ function Update-Existing {
     $picked = if (Read-YesNo 'Update all of these?' $true) { $items } else { @($items | Where-Object { Read-YesNo "Update $($_.Text)?" $true }) }
     if (-not @($picked).Count) { Say 'Nothing was changed.'; return 0 }
 
-    Say "Installing now. This can take a few minutes; I'll be back when it's done."
+    Say 'Installing now. This can take a few minutes.'
+    Say "I'll be back when it's done."
     Open-InstallLog $Root
     foreach ($w in @(@{ Key = 'git'; Id = 'Git.Git'; Name = 'Git' }, @{ Key = 'node'; Id = 'OpenJS.NodeJS.LTS'; Name = 'Node.js' })) {
         if (@($picked | Where-Object { $_.Key -eq $w.Key }).Count) {
