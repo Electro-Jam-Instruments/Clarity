@@ -4,7 +4,7 @@
     one, prove it works, then swap in seconds - with a real rollback.
 
 .DESCRIPTION
-    THE INSTALL LAYOUT (#311). An install is one ROOT folder (-InstallPath,
+    THE INSTALL LAYOUT. An install is one ROOT folder (-InstallPath,
     default C:\Clarity):
       <root>\versions\<version>   the code, one folder per version
       <root>\current              junction to the version in use: the only thing that runs
@@ -33,7 +33,7 @@
 
     WHAT IS NOT SOLVED HERE: agent processes die with the server. They are spawned
     as children over inherited stdio pipes, so a new server process cannot re-adopt
-    them; see #121 for the supervisor split that would fix it. Schedule the swap
+    them; a separate supervisor process would fix it. Schedule the swap
     for when nothing is mid-turn.
 #>
 
@@ -134,7 +134,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 if (-not $RunId) { $RunId = [guid]::NewGuid().ToString('N').Substring(0, 12) }
 
-# --- layout: <root>\versions\<version> behind <root>\current (#146, #311) ---
+# --- layout: <root>\versions\<version> behind <root>\current ---
 #
 # WHY A JUNCTION. Windows will not rename a directory that any process has open
 # - an Explorer window on it, a terminal sitting in it, an editor, a virus scan.
@@ -233,7 +233,7 @@ function Repair-Junction {
     Write-Log "Rebuilt $Path -> $target; it reads correctly"
 }
 
-# THE INSTALL ROOT (#311). An install is one root folder: <root>\versions\<version>
+# THE INSTALL ROOT. An install is one root folder: <root>\versions\<version>
 # holds each version, <root>\current is a junction to the one in use. A path given
 # as the root, <root>\current or <root>\versions\<version> gives the root. A path
 # in the old layout - a junction itself, or with clarity-server directly in it -
@@ -293,7 +293,7 @@ function Write-Log {
     try { Add-Content -LiteralPath $LogFile -Value $line -Encoding utf8 } catch { }
 }
 
-# TELL THE RUNNING SERVER WHAT IS HAPPENING (issue #149), so it can tell every
+# TELL THE RUNNING SERVER WHAT IS HAPPENING, so it can tell every
 # connected client: the rail shows "Updating" instead of a server that goes
 # quiet and then vanishes. POST /api/update/progress accepts only a direct
 # local request. Best effort: an update never waits for, or fails on, this.
@@ -445,7 +445,7 @@ function Get-PackageVersion {
     } finally { $archive.Dispose() }
 }
 
-# --- the package's fingerprint (#202) ----------------------------------------
+# --- the package's fingerprint ----------------------------------------
 #
 # A PACKAGE IS INSTALLED ONLY IF IT IS THE ONE THAT WAS PUBLISHED. The release
 # publishes clarity-server.zip.sha256 beside the zip (as sha256sum writes it);
@@ -484,7 +484,7 @@ function Save-ChannelPackage {
     return $zip
 }
 
-# --- downloads that survive a dropped connection (#290) -------------------------
+# --- downloads that survive a dropped connection -------------------------
 #
 # A laptop over a train's connection (rc19): the 16-minute package download got
 # through, then the service wrapper's download dropped once and the service was
@@ -602,7 +602,7 @@ function Resolve-StagingPath {
     return $candidate
 }
 
-# --- the Kokoro voice is asked for (#287) -----------------------------------------
+# --- the Kokoro voice is asked for -----------------------------------------
 #
 # addons\kokoro.wanted in an install's folder asks its server for the Kokoro
 # add-on: the server fetches it when it next starts and removes the request
@@ -623,7 +623,7 @@ function Request-KokoroVoice {
 # AN UPDATE KEEPS THE KOKORO VOICE. The add-on lives in the install's versioned
 # folder, so the new version's folder starts without it. The old install had
 # Kokoro when it has the add-on, a request for it pending, or Kokoro built in
-# (every version before #287: no clarity-server\kokoro-addon.json); then the new
+# (every version before the add-on: no clarity-server\kokoro-addon.json); then the new
 # folder asks for it. Decided HERE, while the new folder is built: only the
 # updater knows the old install, and the new server cannot tell at its first
 # start (this run's result is not written yet - seen on a test server, rc20 -> rc21). True when
@@ -680,7 +680,7 @@ function New-StagedTree {
         Write-Log "  The install had the Kokoro voice: the new version fetches it as it starts"
     }
 
-    # THE APP COMES BUILT (#145, 0.7.51): the package carries frontend\dist, which
+    # THE APP COMES BUILT (0.7.51): the package carries frontend\dist, which
     # the server serves itself - so the frontend's ~730 MB toolchain is neither
     # installed nor built here any more. A package without a built app (older,
     # or a local test package) is built as before.
@@ -730,7 +730,7 @@ function New-StagedTree {
 
 # --- phase 2: prove it runs, before anything is stopped ---------------------
 
-# A STAGED SERVER MUST NOT OUTLIVE ITS RUN (#177, Server-B: a staged server from
+# A STAGED SERVER MUST NOT OUTLIVE ITS RUN (Server-B: a staged server from
 # the 03:30 fleet update was still listening on the verify port at noon, so every
 # later update died with "exited immediately (code 1)" - EADDRINUSE). The stop
 # was `taskkill ... | Out-Null` inside a try/catch: its failure was swallowed and
@@ -802,7 +802,7 @@ function Test-StagedTree {
         HTTPS_PORT    = '0'
         PROJECTS_ROOT = $scratchRoot
         LOG_LEVEL     = 'info'
-        # A temporary run (#161): no fleet file or sync, no identity saved, no
+        # A temporary run: no fleet file or sync, no identity saved, no
         # access written - it must leave nothing behind and share nothing.
         CLARITY_VERIFY_ONLY = '1'
     }
@@ -1443,7 +1443,7 @@ function Invoke-AgentStep {
     }
 }
 
-# --- an install with no service (#24) ----------------------------------------
+# --- an install with no service ----------------------------------------
 #
 # The installer's default install has no Windows service: install.ps1 starts the
 # server once, hidden, as cmd.exe /d /c node "<root>\current\clarity-server\lib\server.js"
@@ -1549,7 +1549,7 @@ function Invoke-Swap {
     # started. With a port given (the server passes its own) or declared in its
     # .env (the installer writes it), this install's own server on it - the installer's
     # default, started without a service - is stopped and started again on the
-    # new version, and health-checked there (#24, Get-PlainServer).
+    # new version, and health-checked there (Get-PlainServer).
     if ((Get-ServicesForInstall).Count -gt 0 -or $Port -gt 0 -or (Get-DeclaredPort)) {
         $port = Resolve-Port
         # Checked HERE, while the server is still up and observable.
@@ -1703,7 +1703,7 @@ function Invoke-SelfTest {
     Check 'the install directory itself is not "inside"' (-not (Test-PathInInstall 'C:\Clarity' $root))
     Check 'empty path never matches' (-not (Test-PathInInstall '' $root))
 
-    # 1a. THE LAYOUT (#311), on real folders in a scratch place: <root>,
+    # 1a. THE LAYOUT, on real folders in a scratch place: <root>,
     # <root>\current and <root>\versions\<x> all mean <root>; an old-layout
     # install is refused with one line, and NOTHING is written anywhere.
     $lt = Join-Path ([IO.Path]::GetTempPath()) ('swap-layout-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
@@ -1988,7 +1988,7 @@ function Invoke-SelfTest {
         Remove-Item -LiteralPath $sv -Recurse -Force -ErrorAction SilentlyContinue
     }
 
-    # 1b4. AN INSTALL WITH NO SERVICE (#24): the installer's default, its server
+    # 1b4. AN INSTALL WITH NO SERVICE: the installer's default, its server
     # started by install.ps1 as cmd.exe /d /c node "<root>\current\...\server.js".
     # Real version folders and a real junction in a scratch root; each version's
     # scripts\server-ports.ps1 is the real one with its port list, process lookup
@@ -2083,7 +2083,7 @@ function Stop-ListenerProcess { param([int]$Id) $script:plainCalls += "stop $Id$
         $null = Invoke-Native { & cmd.exe /c rmdir /s /q $pl }
     }
 
-    # 1c. A staged server left on the verify port (#177) is ended and the port
+    # 1c. A staged server left on the verify port is ended and the port
     # freed; a listener that is not a staged Clarity server is left alone; a
     # Clarity server port is refused.
     $stRoot = Join-Path $env:TEMP 'clarity-selftest-staged'
@@ -2156,7 +2156,7 @@ function Stop-ListenerProcess { param([int]$Id) $script:plainCalls += "stop $Id$
         Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
     }
 
-    # 5b. JUNCTIONS (#146), on real ones in a scratch folder.
+    # 5b. JUNCTIONS, on real ones in a scratch folder.
     $jt = Join-Path ([IO.Path]::GetTempPath()) ('swap-junction-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
     $v1 = Join-Path $jt 'Clarity-0.7.27-beta'
     $v2 = Join-Path $jt 'Clarity-0.7.28-beta'
@@ -2303,7 +2303,7 @@ function Stop-ListenerProcess { param([int]$Id) $script:plainCalls += "stop $Id$
     $a = Get-AgentStepArgs -Mode 'prefetch' -Script 'x.ps1' -Work 'w' -EnvFile 'e' -Install 'codex-acp,gh'
     Check 'agents: -InstallAgents is passed on as -Install' ((($a -join ' ') -like '*-Install codex-acp,gh*') -and ($a -notcontains '-ServiceXml'))
 
-    # 6c. The package's fingerprint (#202), through New-StagedTree itself, on
+    # 6c. The package's fingerprint, through New-StagedTree itself, on
     # file:// URLs and local files: checked before anything is unpacked, and a
     # refusal deletes the downloaded zip and leaves the install as it was.
     $fp = Join-Path $env:TEMP ('clarity-selftest-fp-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
@@ -2358,7 +2358,7 @@ function Stop-ListenerProcess { param([int]$Id) $script:plainCalls += "stop $Id$
         $e = & $stage
         Check 'fingerprint: a local package with no -PackageSha256 is installed as given' (& $unpacked $e) $e
 
-        # 6d. A DROPPED CONNECTION (#290), from a server on this computer's
+        # 6d. A DROPPED CONNECTION, from a server on this computer's
         # loopback that drops part-way (download-testserver.ps1): the package is
         # carried on from where it stopped (HTTP Range), checked and unpacked -
         # and kept, so the next run downloads only its fingerprint.
@@ -2386,7 +2386,7 @@ function Stop-ListenerProcess { param([int]$Id) $script:plainCalls += "stop $Id$
         Remove-Item -LiteralPath $fp -Recurse -Force -ErrorAction SilentlyContinue
     }
 
-    # 6e. AN UPDATE KEEPS THE KOKORO VOICE (#287; a test server lost it going rc20 -> rc21): the
+    # 6e. AN UPDATE KEEPS THE KOKORO VOICE: the
     # new folder asks for it when the old install had it, and only then.
     $kt = Join-Path $env:TEMP ('clarity-selftest-kokoro-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
     try {

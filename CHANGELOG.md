@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.9.7] - 2026-12-15
+
+### Fixed
+- **The one-line install works on a new Windows computer:** it no longer stops at "Installing packages" when PowerShell scripts are turned off, as they are on a new computer.
+- **A failed install keeps its window open:** run with `irm ... | iex`, the installer no longer closes your PowerShell window, so you can read what went wrong. Your window's own settings are left as they were.
+- **Node.js:** when winget can't install Node.js, the installer says so and why, instead of asking you to reopen PowerShell.
+
+### Changed
+- **Only the agents you pick:** each agent question now defaults to no. If you pick none, the installer says so and asks again, because Clarity needs at least one.
+- **A finished install says so:** the last line is a success line.
+
 ## [0.9.5] - 2026-12-14
 
 The first public release of Clarity: an accessible front end for the AI coding agents Claude Code, Codex, GitHub Copilot CLI and Grok. Clarity runs on Windows.
