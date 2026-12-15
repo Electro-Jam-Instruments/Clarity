@@ -399,6 +399,18 @@ function Select-Agents {
     return , $chosen
 }
 
+# THE AGENTS THIS INSTALL ADDS: none with -NoSetup; those -InstallAgents names
+# (none is a choice made on purpose); else asked until one is picked. $null:
+# none picked and no one to ask, so the installer stops. (Always a list
+# otherwise: an empty one returned as it is, never as $null.)
+function Get-ChosenAgents {
+    param([object[]]$Have = @(), [switch]$NoSetup, [switch]$Given, [object[]]$Named = @())
+    if ($NoSetup) { return , @() }
+    $c = if ($Given) { Select-Agents -Have $Have -Given -Named $Named } else { Select-AgentsUntilOne -Have $Have }
+    if ($null -eq $c) { return $null }
+    return , @($c)
+}
+
 # AT LEAST ONE AGENT (Brett, 2026-12-15): Clarity does nothing without one. With
 # none here and none picked, it says so and asks the questions again until one
 # is. A run that cannot ask gets $null: the installer stops before anything changes.
@@ -1260,7 +1272,7 @@ function Invoke-InstallerSelfTest {
             $nsAccess = Get-Content -LiteralPath (Join-Path $ns 'profile\.clarity-server\access-3011.json') -Raw | ConvertFrom-Json
             Check '-NoSetup: the .env and the access file are written, and nothing is started (no process, no service)' (($null -eq $left) -and ($nsEnv -contains 'SERVER_PORT=3011') -and ($nsEnv -contains 'CLARITY_ROLE=test') -and ($nsEnv -contains 'CLARITY_ACCESS=locked') -and ($nsAccess.listen -eq 'this-computer') -and ($nsAccess.server_id -eq (Get-EnvValue $nsEnv 'CLARITY_SERVER_ID')) -and ($script:started.Count -eq 0))
         }
-        Check 'agents: with none picked, the install stops before anything changes' (($flow.IndexOf('Select-AgentsUntilOne -Have') -gt 0) -and ($flow.IndexOf("No agent was picked") -gt $flow.IndexOf('Select-AgentsUntilOne -Have')) -and ($flow.IndexOf("No agent was picked") -lt $flow.IndexOf("Installing now.")))
+        Check 'agents: with none picked, the install stops before anything changes' (($flow.IndexOf('Get-ChosenAgents -Have') -gt 0) -and ($flow.IndexOf("No agent was picked") -gt $flow.IndexOf('Get-ChosenAgents -Have')) -and ($flow.IndexOf("No agent was picked") -lt $flow.IndexOf("Installing now.")))
         Check 'npm: the packages are installed with npm.cmd - npm.ps1 is refused under a new Windows''s Restricted policy' (($flow -match [regex]::Escape('& npm.cmd ci --omit=dev')) -and ($flow -notmatch '&\s*npm\s'))
         Check 'node: a winget that could not install Node.js says so, not "not on PATH yet"' (($flow.IndexOf('$wingetOk = Invoke-Winget -Verb install -Id ''OpenJS.NodeJS.LTS''') -gt 0) -and ($flow.IndexOf('Node.js was not installed: winget could not install it.') -gt $flow.IndexOf('$wingetOk = Invoke-Winget')) -and ($flow.IndexOf('Node.js was not installed: winget could not install it.') -lt $flow.IndexOf('Node.js was installed but is not on PATH yet')))
         Check 'success: the last line of a finished install, after the closing lines and after -NoSetup''s line' (($flow.IndexOf('Say-Success') -gt $flow.IndexOf('To start it, run:')) -and ($flow.LastIndexOf('Say-Success') -gt $flow.IndexOf('Get-ClosingLines -ServerPort $Port')))
@@ -1316,7 +1328,7 @@ function Invoke-InstallerSelfTest {
 
         # THE QUESTIONS, ALL FIRST, IN ORDER: the folder, Node.js and Git, the
         # agents, the Kokoro voice, starting at sign-in - and only then "Installing now".
-        $order = @("Read-YesNo 'Install Clarity in C:\Clarity?'", "Read-YesNo 'Clarity needs Node.js 20 or later. Install Node.js?'", "Read-YesNo 'Agents use Git to work on your projects. Install Git?'", 'Select-Agents -Have', 'Select-RootAgent -Agents', 'Get-KokoroChoice', "Read-YesNo 'Start Clarity when you sign in?' `$false", 'Confirm-NewServer -ServerPort', "Say `"Installing now. This can take a few minutes; I'll be back when it's done.`"", "Say 'Downloading Clarity.'", 'Write-RootSession -ProjectsPath', "Say 'Installing packages.'", 'Install-ChosenAgents', "Say 'Starting Clarity.'", 'Invoke-AgentSignIns', 'Open-FirstPage -Path', 'Get-ClosingLines')
+        $order = @("Read-YesNo 'Install Clarity in C:\Clarity?'", "Read-YesNo 'Clarity needs Node.js 20 or later. Install Node.js?'", "Read-YesNo 'Agents use Git to work on your projects. Install Git?'", 'Get-ChosenAgents -Have', 'Select-RootAgent -Agents', 'Get-KokoroChoice', "Read-YesNo 'Start Clarity when you sign in?' `$false", 'Confirm-NewServer -ServerPort', "Say `"Installing now. This can take a few minutes; I'll be back when it's done.`"", "Say 'Downloading Clarity.'", 'Write-RootSession -ProjectsPath', "Say 'Installing packages.'", 'Install-ChosenAgents', "Say 'Starting Clarity.'", 'Invoke-AgentSignIns', 'Open-FirstPage -Path', 'Get-ClosingLines')
         $at = @($order | ForEach-Object { $flow.IndexOf($_) })
         Check 'questions: asked first, in order, then the quiet run in its stages' ((@($at | Where-Object { $_ -lt 0 }).Count -eq 0) -and ((($at | Sort-Object) -join ',') -eq ($at -join ',')))
 
@@ -1349,6 +1361,15 @@ function Invoke-InstallerSelfTest {
             Check 'agents: one already installed is enough - none picked is fine, and nothing is asked again' ((@($kept).Count -eq 0) -and ($null -ne $kept) -and ($script:asked.Count -eq 3))
             $script:said = @(); $script:asked = @(); $script:console = $false
             Check 'agents: a run that cannot ask, with none picked, gets nothing to install (the installer stops)' (($null -eq (Select-AgentsUntilOne -Have @())) -and ($script:asked.Count -eq 0))
+            # What the install adds: -NoSetup and -InstallAgents none are empty lists, never $null (which stops the install).
+            $script:asked = @(); $script:console = $false
+            $ns = Get-ChosenAgents -Have @() -NoSetup
+            $none = Get-ChosenAgents -Have @() -Given -Named @()
+            $named1 = Get-ChosenAgents -Have @() -Given -Named @($InstallerAgents | Where-Object { $_.Key -eq 'grok' })
+            Check 'agents: -NoSetup and -InstallAgents none add no agents, and the install goes on' (($null -ne $ns) -and (@($ns).Count -eq 0) -and ($null -ne $none) -and (@($none).Count -eq 0) -and ((@($named1 | ForEach-Object { $_.Key }) -join ',') -eq 'grok') -and ($script:asked.Count -eq 0))
+            Check 'agents: none picked and no one to ask stops the install' ($null -eq (Get-ChosenAgents -Have @()))
+            $haveOne = Get-ChosenAgents -Have @($InstallerAgents | Where-Object { $_.Key -eq 'claude' })
+            Check 'agents: one already installed and none picked goes on, even with no one to ask' (($null -ne $haveOne) -and (@($haveOne).Count -eq 0))
             $script:said = @()
             Say-Success
             Check 'success: a finished install ends with a party popper and Success! Clarity is installed.' ((@($script:said) -join '|') -ceq "$([char]::ConvertFromUtf32(0x1F389)) Success! Clarity is installed.")
@@ -1365,7 +1386,7 @@ function Invoke-InstallerSelfTest {
             $why = ''; try { $null = Get-NamedAgents 'claude,gh' } catch { $why = $_.Exception.Message }
             Check 'agents: -InstallAgents with any other name is refused, before anything changes' ($why -ceq '-InstallAgents takes claude, codex, copilot, grok or none on a new install, not gh. Nothing was changed.')
             $fresh = (Get-Command Install-Clarity).Definition
-            Check 'agents: -InstallAgents is read on the fresh-install path only, before the first question' (($fresh.IndexOf('Get-NamedAgents') -gt $fresh.IndexOf('Update-Existing')) -and ($fresh.IndexOf('Get-NamedAgents') -lt $fresh.IndexOf("Read-YesNo 'Install Clarity in")) -and ($fresh -match [regex]::Escape('elseif ($InstallAgentsGiven) { Select-Agents -Have $have -Given -Named $named }')))
+            Check 'agents: -InstallAgents is read on the fresh-install path only, before the first question' (($fresh.IndexOf('Get-NamedAgents') -gt $fresh.IndexOf('Update-Existing')) -and ($fresh.IndexOf('Get-NamedAgents') -lt $fresh.IndexOf("Read-YesNo 'Install Clarity in")) -and ($fresh -match [regex]::Escape('Get-ChosenAgents -Have $have -NoSetup:$NoSetup -Given:$InstallAgentsGiven -Named $named')))
 
             # THE ROOT SESSION'S AGENT (Brett, 2026-12-13): written into a fresh install's projects.json.
             $byKey = { param([string[]]$Keys) , @($InstallerAgents | Where-Object { $Keys -contains $_.Key }) }
@@ -2251,8 +2272,7 @@ function Install-Clarity {
 
     # The agents (not with -NoSetup, which lays out Clarity only, not started).
     $have = @($InstallerAgents | Where-Object { Test-AgentInstalled $_ })
-    # -InstallAgents names them (none is a choice made on purpose); else asked until one is picked.
-    $chosen = if ($NoSetup) { @() } elseif ($InstallAgentsGiven) { Select-Agents -Have $have -Given -Named $named } else { Select-AgentsUntilOne -Have $have }
+    $chosen = Get-ChosenAgents -Have $have -NoSetup:$NoSetup -Given:$InstallAgentsGiven -Named $named
     if ($null -eq $chosen) {
         Write-Error "No agent was picked, so nothing was installed. Clarity needs at least one: Claude Code, Codex, GitHub Copilot CLI or Grok. Name one with -InstallAgents, or run this again where you can answer the questions."
         return
