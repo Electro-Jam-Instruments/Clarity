@@ -161,8 +161,20 @@ maybe('install.ps1 -SelfTest', () => {
       'questions: Enter is the default, n is no, yes is yes, anything else is no; Default is yes or Default is no says the default',
       'questions: a run that cannot ask (-Yes, no console) takes each default without asking',
       'agents: those installed are named in one line and not asked',
-      "agents: one question each, naming its maker's terms, default yes",
-      "agents: a run that cannot ask (-Yes) takes the default, yes, and still says each maker's terms",
+      "agents: one question each, naming its maker's terms, default no",
+      "agents: a run that cannot ask (-Yes) takes the default, no, and still says each maker's terms",
+      // Brett, 2026-12-15 - nothing he didn't pick, and never no agent at all:
+      'agents: none picked says so and asks the questions again, until one is picked',
+      'agents: one already installed is enough - none picked is fine, and nothing is asked again',
+      'agents: a run that cannot ask, with none picked, gets nothing to install (the installer stops)',
+      'agents: with none picked, the install stops before anything changes',
+      // A new Windows computer, and the one-line install (irm | iex):
+      "npm: the packages are installed with npm.cmd - npm.ps1 is refused under a new Windows's Restricted policy",
+      'node: a winget that could not install Node.js says so, not "not on PATH yet"',
+      'irm | iex: a run that stops says why, keeps the window open, and leaves its settings as they were',
+      'irm | iex: the whole installer runs in a block of its own, and nothing outside Stop-Installer exits',
+      'success: a finished install ends with a party popper and Success! Clarity is installed.',
+      "success: the last line of a finished install, after the closing lines and after -NoSetup's line",
       'agents: Codex is the bridge Clarity runs and the CLI that signs in; each signs in with its own command',
       // An install review: a headless fresh install names its agents and never opens a browser:
       'agents: -InstallAgents names them - those not yet installed are installed, none is asked, each still says its terms',
