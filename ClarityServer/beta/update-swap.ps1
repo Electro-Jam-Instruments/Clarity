@@ -18,7 +18,7 @@
     THIS SCRIPT NEVER TOUCHES THE LIVE VERSION UNTIL IT HAS A WORKING ONE.
 
       Phase 1 (minutes, zero downtime - the server keeps serving):
-        download -> extract to <root>\versions\<version> -> npm ci -> (build)
+        download -> extract to <root>\versions\<version>
       Phase 2 (verify, still zero downtime):
         start the NEW version on a scratch port, ask /health what version it is,
         stop it. Anything wrong here and the new folder is deleted. Nothing
@@ -680,47 +680,14 @@ function New-StagedTree {
         Write-Log "  The install had the Kokoro voice: the new version fetches it as it starts"
     }
 
-    # THE APP COMES BUILT (0.7.51): the package carries frontend\dist, which
-    # the server serves itself - so the frontend's ~730 MB toolchain is neither
-    # installed nor built here any more. A package without a built app (older,
-    # or a local test package) is built as before.
-    $prebuilt = Test-Path -LiteralPath (Join-Path $StagingPath 'frontend\dist\index.html')
-    $dirs = if ($prebuilt) { @('.', 'clarity-server') } else { @('.', 'clarity-server', 'frontend') }
-    if ($prebuilt) { Write-Log "The package carries the built app: the frontend is not installed or built" }
-
-    Send-Progress -Phase 'installing' -Message "Installing packages for $TargetVersion" -To $TargetVersion
-    foreach ($dir in $dirs) {
-        $full = Join-Path $StagingPath $dir
-        # npm ci, not npm install: exactly the versions in the package's lockfile,
-        # never newer ones resolved on the day of the update. The server needs no
-        # dev tools; an unbuilt frontend (the fallback below) does, to build.
-        $ciArgs = if ($dir -eq 'frontend') { @('ci', '--no-audit', '--no-fund') } else { @('ci', '--omit=dev', '--no-audit', '--no-fund') }
-        Write-Log "npm $($ciArgs -join ' ') in $dir"
-        Push-Location $full
-        try {
-            $out = Invoke-Native { & npm @ciArgs }
-            if ($LASTEXITCODE -ne 0) {
-                Write-Log ($out | Out-String) 'ERROR'
-                throw "npm ci failed in $dir"
-            }
-        } finally { Pop-Location }
-    }
-
-    if (-not $prebuilt) {
-        Send-Progress -Phase 'building' -Message "Building $TargetVersion" -To $TargetVersion
-        Write-Log "Building the frontend"
-        Push-Location (Join-Path $StagingPath 'frontend')
-        try {
-            $out = Invoke-Native { & npm run build }
-            if ($LASTEXITCODE -ne 0) {
-                Write-Log ($out | Out-String) 'ERROR'
-                throw "Frontend build failed"
-            }
-        } finally { Pop-Location }
-    }
-
-    if (-not (Test-Path -LiteralPath (Join-Path $StagingPath 'frontend\dist\index.html'))) {
-        throw "Frontend build produced no dist\index.html"
+    # THE PACKAGE IS COMPLETE (0.9.11): it carries the built app (frontend\dist)
+    # and the server's own packages (clarity-server\node_modules), so nothing
+    # is installed or built here. npm on a work computer can be set to a
+    # company's registry, with sign-in details that refuse the download (npm
+    # error E401) - so an update that ran npm failed there, and could not be
+    # made to work from here.
+    foreach ($need in @('frontend\dist\index.html', 'clarity-server\node_modules\dotenv\package.json')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $StagingPath $need))) { throw "The package is not complete: it has no $need" }
     }
     # Remember where it is: the folder name can carry a unique suffix, and a
     # -SwapOnly retry has no other way to find it. No BOM - see Write-Result.
