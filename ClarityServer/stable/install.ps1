@@ -1305,7 +1305,7 @@ function Invoke-InstallerSelfTest {
 
         # A SETUP THAT DID NOT FINISH ENDS WITH ONE LINE: a laptop's service
         # setup failed on a dropped download, and the installer still printed
-        # pairing steps. Complete-FreshInstall, in this block only, with npm, the
+        # pairing steps. Complete-FreshInstall, in this block only, with the
         # service setup, the port list and the files it writes stood in for.
         & {
             $script:said = @()
@@ -1316,9 +1316,7 @@ function Invoke-InstallerSelfTest {
             function Initialize-MachineEnv { return '[OK] machine settings' }
             function Invoke-WithoutClaritySettings { param([scriptblock]$Run) & $Run }
             function Invoke-Native { param([scriptblock]$Command)
-                $text = $Command.ToString()
-                if ($text -notmatch 'npm\.cmd ci') { $global:LASTEXITCODE = 1; return '[ERROR] The download of https://example.invalid/WinSW-x64.exe did not finish after 4 tries (the connection closed).' }
-                $global:LASTEXITCODE = 0; return 'npm ci ok' }
+                $global:LASTEXITCODE = 1; return '[ERROR] The download of https://example.invalid/WinSW-x64.exe did not finish after 4 tries (the connection closed).' }
             $ServiceName = 'ClarityServer-selftest'; $Port = 39390
             $InstallerFile = 'C:\scratch\install.ps1'; $InstallerOptions = @{ ServiceName = 'ClarityServer-selftest' }
             $fakeInstall = Join-Path $t 'unfinished'
@@ -1357,11 +1355,14 @@ function Invoke-InstallerSelfTest {
             Check '-NoSetup: the .env and the access file are written, and nothing is started (no process, no service)' (($null -eq $left) -and ($nsEnv -contains 'SERVER_PORT=3011') -and ($nsEnv -contains 'CLARITY_ROLE=test') -and ($nsEnv -contains 'CLARITY_ACCESS=locked') -and ($nsAccess.listen -eq 'this-computer') -and ($nsAccess.server_id -eq (Get-EnvValue $nsEnv 'CLARITY_SERVER_ID')) -and ($script:started.Count -eq 0))
         }
         Check 'agents: with none picked, the install stops before anything changes' (($flow.IndexOf('Get-ChosenAgents -Have') -gt 0) -and ($flow.IndexOf("No agent was picked") -gt $flow.IndexOf('Get-ChosenAgents -Have')) -and ($flow.IndexOf("No agent was picked") -lt $flow.IndexOf("Installing now.")))
-        Check 'npm: the packages are installed with npm.cmd - npm.ps1 is refused under a new Windows''s Restricted policy' (($flow -match [regex]::Escape('& npm.cmd ci --omit=dev')) -and ($flow -notmatch '&\s*npm\s'))
+        # THE PACKAGE CARRIES THE SERVER'S PACKAGES (0.9.11): npm on a work computer
+        # refused the download (E401, a company registry's sign-in), so Clarity's
+        # install runs no npm at all.
+        Check 'packages: the package carries the server''s packages - the install runs no npm' ($flow -notmatch '(?i)\bnpm')
         Check 'node: a winget that could not install Node.js says so, not "not on PATH yet"' (($flow.IndexOf('$wingetOk = Invoke-Winget -Verb install -Id ''OpenJS.NodeJS.LTS''') -gt 0) -and ($flow.IndexOf('Node.js was not installed: winget could not install it.') -gt $flow.IndexOf('$wingetOk = Invoke-Winget')) -and ($flow.IndexOf('Node.js was not installed: winget could not install it.') -lt $flow.IndexOf('Node.js was installed but is not on PATH yet')))
         Check 'root agent: checked after the sign-ins and before the page; when it cannot answer, no page and no success line' (($flow.IndexOf('Confirm-RootAgentReady -Agent $rootNow') -gt $flow.IndexOf('Invoke-AgentSignIns -Agents $agentsNow')) -and ($flow.IndexOf('Get-RootAgentNotReadyText') -lt $flow.IndexOf('Open-FirstPage -Path $root')) -and ($flow.IndexOf('Confirm-RootAgentReady -Agent $rootNow') -lt $flow.IndexOf('Open-FirstPage -Path $root')))
         Check 'success: the last line of a finished install, after the closing lines and after -NoSetup''s line' (($flow.IndexOf('Say-Success') -gt $flow.IndexOf('To start it, run:')) -and ($flow.LastIndexOf('Say-Success') -gt $flow.IndexOf('Get-ClosingLines -ServerPort $Port')))
-        Check '-NoSetup: the packages and the first run''s settings come before it stops, and the page after' (($flow.IndexOf('npm.cmd ci') -gt 0) -and ($flow.IndexOf('npm.cmd ci') -lt $flow.IndexOf('Complete-FreshInstall -Path')) -and ($flow.IndexOf('Complete-FreshInstall -Path') -lt $flow.IndexOf('To start it, run:')) -and ($flow.IndexOf('To start it, run:') -lt $flow.IndexOf('Open-FirstPage -Path')))
+        Check '-NoSetup: the first run''s settings come before it stops, and the page after' (($flow.IndexOf('Complete-FreshInstall -Path') -gt 0) -and ($flow.IndexOf('Complete-FreshInstall -Path') -lt $flow.IndexOf('To start it, run:')) -and ($flow.IndexOf('To start it, run:') -lt $flow.IndexOf('Open-FirstPage -Path')))
 
         # THE SIGN-INS FIRST, THEN THE PAGE: the
         # agents need signing in before Clarity is any use. The pairing link is made
@@ -1413,7 +1414,7 @@ function Invoke-InstallerSelfTest {
 
         # THE QUESTIONS, ALL FIRST, IN ORDER: the folder, Node.js and Git, the
         # agents, the Kokoro voice, starting at sign-in - and only then "Installing now".
-        $order = @("Read-YesNo 'Install Clarity in C:\Clarity?'", "Read-YesNo 'Clarity needs Node.js 20 or later. Install Node.js?'", "Read-YesNo 'Agents use Git to work on your projects. Install Git?'", 'Get-ChosenAgents -Have', 'Select-RootAgent -Agents', 'Get-KokoroChoice', "Read-YesNo 'Start Clarity when you sign in?' `$false", 'Confirm-NewServer -ServerPort', "Say 'Installing now. This can take a few minutes.'", "Say `"I'll be back when it's done.`"", "Say 'Downloading Clarity.'", 'Write-RootSession -ProjectsPath', "Say 'Installing packages.'", 'Install-ChosenAgents', "Say 'Starting Clarity.'", 'Invoke-AgentSignIns', 'Open-FirstPage -Path', 'Get-ClosingLines')
+        $order = @("Read-YesNo 'Install Clarity in C:\Clarity?'", "Read-YesNo 'Clarity needs Node.js 20 or later. Install Node.js?'", "Read-YesNo 'Agents use Git to work on your projects. Install Git?'", 'Get-ChosenAgents -Have', 'Select-RootAgent -Agents', 'Get-KokoroChoice', "Read-YesNo 'Start Clarity when you sign in?' `$false", 'Confirm-NewServer -ServerPort', "Say 'Installing now. This can take a few minutes.'", "Say `"I'll be back when it's done.`"", "Say 'Downloading Clarity.'", 'Write-RootSession -ProjectsPath', 'Install-ChosenAgents', "Say 'Starting Clarity.'", 'Invoke-AgentSignIns', 'Open-FirstPage -Path', 'Get-ClosingLines')
         $at = @($order | ForEach-Object { $flow.IndexOf($_) })
         Check 'questions: asked first, in order, then the quiet run in its stages' ((@($at | Where-Object { $_ -lt 0 }).Count -eq 0) -and ((($at | Sort-Object) -join ',') -eq ($at -join ',')))
 
@@ -2531,11 +2532,6 @@ function Install-Clarity {
     # The projects folder: <root>\Projects, or -ProjectsPath (written to .env as PROJECTS_ROOT).
     New-Item -ItemType Directory -Path $projectsPath -Force | Out-Null
     if ($rootAgent -and (Write-RootSession -ProjectsPath $projectsPath -Agent $rootAgent)) { Write-Detail "projects.json written: the Root Session runs $($rootAgent.Label)." }
-
-    Say 'Installing packages.'
-    $out = Invoke-Native { Push-Location -LiteralPath (Join-Path $current 'clarity-server'); try { & npm.cmd ci --omit=dev --no-audit --no-fund --loglevel=error } finally { Pop-Location } }
-    Write-Detail (@($out) -join "`n")
-    if ($LASTEXITCODE -ne 0) { Write-Error "npm ci failed in clarity-server:`n$(@($out) -join "`n")"; Write-NotFinished -What 'install' -Retry (Get-InstallerCommand); return }
 
     $agentsNow = @($have) + @(Install-ChosenAgents -Root $root -Agents $chosen)
 
