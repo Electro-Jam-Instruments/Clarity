@@ -136,6 +136,9 @@ jobs:
           echo "Repository contents:"
           ls -la
 
+          # Empty folders npm ci --omit=dev can leave (an empty @jest scope) are not shipped.
+          find clarity-server/node_modules -type d -empty -delete
+
           # Create a ZIP of the server files (explicit list to avoid issues)
           zip -r clarity-server.zip \
             clarity-server/ \
@@ -187,7 +190,7 @@ jobs:
           unzip -l clarity-server.zip | grep -q " scripts/root-commands.ps1$"
           unzip -l clarity-server.zip | grep -q " clarity-server/node_modules/dotenv/package.json$"
           unzip -l clarity-server.zip | grep -q " clarity-server/node_modules/express/package.json$"
-          if unzip -l clarity-server.zip | grep -qE ' clarity-server/node_modules/(jest|@jest|fast-check)/'; then
+          if unzip -l clarity-server.zip | grep -qE ' clarity-server/node_modules/(jest|@jest/[^/]+|fast-check)/package\.json$'; then
             echo "::error::Dev packages are in the server package"; exit 1
           fi
           if unzip -l clarity-server.zip | grep -qiE 'frontend/dist[^ ]*/(kokoro\.worker[^/]*\.js|ort-wasm[^/]*)$|kokoro-voice\.zip'; then   # built add-on files only; the worker's own MIT source ships as source
