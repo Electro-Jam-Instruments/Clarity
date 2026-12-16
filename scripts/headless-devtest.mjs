@@ -5305,6 +5305,78 @@ async function focusStealCheck() {
  *   - refuse an install in the old layout with the one line, changing nothing.
  * No server is started except the updater's own staged checks on 39001.
  */
+/**
+ * NPM REFUSED (a work computer, 0.9.10): npm there used the company's package
+ * server, which refused every download (npm error E401), so the install stopped
+ * at "npm ci failed", an earlier install was left without its packages
+ * ("Cannot find package 'dotenv'"), and every update failed the same way. Since
+ * 0.9.11 the package carries the server's packages and nothing runs npm.
+ * Here npm points at a stand-in company server that answers 401 to everything
+ * (checked: npm itself is refused), and with it:
+ *   - a fresh install (-NoSetup) of a package of this checkout finishes, with
+ *     the server's packages in place;
+ *   - an update of that install to a newer package finishes - the updater's own
+ *     trial start of the new version included;
+ *   - the stand-in server was asked for nothing by either.
+ */
+async function npmRefusedCheck() {
+  const base = path.join(ROOT, 'npmrefused')
+  const install = path.join(base, 'Clarity')
+  fs.rmSync(base, { recursive: true, force: true })
+  fs.mkdirSync(base, { recursive: true })
+  const versionAt = (dir) => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'clarity-server', 'package.json'), 'utf8')).version } catch { return null } }
+  const m = versionAt(REPO).match(/^(\d+)\.(\d+)\.(\d+)/)
+  const [older, newer] = [1, 2].map(n => `${m[1]}.${m[2]}.${m[3]}-npmrefused.${n}`)
+
+  // The stand-in company package server, its own process (the installer runs
+  // synchronously here): 401 to everything, each request written to its log.
+  const registryPort = 39077
+  const requests = path.join(base, 'registry-requests.log')
+  fs.writeFileSync(requests, '')
+  const registry = spawn(process.execPath, ['-e', `require('http').createServer((q, r) => { require('fs').appendFileSync(${JSON.stringify(requests)}, q.method + ' ' + q.url + '\\n'); r.writeHead(401, { 'www-authenticate': 'Basic realm="company"' }); r.end('{"error":"Incorrect or missing password."}') }).listen(${registryPort}, '127.0.0.1')`], { windowsHide: true, stdio: 'ignore' })
+  owned.push({ name: 'npmrefused-registry', proc: registry })
+  await sleep(800)
+  const npmrc = path.join(base, 'npmrc')
+  fs.writeFileSync(npmrc, `registry=http://127.0.0.1:${registryPort}/\r\nalways-auth=true\r\n//127.0.0.1:${registryPort}/:_auth=Y29tcGFueTpvbGQ=\r\n`)
+  fs.mkdirSync(path.join(base, 'npm-cache'), { recursive: true })
+  const profile = path.join(base, 'profile')
+  const programData = path.join(base, 'programdata')
+  fs.mkdirSync(path.join(programData, 'Clarity'), { recursive: true })
+  fs.writeFileSync(path.join(programData, 'Clarity', 'machine.env'), '# a harness run: nothing shared\r\n')
+  const env = { ...process.env, USERPROFILE: profile, HOME: profile, ProgramData: programData, NPM_CONFIG_USERCONFIG: npmrc, NPM_CONFIG_CACHE: path.join(base, 'npm-cache') }
+  for (const k of ['CLARITY_ENV_FILE', 'SERVER_ID', 'SERVER_NAME', 'CLARITY_SERVER_ID', 'SERVER_PORT', 'HTTPS_PORT', 'BIND_HOST', 'CLARITY_ACCESS', 'CLARITY_ROLE', 'PROJECTS_ROOT', 'CLAUDECODE']) delete env[k]
+  const ps = (args) => {
+    try { return { out: execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', ...args], { cwd: base, env, windowsHide: true, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 15 * 60 * 1000 }), code: 0 } }
+    catch (e) { return { out: String(e.stdout || '') + String(e.stderr || e.message || ''), code: e.status ?? 1 } }
+  }
+
+  // The trap is set: npm itself is refused, as on that computer.
+  let refused = ''
+  try { execFileSync(process.execPath, [path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js'), 'view', 'dotenv', 'version'], { env, windowsHide: true, encoding: 'utf8', stdio: 'pipe', timeout: 60000 }) } catch (e) { refused = String(e.stdout || '') + String(e.stderr || '') }
+  const npmRefused = /E401/.test(refused)
+  fs.writeFileSync(requests, '')
+  say(`  npm refused by the stand-in company server: ${npmRefused}`)
+
+  buildApp()
+  const oldZip = packageOfCheckout(path.join(base, 'pkg-old'), path.join(base, 'old.zip'), { version: older })
+  const newZip = packageOfCheckout(path.join(base, 'pkg-new'), path.join(base, 'new.zip'), { version: newer })
+  const installer = path.join(base, 'pkg-new', 'install.ps1')
+
+  const fresh = ps(['-File', installer, '-InstallPath', install, '-NoSetup', '-Yes', '-NoKokoro', '-InstallAgents', 'none', '-Port', '3997', '-PackagePath', oldZip, '-ProjectsPath', path.join(install, 'Projects')])
+  for (const l of fresh.out.split('\n').map(l => l.trim()).filter(l => /installed in|ERROR|E401|npm/.test(l)).slice(0, 6)) say('  install: ' + l.slice(0, 200))
+  const installed = fresh.code === 0 && versionAt(path.join(install, 'current')) === older && fs.existsSync(path.join(install, 'current', 'clarity-server', 'node_modules', 'dotenv', 'package.json'))
+
+  const up = ps(['-File', installer, '-Update', '-InstallPath', install, '-Yes', '-NoKokoro', '-PackagePath', newZip])
+  for (const l of up.out.split('\n').map(l => l.trim()).filter(l => /is updated to|ERROR|E401|npm/.test(l)).slice(0, 6)) say('  update: ' + l.slice(0, 200))
+  const updated = up.code === 0 && up.out.includes(`Clarity in ${install} is updated to ${newer}.`) && versionAt(path.join(install, 'current')) === newer
+
+  try { process.kill(registry.pid, 'SIGKILL') } catch { /* gone */ }
+  const asked = fs.readFileSync(requests, 'utf8').split('\n').filter(Boolean)
+  const checks = { npmRefused, installed, updated, registryAskedNothing: asked.length === 0 }
+  say(`  checks: ${JSON.stringify(checks)}${asked.length ? ' - asked: ' + asked.slice(0, 3).join(', ') : ''}`)
+  say(`NPMREFUSED RESULT: ${Object.values(checks).every(Boolean) ? 'PASS' : 'FAIL'}`)
+}
+
 async function standaloneUpdateCheck() {
   const base = path.join(ROOT, 'standalone')
   const install = path.join(base, 'Clarity')
@@ -7731,6 +7803,9 @@ function packageOfCheckout(stage, zip, { version = null } = {}) {
     if (fs.existsSync(path.join(REPO, f))) fs.copyFileSync(path.join(REPO, f), path.join(stage, f))
   }
   if (!fs.existsSync(path.join(stage, 'frontend', 'dist', 'index.html'))) throw new Error('the package has no frontend/dist')
+  // The server's own packages, production only, as release.yml ships them (an install runs no npm).
+  execFileSync(process.execPath, [path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js'), 'ci', '--omit=dev', '--no-audit', '--no-fund', '--prefer-offline', '--loglevel=error'], { cwd: path.join(stage, 'clarity-server'), windowsHide: true, stdio: 'pipe' })
+  fs.rmSync(path.join(stage, 'clarity-server', 'node_modules', '.bin'), { recursive: true, force: true })
   if (version) {
     const pj = path.join(stage, 'clarity-server', 'package.json')
     fs.writeFileSync(pj, fs.readFileSync(pj, 'utf8').replace(/"version": "[^"]*"/, `"version": "${version}"`))
@@ -12846,6 +12921,8 @@ try {
     await focusStealCheck()
   } else if (mode === 'standalone') {
     await standaloneUpdateCheck()
+  } else if (mode === 'npmrefused') {
+    await npmRefusedCheck()
   } else if (mode === 'scenario2') {
     await scenario2Check()
   } else if (mode === 'scenario3') {

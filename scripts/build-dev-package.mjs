@@ -43,7 +43,8 @@ export const PACKAGE_PATHS = [
 ];
 // release.yml's own checks on the zip, and what the installer and updater need in it.
 const REQUIRED = ['LICENSE', 'THIRD-PARTY-NOTICES.txt', 'frontend/dist/THIRD-PARTY-NOTICES.txt', 'frontend/dist/index.html', 'frontend/dist/vendor/soundtouchjs/soundtouch.js',
-    'frontend/dist/vendor/soundtouchjs/LICENSE', 'frontend/dist/assets/atkinson-hyperlegible-LICENSE.txt', 'clarity-server/kokoro-addon.json', 'clarity-server/package.json', 'install.ps1', 'scripts/update-swap.ps1', 'scripts/setup-service.ps1', 'scripts/server-ports.ps1', 'scripts/start-background.ps1', 'scripts/root-commands.ps1'];
+    'frontend/dist/vendor/soundtouchjs/LICENSE', 'frontend/dist/assets/atkinson-hyperlegible-LICENSE.txt', 'clarity-server/kokoro-addon.json', 'clarity-server/package.json', 'install.ps1', 'scripts/update-swap.ps1', 'scripts/setup-service.ps1', 'scripts/server-ports.ps1', 'scripts/start-background.ps1', 'scripts/root-commands.ps1',
+    'clarity-server/node_modules/dotenv/package.json', 'clarity-server/node_modules/express/package.json'];
 // Needed to build, not shipped: the licence notices' generator and its texts.
 const BUILD_ONLY = ['scripts/third-party-notices.mjs', 'scripts/licences/'];
 const VERSIONED = ['package.json', 'frontend/package.json', 'clarity-server/package.json'];   // scripts/bump-version.cjs PACKAGE_FILES
@@ -76,7 +77,8 @@ function build() {
     const zip = path.join(out, `clarity-server-${version}.zip`);
     if (fs.existsSync(zip)) throw new Error(`${zip} already exists: give another --version`);
 
-    // The tracked files, from the working tree, without node_modules or a built app.
+    // The tracked files, from the working tree, without node_modules or a built app
+    // (the server's production packages are installed into the copy, below).
     const buildOnly = run('git', ['-C', REPO, 'ls-files', '-z', '--', ...BUILD_ONLY]).split('\0').filter(Boolean);
     const listed = run('git', ['-C', REPO, 'ls-files', '-z', '--', ...PACKAGE_PATHS]).split('\0').filter(Boolean)
         .filter(f => !f.includes('/node_modules/') && !f.startsWith('frontend/dist/') && !f.startsWith('frontend/dist-server/'));
@@ -113,6 +115,10 @@ function build() {
         run(process.execPath, [path.join('node_modules', 'vite', 'bin', 'vite.js'), 'build'], { cwd: fe, env });
         unlink(modules);
         unlink(serverModules);
+        // The server's own packages ship in the package, as release.yml ships them:
+        // production only, so an install or update runs no npm.
+        run(process.execPath, [path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js'), 'ci', '--omit=dev', '--no-audit', '--no-fund', '--loglevel=error'], { cwd: path.join(stage, 'clarity-server') });
+        fs.rmSync(path.join(serverModules, '.bin'), { recursive: true, force: true });
         fs.rmSync(path.join(fe, 'dist-kokoro'), { recursive: true, force: true });
         fs.copyFileSync(path.join(fe, 'dist', 'THIRD-PARTY-NOTICES.txt'), path.join(stage, 'THIRD-PARTY-NOTICES.txt'));
         for (const f of buildOnly) fs.rmSync(path.join(stage, f), { force: true });
@@ -135,7 +141,7 @@ function build() {
 
 /** Removes the junction itself - never what it names - and proves it is gone. */
 function unlink(link) {
-    if (!fs.lstatSync(link, { throwIfNoEntry: false })) return;
+    if (!fs.lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink()) return;   // gone, or a real folder (never a link's target)
     run('cmd.exe', ['/d', '/c', 'rmdir', link]);
     if (fs.lstatSync(link, { throwIfNoEntry: false })) throw new Error(`Could not remove the link ${link}, so its folder is left as it is`);
 }

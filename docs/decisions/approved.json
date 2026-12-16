@@ -256,6 +256,22 @@
       "approved_by": "Brett",
       "date": "2026-12-15",
       "note": "Brett on the sign-in in its own window and its two lines: \"we should be able to launch it in a safe way\", then \"ok sounds good ... please push through these changes to stable\""
+    },
+    {
+      "id": "73abfb6c9d43",
+      "file": "install.ps1",
+      "summary": "what is shown: install.ps1 line 2304: removed, was \"Say 'Installing packages.'\"",
+      "approved_by": "Brett",
+      "date": "2026-12-16",
+      "note": "Brett, on npm failing (E401) on work computers, after being told the \"Installing packages.\" step would go away: \"need to fix this so it is not an issue - we will not get around this it is a corp issue for them\""
+    },
+    {
+      "id": "0b2e1df83b46",
+      "file": "scripts/update-swap.ps1",
+      "summary": "what is shown: scripts/update-swap.ps1 line 689: removed, was \"if ($prebuilt) { Write-Log \"The package carries the built app: the frontend is not installed or b...\"",
+      "approved_by": "Brett",
+      "date": "2026-12-16",
+      "note": "Brett, on npm failing (E401) on work computers, after being told the \"Installing packages.\" step would go away: \"need to fix this so it is not an issue - we will not get around this it is a corp issue for them\""
     }
   ]
 }

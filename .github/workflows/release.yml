@@ -98,7 +98,10 @@ jobs:
 
       # The server's production packages: every build lists them, with their
       # licence texts, in THIRD-PARTY-NOTICES.txt (scripts/third-party-notices.mjs).
-      - name: Install the server's packages (for the licence notices)
+      # They ship in the package (0.9.11), so an install or update runs no npm:
+      # npm on a work computer can refuse the download (E401, a company
+      # registry's sign-in). All are plain JavaScript, so a build here runs on Windows.
+      - name: Install the server's packages (shipped, and listed in the licence notices)
         working-directory: clarity-server
         run: npm ci --omit=dev --no-audit --no-fund
 
@@ -153,7 +156,10 @@ jobs:
             package-lock.json \
             .env.example \
             LICENSE \
-            -x "*/node_modules/*" \
+            -x "frontend/node_modules/*" \
+            -x "shared/node_modules/*" \
+            -x "bin/node_modules/*" \
+            -x "clarity-server/node_modules/.bin/*" \
             -x "frontend/dist/*" \
             -x "frontend/dist-server/*" \
             -x "frontend/dist-kokoro/*" \
@@ -179,6 +185,11 @@ jobs:
           unzip -l clarity-server.zip | grep -q " clarity-server/kokoro-addon.json$"
           unzip -l clarity-server.zip | grep -q " scripts/start-background.ps1$"
           unzip -l clarity-server.zip | grep -q " scripts/root-commands.ps1$"
+          unzip -l clarity-server.zip | grep -q " clarity-server/node_modules/dotenv/package.json$"
+          unzip -l clarity-server.zip | grep -q " clarity-server/node_modules/express/package.json$"
+          if unzip -l clarity-server.zip | grep -qE ' clarity-server/node_modules/(jest|@jest|fast-check)/'; then
+            echo "::error::Dev packages are in the server package"; exit 1
+          fi
           if unzip -l clarity-server.zip | grep -qiE 'frontend/dist[^ ]*/(kokoro\.worker[^/]*\.js|ort-wasm[^/]*)$|kokoro-voice\.zip'; then   # built add-on files only; the worker's own MIT source ships as source
             echo "::error::The Kokoro voice add-on (GPL) is in the server package"; exit 1
           fi

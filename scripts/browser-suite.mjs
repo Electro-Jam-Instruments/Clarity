@@ -64,6 +64,7 @@ export const CHECKS = [
   ['focussteal', 'typing in the prompt box keeps focus while sessions reply and the rail re-sorts'],
   ['focustrace', 'Ctrl+Alt+Shift+F records focus moves and the code that moved focus'],
   ['standalone', 'a standalone install (no service) updates with the updater from this repo'],
+  ['npmrefused', 'install and update finish when npm is refused (a work computer\'s company package server), and ask npm for nothing'],
   // Real installs by the real installer, from a package of this checkout.
   ['installfirst', 'a fresh install: running, the first link printed, the page opened on it paired, locked, on this computer only'],
   ['voicefirst', 'the Kokoro voice on a fresh install: the model loads at page start, gets to ready with no error, and speaks a reply', 31],
@@ -123,7 +124,7 @@ export const MODES_BY_AREA = {
   'keys, pairing and groups - serverKeys*.js, access.js, serverSet.js, fleet.js, routes/auth*, ServerContext.jsx, DevicesSettings.jsx, /health':
     ['failclosed', 'thisbrowser', 'realorigins', 'localhostpeers', 'wornbrowser', 'joingap', 'pairfirst', 'foundkeys', 'listen', 'pairlink', 'needspairing', 'pairask', 'joinask', 'c2c', 'clientlog', 'servedstrict', 'wireversion', 'installfirst', 'addressmoves'],
   'install and update - install.ps1, update-swap.ps1, setup-service.ps1, bin/, kokoroAddon.js, the release package':
-    ['installfirst', 'standalone', 'voicefirst', 'updateinuse', 'swupdate', 'versions', 'pairfirst'],
+    ['installfirst', 'standalone', 'npmrefused', 'voicefirst', 'updateinuse', 'swupdate', 'versions', 'pairfirst'],
   'what is said - liveRegion.js, useSessionView.js, SessionUI.jsx, ModelSwitcher.jsx notices, speech-matrix.mjs':
     ['speechmatrix', 'ownecho', 'compacts', 'taskreread', 'song-sketch', 'voicetab', 'slowlink', 'orderedload'],
   'which pages a server takes - auth.js, requestGuard.js, allowedOrigins.js, localhostPeers.js, localTrust.js':
