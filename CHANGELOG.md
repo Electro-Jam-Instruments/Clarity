@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.9.11] - 2026-12-16
+
+### Fixed
+- **Install and update work on work computers:** Clarity's download now carries everything its server needs, so installing or updating Clarity no longer downloads packages with npm. On a work computer, npm can be set up to use the company's own package server, which refused the download ("npm error E401"), so the install or update stopped. An install left without its packages that way couldn't start ("Cannot find package 'dotenv'"); updating it fixes it.
+- **Updating GitHub Copilot CLI and Codex:** on a computer where npm prints warnings, updating them failed with "Illegal characters in path". It works now.
+
+### Changed
+- **One step fewer:** the installer no longer says "Installing packages.", and installs and updates are quicker.
+
 ## [0.9.10] - 2026-12-15
 
 ### Fixed

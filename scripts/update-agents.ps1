@@ -290,7 +290,7 @@ function Invoke-Tool {
         return @{ code = -1; out = "timed out after $Timeout s"; timedOut = $true }
     }
     $p.WaitForExit()
-    return @{ code = $p.ExitCode; out = ($o.Result + $e.Result).Trim(); timedOut = $false }
+    return @{ code = $p.ExitCode; out = ($o.Result + $e.Result).Trim(); stdout = $o.Result.Trim(); timedOut = $false }
 }
 
 function Get-VersionOf {
@@ -338,7 +338,18 @@ function Initialize-Npm {
     $script:NpmCmd = Get-Command1 'npm.cmd'
     if (-not $script:NpmCmd) { return }
     $r = Invoke-Tool -File $script:NpmCmd -Arguments @('prefix', '-g') -Timeout 60
-    if ($r.code -eq 0) { $script:NpmPrefix = (@($r.out -split "`r?`n") | Where-Object { $_ } | Select-Object -Last 1).Trim() }
+    # What npm said on its standard output only: its warnings (npm warn Unknown
+    # user config ...) go to the error output, and read as the prefix they were
+    # "Illegal characters in path" for every npm agent (a work computer, 0.9.10).
+    if ($r.code -eq 0) { $script:NpmPrefix = Get-NpmPrefixFrom $r.stdout }
+}
+
+# The folder npm names, or $null: the last line that is a full path.
+function Get-NpmPrefixFrom {
+    param([string]$Text)
+    $line = @("$Text" -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -and ($_ -notmatch '["<>|*?]') -and [IO.Path]::IsPathRooted($_) }) | Select-Object -Last 1
+    if ($line) { return $line }
+    return $null
 }
 
 function Get-NpmPackageVersion {
@@ -678,6 +689,16 @@ function Invoke-SelfTest {
     Check 'codex' ((Get-VersionText 'codex-cli 0.163.0') -eq '0.163.0')
     Check 'a pre-release keeps its tag' ((Get-VersionText 'v1.2.3-beta.4 x') -eq '1.2.3-beta.4')
     Check 'no version in it' ($null -eq (Get-VersionText 'command not found'))
+
+    # npm's prefix with its warnings beside it (a work computer, 0.9.10: "Illegal
+    # characters in path" for every npm agent): the folder, never a warning.
+    $warn = 'npm warn Unknown user config "email". This will stop working in the next major version of npm.'
+    Check 'npm prefix: a warning after it is not taken as the folder' ((Get-NpmPrefixFrom "C:\Users\example\AppData\Roaming\npm`n$warn") -eq 'C:\Users\example\AppData\Roaming\npm')
+    Check 'npm prefix: no folder in what it said gives none' ($null -eq (Get-NpmPrefixFrom $warn))
+    $fakeNpm = Join-Path ([IO.Path]::GetTempPath()) ('fake-npm-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.cmd')
+    [IO.File]::WriteAllText($fakeNpm, "@echo off`r`necho C:\example\npm`r`necho $warn 1>&2`r`n")
+    try { $r = Invoke-Tool -File $fakeNpm -Arguments @('prefix', '-g') -Timeout 30 } finally { Remove-Item -LiteralPath $fakeNpm -Force -ErrorAction SilentlyContinue }
+    Check 'npm prefix: a real run keeps npm''s warnings out of what it said' (($r.code -eq 0) -and ((Get-NpmPrefixFrom $r.stdout) -eq 'C:\example\npm')) "$($r.stdout)"
 
     Check 'newer by number, not by text' (Test-Newer '2.1.310' '2.1.302')
     Check 'the same is not newer' (-not (Test-Newer '1.0.62' '1.0.62'))

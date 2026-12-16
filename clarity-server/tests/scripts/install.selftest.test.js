@@ -137,7 +137,7 @@ maybe('install.ps1 -SelfTest', () => {
       'not finished: the installer stops at that line - the page and the closing lines come only after a finished first run',
       // A laptop, rc30 (2026-12-06) - -NoSetup, the sign-in check, and <root>\update:
       '-NoSetup: the .env and the access file are written, and nothing is started (no process, no service)',
-      "-NoSetup: the packages and the first run's settings come before it stops, and the page after",
+      "-NoSetup: the first run's settings come before it stops, and the page after",
       // the sign-ins first, then the page:
       'first page: the sign-ins first, then the page, with its pairing link made then',
       'first page: a sign-in that fails never ends the installer - that agent is named as still to sign in',
@@ -172,7 +172,7 @@ maybe('install.ps1 -SelfTest', () => {
       'agents: none picked and no one to ask stops the install',
       'agents: one already installed and none picked goes on, even with no one to ask',
       // A new Windows computer, and the one-line install (irm | iex):
-      "npm: the packages are installed with npm.cmd - npm.ps1 is refused under a new Windows's Restricted policy",
+      "packages: the package carries the server's packages - the install runs no npm",
       'node: a winget that could not install Node.js says so, not "not on PATH yet"',
       'irm | iex: a run that stops says why, keeps the window open, and leaves its settings as they were',
       'irm | iex: the whole installer runs in a block of its own, and nothing outside Stop-Installer exits',
