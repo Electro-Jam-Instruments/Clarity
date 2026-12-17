@@ -1711,7 +1711,7 @@ function Invoke-InstallerSelfTest {
         if ($PSCommandPath) {
             $probe = "& ([scriptblock]::Create([IO.File]::ReadAllText('$PSCommandPath'))) -Update -InstallPath '$t\nothing-here'; 'AFTER|' + `$LASTEXITCODE + '|' + `$ErrorActionPreference + '|' + (Get-Command Write-Error).CommandType"
             $out = @(Invoke-Native { & powershell.exe -NoProfile -ExecutionPolicy Restricted -Command $probe }) | ForEach-Object { "$_" }
-            Check 'irm | iex: a run that stops says why, keeps the window open, and leaves its settings as they were' ((@($out | Where-Object { $_ -match 'No Clarity install was found' }).Count -eq 1) -and ($out -contains 'AFTER|1|Continue|Cmdlet'))
+            Check 'irm | iex: a run that stops says why, keeps the window open, and leaves its settings as they were' ((@($out | Where-Object { $_ -match 'No Clarity install at .*If yours is elsewhere, run again with -InstallPath <folder>' }).Count -eq 1) -and ($out -contains 'AFTER|1|Continue|Cmdlet'))
             Check 'irm | iex: the whole installer runs in a block of its own, and nothing outside Stop-Installer exits' (($flow -ne $null) -and ([IO.File]::ReadAllText($PSCommandPath) -match '(?m)^& \{ param\(\$Bound\)\s*$') -and ([IO.File]::ReadAllText($PSCommandPath) -match '(?m)^\} \$PSBoundParameters\s*$') -and (@([IO.File]::ReadAllLines($PSCommandPath) | Where-Object { $_ -match '^\s*[^#].*\bexit\s+[\d($]' -and $_ -notmatch 'if \(\$PSCommandPath\) \{ exit \$Code \}' -and $_ -notmatch "Check '" -and $_ -notmatch 'Detail "exit' }).Count -eq 0))
         }
     } finally {
@@ -2669,7 +2669,7 @@ if ($Update -or $AgentsOnly) {
         Stop-Installer (Invoke-SideBySideUpdate -Path $found); return
     }
     # One that never finished is installed again (Find-ExistingInstall), below.
-    if (-not $files -or $AgentsOnly) { Say "No Clarity install was found in $place. Nothing was changed." 'Red'; Stop-Installer 1; return }
+    if (-not $files -or $AgentsOnly) { Say "No Clarity install at $place. If yours is elsewhere, run again with -InstallPath <folder>. Nothing was changed." 'Red'; Stop-Installer 1; return }
     $InstallPath = $files
     # -UPDATE ASKS NOTHING (Brett, 2026-12-17: "if the -Update path does things
     # that are going to trigger questions then we are not just doing the update"):
