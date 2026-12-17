@@ -280,6 +280,14 @@
       "approved_by": "Brett",
       "date": "2026-12-17",
       "note": "Brett, reporting the update refused on an install that stopped at npm E401 (\"has no .env - refusing to switch\"): \"the update didn't work for me unfortunately\", after \"need to fix this so it is not an issue\" and \"please proceed to get the updated package to prod asap\". Wording unchanged; an unfinished install is installed again."
+    },
+    {
+      "id": "ff5e71267eba",
+      "file": "install.ps1",
+      "summary": "what is shown: install.ps1 line 2666: now \"try { $found = Find-ExistingInstall $place; $files = Find-InstallRoot $place } catch { Say $_.Exc...\" and 1 more lines, was \"try { $found = Find-ExistingInstall $place } catch { Say $_.Exception.Message 'Red'; exit 1 }\"",
+      "approved_by": "Brett",
+      "date": "2026-12-17",
+      "note": "HomeAgent asked for this wording, and Brett forwarded the ask: \"Please make the not found message say so: No Clarity install at C:\\Clarity. If yours is elsewhere, run again with -InstallPath <folder>.\""
     }
   ]
 }

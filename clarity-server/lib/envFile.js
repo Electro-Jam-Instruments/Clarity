@@ -8,11 +8,13 @@
 // rewrites exactly one assignment, keeps every other line byte-for-byte, and
 // keeps the file's own line endings.
 //
-// The new file is written beside the old one and renamed over it, so a crash
-// mid-write leaves either the old file or the new one, never half of each.
+// WRITTEN IN PLACE, so the file keeps its own permissions (2026-12-17). A .env
+// holding sign-in tokens is often locked to one account; a new file written
+// beside it and renamed over it took the folder's default permissions instead,
+// and was readable by any account after every update. The file is a few lines,
+// written in one call.
 
 import fs from 'fs';
-import path from 'path';
 
 const NAME_RE = /^[A-Z_][A-Z0-9_]*$/;
 
@@ -69,7 +71,5 @@ export function removeEnvVar(file, name) {
 }
 
 function writeLines(file, lines, eol) {
-    const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.tmp`);
-    fs.writeFileSync(tmp, lines.join(eol) + eol, 'utf8');
-    fs.renameSync(tmp, file);
+    fs.writeFileSync(file, lines.join(eol) + eol, 'utf8');
 }
