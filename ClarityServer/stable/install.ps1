@@ -1646,7 +1646,7 @@ function Invoke-InstallerSelfTest {
         Check 'found: none in an empty folder' ((Find-ExistingInstall (Join-Path $t 'Root')) -eq '')
         Check 'found: an install that never finished (no .env) is not one to update - it is installed again, where it is' (($unfinishedFound -eq '') -and ($unfinishedFiles -eq $root2))
         $mainText = [IO.File]::ReadAllText($PSCommandPath)
-        Check 'found: -Update on an install that never finished runs the install there, not the updater' (($mainText.LastIndexOf('$InstallPath = $files') -gt $mainText.LastIndexOf('if (-not $files -or $AgentsOnly)')) -and ($mainText.LastIndexOf('$InstallPath = $files') -lt $mainText.LastIndexOf('Install-Clarity')))
+        Check 'found: -Update on an install that never finished runs the install there, asking nothing - not the updater' (($mainText.LastIndexOf('$Yes = $true') -gt $mainText.LastIndexOf('$InstallPath = $files')) -and ($mainText.LastIndexOf('$Yes = $true') -lt $mainText.LastIndexOf('Install-Clarity')) -and ($mainText.LastIndexOf('$InstallPath = $files') -gt $mainText.LastIndexOf('if (-not $files -or $AgentsOnly)')) -and ($mainText.LastIndexOf('$InstallPath = $files') -lt $mainText.LastIndexOf('Install-Clarity')))
         # WHERE IT LOOKS (Brett, 2026-12-06): -InstallPath; else the install it was run from; else C:\Clarity.
         Check 'found: -InstallPath given is the one place looked in' ((Get-InstallPlace -Given 'D:\Mine' -ScriptPath "$root2\current\install.ps1") -ceq 'D:\Mine')
         Check 'found: run from <root>\current\install.ps1, the place is <root>' ((Get-InstallPlace -Given '' -ScriptPath "$root2\current\install.ps1") -ceq $root2)
@@ -2671,6 +2671,11 @@ if ($Update -or $AgentsOnly) {
     # One that never finished is installed again (Find-ExistingInstall), below.
     if (-not $files -or $AgentsOnly) { Say "No Clarity install was found in $place. Nothing was changed." 'Red'; Stop-Installer 1; return }
     $InstallPath = $files
+    # -UPDATE ASKS NOTHING (Brett, 2026-12-17: "if the -Update path does things
+    # that are going to trigger questions then we are not just doing the update"):
+    # the install is finished with the defaults, and no agent added.
+    $Yes = $true
+    if (-not $InstallAgentsGiven) { $InstallAgentsGiven = $true; $InstallAgents = '' }
 }
 $script:InstallExit = 0
 Install-Clarity
