@@ -1634,11 +1634,19 @@ function Invoke-InstallerSelfTest {
         New-Item -ItemType Directory -Path (Join-Path $root2 'versions\0.8.22-beta\clarity-server') -Force | Out-Null
         New-Item -ItemType Junction -Path (Join-Path $root2 'current') -Target (Join-Path $root2 'versions\0.8.22-beta') | Out-Null
         $oldPlace = $oldReal
+        # NOT FINISHED (a work computer, 0.9.10): stopped before its first run wrote
+        # the .env. Not an install to update - run again over it, its files found.
+        $unfinishedFound = Find-ExistingInstall $root2
+        $unfinishedFiles = Find-InstallRoot $root2
+        [IO.File]::WriteAllText((Join-Path $root2 '.env'), "SERVER_PORT=3998`r`n")
         $found = Find-ExistingInstall $root2
         Check 'found: an install in the new layout is found from the places looked in' (($found -eq $root2) -and ((Find-ExistingInstall (Join-Path $t 'none-here')) -eq ''))
         $oldSaid = ''; try { $null = Find-ExistingInstall $oldPlace } catch { $oldSaid = $_.Exception.Message }
         Check 'found: one in the old layout is refused with the one line' ($oldSaid -ceq "$oldPlace is in the old layout. Move it to the new layout first (see the migration runbook), then update. Nothing was changed.")
         Check 'found: none in an empty folder' ((Find-ExistingInstall (Join-Path $t 'Root')) -eq '')
+        Check 'found: an install that never finished (no .env) is not one to update - it is installed again, where it is' (($unfinishedFound -eq '') -and ($unfinishedFiles -eq $root2))
+        $mainText = [IO.File]::ReadAllText($PSCommandPath)
+        Check 'found: -Update on an install that never finished runs the install there, not the updater' (($mainText.LastIndexOf('$InstallPath = $files') -gt $mainText.LastIndexOf('if (-not $files -or $AgentsOnly)')) -and ($mainText.LastIndexOf('$InstallPath = $files') -lt $mainText.LastIndexOf('Install-Clarity')))
         # WHERE IT LOOKS (Brett, 2026-12-06): -InstallPath; else the install it was run from; else C:\Clarity.
         Check 'found: -InstallPath given is the one place looked in' ((Get-InstallPlace -Given 'D:\Mine' -ScriptPath "$root2\current\install.ps1") -ceq 'D:\Mine')
         Check 'found: run from <root>\current\install.ps1, the place is <root>' ((Get-InstallPlace -Given '' -ScriptPath "$root2\current\install.ps1") -ceq $root2)
@@ -2348,7 +2356,19 @@ function Get-InstallPlace {
 
 # WHERE CLARITY ALREADY IS (decision 14): its root, or ''. An install in the
 # old layout throws the one line (Resolve-InstallRoot).
+# AN INSTALL THAT FINISHED: its version in place and its own settings (.env),
+# which the first run writes. One that stopped before that (npm refused on a work
+# computer, 0.9.10) is not one: an update cannot keep settings it never had, and
+# refused it, so the install is run again over it - its projects kept.
 function Find-ExistingInstall {
+    param([string]$Place)
+    $root = Find-InstallRoot $Place
+    if ($root -and (Test-Path -LiteralPath (Join-Path $root '.env'))) { return $root }
+    return ''
+}
+
+# Where Clarity's files are, finished or not, or ''.
+function Find-InstallRoot {
     param([string]$Place)
     if (-not $Place -or -not (Test-Path -LiteralPath $Place)) { return '' }
     try { $root = Resolve-InstallRoot $Place } catch { if ($_.Exception.Message -like '*is in the old layout*') { throw }; return '' }
@@ -2643,10 +2663,14 @@ if ($Update -or $AgentsOnly) {
     # from -PackagePath), so an old copy of this script still updates with the
     # current logic.
     $place = Get-InstallPlace -Given $InstallPath -ScriptPath $InstallerFile
-    try { $found = Find-ExistingInstall $place } catch { Say $_.Exception.Message 'Red'; Stop-Installer 1; return }
-    if (-not $found) { Say "No Clarity install was found in $place. Nothing was changed." 'Red'; Stop-Installer 1; return }
-    if ($AgentsOnly) { $script:AgentsOnlyRun = $true }
-    Stop-Installer (Invoke-SideBySideUpdate -Path $found); return
+    try { $found = Find-ExistingInstall $place; $files = Find-InstallRoot $place } catch { Say $_.Exception.Message 'Red'; Stop-Installer 1; return }
+    if ($found) {
+        if ($AgentsOnly) { $script:AgentsOnlyRun = $true }
+        Stop-Installer (Invoke-SideBySideUpdate -Path $found); return
+    }
+    # One that never finished is installed again (Find-ExistingInstall), below.
+    if (-not $files -or $AgentsOnly) { Say "No Clarity install was found in $place. Nothing was changed." 'Red'; Stop-Installer 1; return }
+    $InstallPath = $files
 }
 $script:InstallExit = 0
 Install-Clarity
