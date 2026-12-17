@@ -5374,7 +5374,7 @@ async function npmRefusedCheck() {
   // left one, 0.9.10): -Update installs it again where it is, and it is finished.
   fs.rmSync(path.join(install, '.env'), { force: true })
   fs.rmSync(path.join(profile, '.clarity-server', 'access-3997.json'), { force: true })
-  const again = ps(['-File', installer, '-Update', '-InstallPath', install, '-Yes', '-NoKokoro', '-NoSetup', '-InstallAgents', 'none', '-Port', '3997', '-PackagePath', newZip])
+  const again = ps(['-File', installer, '-Update', '-InstallPath', install, '-NoKokoro', '-NoSetup', '-Port', '3997', '-PackagePath', newZip])
   for (const l of again.out.split('\n').map(l => l.trim()).filter(l => /installed in|ERROR|no \.env/.test(l)).slice(0, 4)) say('  unfinished, -Update: ' + l.slice(0, 200))
   const unfinishedFinished = again.code === 0 && fs.existsSync(path.join(install, '.env')) && versionAt(path.join(install, 'current')) === newer && !/no \.env/.test(again.out)
 

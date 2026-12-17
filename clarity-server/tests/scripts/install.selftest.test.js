@@ -218,7 +218,7 @@ maybe('install.ps1 -SelfTest', () => {
       'found: one in the old layout is refused with the one line',
       'found: none in an empty folder',
       'found: an install that never finished (no .env) is not one to update - it is installed again, where it is',
-      'found: -Update on an install that never finished runs the install there, not the updater',
+      'found: -Update on an install that never finished runs the install there, asking nothing - not the updater',
       // Brett, 2026-12-06 - where the installer looks, a new server warned about, no -Reinstall:
       'found: -InstallPath given is the one place looked in',
       'found: run from <root>\\current\\install.ps1, the place is <root>',
