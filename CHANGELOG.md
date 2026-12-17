@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.9.14] - 2026-12-17
+
+### Fixed
+- **A locked settings file stays locked:** when Clarity changed a setting in its `.env`, the file lost its own permissions and took the folder's, so a `.env` locked to one account (it can hold sign-in tokens) became readable by any account. Clarity now changes the file in place, and its permissions stay as they were.
+
+### Changed
+- **When the installer can't find Clarity:** it now says where it looked, and how to point it at another folder: "No Clarity install at C:\Clarity. If yours is elsewhere, run again with -InstallPath <folder>."
+
 ## [0.9.13] - 2026-12-17
 
 ### Fixed

@@ -9,6 +9,7 @@ import { describe, it, expect, beforeEach, afterEach } from '@jest/globals';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { execFileSync } from 'child_process';
 import { setEnvVar } from '../../lib/envFile.js';
 
 let dir, file;
@@ -19,6 +20,18 @@ beforeEach(() => {
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 describe('setEnvVar', () => {
+    // A .env locked to one account (it holds sign-in tokens) stays locked: a new
+    // file renamed over it took the folder's permissions, readable by anyone.
+    (process.platform === 'win32' ? it : it.skip)('keeps the file\'s own permissions (Windows)', () => {
+        fs.writeFileSync(file, 'A=1\r\n');
+        execFileSync('icacls', [file, '/inheritance:r', '/grant:r', `${os.userInfo().username}:F`], { windowsHide: true, stdio: 'pipe' });
+        const acl = () => execFileSync('icacls', [file], { windowsHide: true, encoding: 'utf8' }).replace(file, '').replace(/Successfully processed.*/s, '').trim();
+        const before = acl();
+        setEnvVar(file, 'CLARITY_SERVER_ID', 'workstation');
+        expect(acl()).toBe(before);
+        expect(before).not.toMatch(/Users|Everyone|Authenticated/);
+    });
+
     it('replaces an existing assignment in place, keeping CRLF and every other line', () => {
         fs.writeFileSync(file, '# config\r\nA=1\r\nCLARITY_AUTH_KEYS=old:x\r\n\r\nB=2 # note\r\n');
         setEnvVar(file, 'CLARITY_AUTH_KEYS', 'new:y');
