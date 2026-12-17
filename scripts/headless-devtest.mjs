@@ -5370,9 +5370,17 @@ async function npmRefusedCheck() {
   for (const l of up.out.split('\n').map(l => l.trim()).filter(l => /is updated to|ERROR|E401|npm/.test(l)).slice(0, 6)) say('  update: ' + l.slice(0, 200))
   const updated = up.code === 0 && up.out.includes(`Clarity in ${install} is updated to ${newer}.`) && versionAt(path.join(install, 'current')) === newer
 
+  // An install that stopped before its first run wrote the .env (as npm's refusal
+  // left one, 0.9.10): -Update installs it again where it is, and it is finished.
+  fs.rmSync(path.join(install, '.env'), { force: true })
+  fs.rmSync(path.join(profile, '.clarity-server', 'access-3997.json'), { force: true })
+  const again = ps(['-File', installer, '-Update', '-InstallPath', install, '-Yes', '-NoKokoro', '-NoSetup', '-InstallAgents', 'none', '-Port', '3997', '-PackagePath', newZip])
+  for (const l of again.out.split('\n').map(l => l.trim()).filter(l => /installed in|ERROR|no \.env/.test(l)).slice(0, 4)) say('  unfinished, -Update: ' + l.slice(0, 200))
+  const unfinishedFinished = again.code === 0 && fs.existsSync(path.join(install, '.env')) && versionAt(path.join(install, 'current')) === newer && !/no \.env/.test(again.out)
+
   try { process.kill(registry.pid, 'SIGKILL') } catch { /* gone */ }
   const asked = fs.readFileSync(requests, 'utf8').split('\n').filter(Boolean)
-  const checks = { npmRefused, installed, updated, registryAskedNothing: asked.length === 0 }
+  const checks = { npmRefused, installed, updated, unfinishedFinished, registryAskedNothing: asked.length === 0 }
   say(`  checks: ${JSON.stringify(checks)}${asked.length ? ' - asked: ' + asked.slice(0, 3).join(', ') : ''}`)
   say(`NPMREFUSED RESULT: ${Object.values(checks).every(Boolean) ? 'PASS' : 'FAIL'}`)
 }

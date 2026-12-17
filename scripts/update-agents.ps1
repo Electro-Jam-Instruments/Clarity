@@ -103,6 +103,12 @@ $Agents = @(
 
 # --- pure helpers (checked by -SelfTest) -------------------------------------
 
+# Agent names from a list: commas, semicolons or spaces, any case.
+function Get-AgentNames {
+    param([string]$Text)
+    return , @("$Text" -split '[,; ]+' | Where-Object { $_ } | ForEach-Object { $_.ToLowerInvariant() })
+}
+
 # Is this agent one to act on? Every agent when -Only names none.
 function Test-AgentChosen {
     param([string]$Name, [string[]]$Only)
@@ -690,6 +696,9 @@ function Invoke-SelfTest {
     Check 'a pre-release keeps its tag' ((Get-VersionText 'v1.2.3-beta.4 x') -eq '1.2.3-beta.4')
     Check 'no version in it' ($null -eq (Get-VersionText 'command not found'))
 
+    # More than one agent picked (a work computer, 0.9.10): each one is chosen.
+    Check 'agents: a list of names is each of them' ((((Get-AgentNames 'claude,copilot') -join '|') -eq 'claude|copilot') -and (Test-AgentChosen -Name 'copilot' -Only (Get-AgentNames 'Claude copilot')))
+    Check 'agents: the main run never writes over its own parameters' (-not ([IO.File]::ReadAllText($PSCommandPath) -match '(?im)^\$(only|install|mode|workpath|envfile)\s*='))
     # npm's prefix with its warnings beside it (a work computer, 0.9.10: "Illegal
     # characters in path" for every npm agent): the folder, never a warning.
     $warn = 'npm warn Unknown user config "email". This will stop working in the next major version of npm.'
@@ -773,9 +782,12 @@ if ($SelfTest) { exit (Invoke-SelfTest) }
 if (-not $WorkPath) { $WorkPath = Join-Path ([IO.Path]::GetTempPath()) 'clarity-agents' }
 New-Item -ItemType Directory -Path $WorkPath -Force | Out-Null
 
-$wanted = @($Install -split '[,; ]+' | Where-Object { $_ } | ForEach-Object { $_.ToLowerInvariant() })
-$only = @($Only -split '[,; ]+' | Where-Object { $_ } | ForEach-Object { $_.ToLowerInvariant() })
-$unknown = @(@($wanted) + @($only) | Where-Object { @($Agents | ForEach-Object { $_.name }) -notcontains $_ })
+# A NEW NAME FOR THE LIST (0.9.12): PowerShell names are not case-sensitive, so
+# $only was the [string] parameter $Only, and the list went back into one string
+# ("claude copilot") - every agent "not asked for" when more than one was picked.
+$wanted = Get-AgentNames $Install
+$onlyNames = Get-AgentNames $Only
+$unknown = @(@($wanted) + @($onlyNames) | Where-Object { @($Agents | ForEach-Object { $_.name }) -notcontains $_ })
 foreach ($u in $unknown) { Write-Log "Unknown agent '$u' - known: $(@($Agents | ForEach-Object { $_.name }) -join ', ')" }
 
 # SEE WHAT CLARITY SEES. The app starts the updater through WMI, so it does not
@@ -814,7 +826,7 @@ $results = @()
 $prefetchNpm = @()
 foreach ($agent in $Agents) {
     $r = [ordered]@{ name = $agent.name; label = $agent.label; state = 'not-installed'; from = $null; to = $null; ok = $true; error = $null; path = $null; note = $null }
-    if (-not (Test-AgentChosen -Name $agent.name -Only $only)) { $r.state = 'kept'; $results += $r; continue }
+    if (-not (Test-AgentChosen -Name $agent.name -Only $onlyNames)) { $r.state = 'kept'; $results += $r; continue }
     if ($agent.name -eq 'claude' -and $script:ClaudeConflict) { $r.note = $script:ClaudeConflict }
     try {
         $state = Get-AgentState $agent

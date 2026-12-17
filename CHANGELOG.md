@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.9.12] - 2026-12-17
+
+### Fixed
+- **An install that stopped partway can be finished:** an install that stopped before it was set up (as npm's refusal left some on work computers) couldn't be updated ("has no .env - refusing to switch"), and running the installer again tried to update it and failed the same way. Now the installer, with or without -Update, installs it again where it is, and keeps its projects.
+- **Updating more than one agent at a time:** picking two or more agents to update left all of them "not asked for". Each one picked is updated now.
+
 ## [0.9.11] - 2026-12-16
 
 ### Fixed
