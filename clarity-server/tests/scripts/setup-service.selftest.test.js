@@ -49,6 +49,11 @@ maybe('setup-service.ps1 -SelfTest', () => {
       'dev: the definition names the service, runs <root>\\current and logs to <root>\\logs',
       'dev: the .env records the service name and keeps every other line',
       'dev: WinSW is run only on the dev install\'s own file',
+      // 2026-12-18 - production did not come back after a reboot (issue #62):
+      'start: a service that is not there, starts by hand, or is already delayed is left as it is',
+      'start: a service that starts automatically is set to delayed automatic start',
+      'start: when Windows refuses, it says so, with the command to run',
+      'start: the new service starts after Windows has settled (delayed automatic start)',
       'dev again: its own running service is stopped, removed and set up again, and production is untouched',
       'refused: a service of that name that runs from another install is never stopped, removed or replaced',
       'refused: nothing in the install was written',
