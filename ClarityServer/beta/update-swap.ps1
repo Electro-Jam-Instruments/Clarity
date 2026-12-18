@@ -1074,6 +1074,25 @@ function Update-RestartPolicy {
     Write-Log '  The restart policy in the service definition is now this version''s (only its onfailure and resetfailure lines changed)'
 }
 
+# --- a service that starts after Windows has settled -------------------------
+# DELAYED AUTOMATIC START (Brett, 2026-12-18, issue #62): at boot a service that
+# started with Windows ran past its 30-second start limit (event 7009), and once
+# was not started at all - Windows' restart-on-failure covers neither. Delayed,
+# it starts about two minutes after Windows. Only a service set to start
+# automatically is changed: a disabled or manual one stays as it is.
+# KEEP THIS FUNCTION IDENTICAL in scripts/setup-service.ps1 and
+# scripts/update-swap.ps1 (tests/scripts/update-swap.selftest.test.js).
+function Set-DelayedStart {
+    param([string]$Name)
+    $svc = Get-ItemProperty -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Services\$Name" -ErrorAction SilentlyContinue
+    if (-not $svc) { return "No service $Name, so its start was not changed" }
+    if ($svc.Start -ne 2) { return "$Name does not start automatically, so its start was left as it is" }
+    if ($svc.DelayedAutostart -eq 1) { return "$Name already starts after Windows has settled (delayed automatic start)" }
+    $null = & sc.exe config $Name start= delayed-auto 2>&1
+    if ($LASTEXITCODE -ne 0) { return "[WARN] $Name was not set to delayed automatic start (sc.exe exit $LASTEXITCODE). In an administrator terminal: sc.exe config $Name start= delayed-auto" }
+    return "$Name now starts after Windows has settled (delayed automatic start)"
+}
+
 function Suspend-RecoveryRestart {
     param([string]$Name)
     $null = Invoke-Native { & sc.exe failure $Name reset= 0 actions= '""' }
@@ -1569,6 +1588,7 @@ function Invoke-Swap {
     # Windows restarts a crashed service by what it was last TOLD, not by the
     # file: tell it the restart policy of the version now in place.
     foreach ($n in $services) { Restore-RecoveryRestart $n }
+    foreach ($n in $services) { $said = Set-DelayedStart $n; if ($said.StartsWith('[WARN] ')) { Write-Log "  $($said.Substring(7))" 'WARN' } else { Write-Log "  $said" } }
 
     Start-Services -Names $services
     if ($plain) { Start-PlainServer }
@@ -1786,6 +1806,7 @@ function Invoke-SelfTest {
         # version's restart policy.
         Check 'no carry-over: a new version gets nothing from the old but its Kokoro request' ((-not (Get-Variable -Name CarryOver -Scope Script -ErrorAction SilentlyContinue)) -and ((Get-Command New-StagedTree).Definition -notmatch 'Copy-Item -LiteralPath \$from'))
         Check 'restart policy: the switch updates <root>\<service>.xml' ((Get-Command Invoke-Swap).Definition -match [regex]::Escape('Update-RestartPolicy -XmlPath (Join-Path $InstallPath (Get-ServiceXmlName))'))
+        Check 'start: the switch sets each service to delayed automatic start, after restoring its restart-on-failure' ((Get-Command Invoke-Swap).Definition -match '(?s)Restore-RecoveryRestart \$n \}\s*foreach \(\$n in \$services\) \{ \$said = Set-DelayedStart \$n')
     } finally {
         if ($holder -and -not $holder.HasExited) { Stop-Process -Id $holder.Id -Force -ErrorAction SilentlyContinue; try { [void]$holder.WaitForExit(10000) } catch { } }
         foreach ($k in $ltSaved.Keys) { Set-Variable -Scope Script -Name $k -Value $ltSaved[$k] }
