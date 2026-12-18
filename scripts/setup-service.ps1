@@ -341,12 +341,32 @@ function Install-ClarityService {
 
     if ((Invoke-WinSW -Exe $exe -Verb 'install') -ne 0) { throw "Windows did not register the service $Name. Run this from an administrator terminal." }
     Write-Host "  [OK] Service $Name registered, to run as $($Account.UserName)"
+    Write-Host "  $(Set-DelayedStart $Name)"
     if ((Invoke-WinSW -Exe $exe -Verb 'start') -ne 0) {
         Write-Host "  [WARN] $Name is registered but did not start. Its logs: $(Join-Path $Install "logs\$Name.*.log")" -ForegroundColor Yellow
         return $false
     }
     Write-Host "  [OK] Service $Name started"
     return $true
+}
+
+# --- a service that starts after Windows has settled -------------------------
+# DELAYED AUTOMATIC START (Brett, 2026-12-18, issue #62): at boot a service that
+# started with Windows ran past its 30-second start limit (event 7009), and once
+# was not started at all - Windows' restart-on-failure covers neither. Delayed,
+# it starts about two minutes after Windows. Only a service set to start
+# automatically is changed: a disabled or manual one stays as it is.
+# KEEP THIS FUNCTION IDENTICAL in scripts/setup-service.ps1 and
+# scripts/update-swap.ps1 (tests/scripts/update-swap.selftest.test.js).
+function Set-DelayedStart {
+    param([string]$Name)
+    $svc = Get-ItemProperty -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Services\$Name" -ErrorAction SilentlyContinue
+    if (-not $svc) { return "No service $Name, so its start was not changed" }
+    if ($svc.Start -ne 2) { return "$Name does not start automatically, so its start was left as it is" }
+    if ($svc.DelayedAutostart -eq 1) { return "$Name already starts after Windows has settled (delayed automatic start)" }
+    $null = & sc.exe config $Name start= delayed-auto 2>&1
+    if ($LASTEXITCODE -ne 0) { return "[WARN] $Name was not set to delayed automatic start (sc.exe exit $LASTEXITCODE). In an administrator terminal: sc.exe config $Name start= delayed-auto" }
+    return "$Name now starts after Windows has settled (delayed automatic start)"
 }
 
 # --- self-test ----------------------------------------------------------------
@@ -359,6 +379,17 @@ function Invoke-SetupSelfTest {
     # nothing here can reach a real service.
     $script:services = @{}
     $script:calls = @()
+    # Windows' record of how each service starts: a stand-in, so no real service's start is read or changed.
+    $script:startTypes = @{}
+    $script:scCalls = @()
+    function Get-ItemProperty {
+        param([string]$LiteralPath, $ErrorAction)
+        $n = Split-Path -Leaf $LiteralPath
+        if ($script:startTypes.ContainsKey($n)) { return $script:startTypes[$n] }
+        if ($script:services.ContainsKey($n)) { return [pscustomobject]@{ Start = 2 } }
+    }
+    function sc.exe { $script:scCalls += "$($args -join ' ')"; $global:LASTEXITCODE = $script:scExit }
+    $script:scExit = 0
     function Get-CimInstance {
         param([string]$ClassName, [string]$Filter, $ErrorAction)
         if ($Filter -match "^Name='([^']*)'$") { if ($script:services.ContainsKey($Matches[1])) { return $script:services[$Matches[1]] } }
@@ -382,6 +413,16 @@ function Invoke-SetupSelfTest {
     Check 'names: a name that could reach another command is refused' ((Test-ServiceName 'ClarityServer-dev') -and -not (Test-ServiceName "x' OR Name='ClarityServer") -and -not (Test-ServiceName ''))
 
     Check 'wrapper: the download is pinned to a SHA-256' ($WinSWSha256 -match '^[0-9A-F]{64}$')
+
+    # DELAYED AUTOMATIC START: only a service that starts automatically is changed, once; a failure is a [WARN] with the command.
+    $script:startTypes = @{ 'Auto' = [pscustomobject]@{ Start = 2 }; 'Delayed' = [pscustomobject]@{ Start = 2; DelayedAutostart = 1 }; 'Manual' = [pscustomobject]@{ Start = 3 } }
+    $said = @((Set-DelayedStart 'Gone'), (Set-DelayedStart 'Manual'), (Set-DelayedStart 'Delayed'))
+    Check 'start: a service that is not there, starts by hand, or is already delayed is left as it is' ((($script:scCalls).Count -eq 0) -and ($said[0] -ceq 'No service Gone, so its start was not changed') -and ($said[1] -ceq 'Manual does not start automatically, so its start was left as it is') -and ($said[2] -ceq 'Delayed already starts after Windows has settled (delayed automatic start)'))
+    $said = Set-DelayedStart 'Auto'
+    Check 'start: a service that starts automatically is set to delayed automatic start' ((($script:scCalls -join '|') -ceq 'config Auto start= delayed-auto') -and ($said -ceq 'Auto now starts after Windows has settled (delayed automatic start)'))
+    $script:scExit = 5; $said = Set-DelayedStart 'Auto'; $script:scExit = 0
+    Check 'start: when Windows refuses, it says so, with the command to run' ($said -ceq '[WARN] Auto was not set to delayed automatic start (sc.exe exit 5). In an administrator terminal: sc.exe config Auto start= delayed-auto')
+    $script:startTypes = @{}; $script:scCalls = @()
 
     $t = Join-Path ([IO.Path]::GetTempPath()) ('setup-service-selftest-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
     $realTemplate = Join-Path (Split-Path -Parent $PSScriptRoot) 'bin\ClarityServer.xml.template'
@@ -426,6 +467,7 @@ function Invoke-SetupSelfTest {
         $envAfter = @(Get-Content -LiteralPath (Join-Path $dev '.env'))
         Check 'dev: the .env records the service name and keeps every other line' ((($envAfter -join '|') -ceq 'SERVER_PORT=3008|CLARITY_ROLE=dev|CLARITY_SERVER_ID=workstation-dev-ab2c|CLARITY_SERVICE_NAME=ClarityServer-dev') -and ((Get-InstallServiceName $dev) -ceq 'ClarityServer-dev'))
         Check 'dev: WinSW is run only on the dev install''s own file' ((($script:calls -join '|') -ceq "install $dev\ClarityServer-dev.exe|start $dev\ClarityServer-dev.exe") -and ($script:services['ClarityServer'].State -eq 'Running'))
+        Check 'start: the new service starts after Windows has settled (delayed automatic start)' ((($script:scCalls -join '|') -ceq 'config ClarityServer-dev start= delayed-auto'))
 
         $script:calls = @()
         $ok = Install-ClarityService -Install $dev -Name ''

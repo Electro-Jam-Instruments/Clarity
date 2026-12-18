@@ -288,6 +288,22 @@
       "approved_by": "Brett",
       "date": "2026-12-17",
       "note": "HomeAgent asked for this wording, and Brett forwarded the ask: \"Please make the not found message say so: No Clarity install at C:\\Clarity. If yours is elsewhere, run again with -InstallPath <folder>.\""
+    },
+    {
+      "id": "2b843fa04275",
+      "file": "scripts/setup-service.ps1",
+      "summary": "what is shown: scripts/setup-service.ps1 line 344: now \"Write-Host \"  $(Set-DelayedStart $Name)\"\"",
+      "approved_by": "Brett",
+      "date": "2026-12-18",
+      "note": "Brett, 2026-12-18, on issue #62: \"this seem swise: Should production's service switch to delayed automatic start?\""
+    },
+    {
+      "id": "46a0d522c794",
+      "file": "scripts/update-swap.ps1",
+      "summary": "what is shown: scripts/update-swap.ps1 line 1591: now \"foreach ($n in $services) { $said = Set-DelayedStart $n; if ($said.StartsWith('[WARN] ')) { Write...\"",
+      "approved_by": "Brett",
+      "date": "2026-12-18",
+      "note": "Brett, 2026-12-18, on issue #62: \"this seem swise: Should production's service switch to delayed automatic start?\""
     }
   ]
 }

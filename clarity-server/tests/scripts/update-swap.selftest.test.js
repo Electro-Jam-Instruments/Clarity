@@ -132,6 +132,7 @@ maybe('update-swap.ps1 -SelfTest', () => {
       'cleanup: a sibling root with its own versions is never touched',
       'no carry-over: a new version gets nothing from the old but its Kokoro request',
       'restart policy: the switch updates <root>\\<service>.xml',
+      'start: the switch sets each service to delayed automatic start, after restoring its restart-on-failure',
       // The restart policy of an existing install (the flood of 2026-11-21): an
       // update changes the onfailure and resetfailure lines of the generated
       // service definition, and nothing else in it - secrets included.

@@ -68,4 +68,20 @@ describe('the service restart policy', () => {
         // The service setup still writes a new install's file from the template.
         expect(read('scripts/setup-service.ps1')).toContain('bin\\ClarityServer.xml.template');
     });
+
+    // DELAYED AUTOMATIC START (issue #62): a new service and every updated one
+    // starts after Windows has settled. The setup and the updater each carry
+    // the same function; this keeps the two copies one.
+    it('the setup and the updater set delayed automatic start with the same function', () => {
+        const block = (text) => {
+            const start = text.indexOf('# --- a service that starts after Windows has settled');
+            const end = text.indexOf('\n}\n', start);
+            expect(start).toBeGreaterThan(-1);
+            expect(end).toBeGreaterThan(start);
+            return text.slice(start, end + 2);
+        };
+        const setup = block(read('scripts/setup-service.ps1'));
+        expect(setup).toContain('sc.exe config $Name start= delayed-auto');
+        expect(block(read('scripts/update-swap.ps1'))).toBe(setup);
+    });
 });
