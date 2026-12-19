@@ -56,7 +56,7 @@ jest.unstable_mockModule('../../src/providers/copilot/ACPClient.js', () => ({
   }
 }));
 
-const { default: CopilotProvider } = await import('../../src/providers/copilot/CopilotProvider.js');
+const { CopilotProvider } = await import('../fixtures/copilotPlugin.js');
 
 const settled = (p) => {
   let done = false;

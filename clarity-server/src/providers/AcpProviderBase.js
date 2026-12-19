@@ -17,17 +17,19 @@
  *     assistant messages) was the correct side; Grok's inline finalization-only
  *     capture missed that case.
  *
- * Subclasses own the genuinely provider-specific parts:
- *   - startSession (spawn argv, auth, resume strategy, model/effort handling)
- *   - `_filterUserEcho(session, msg, text)` — drop provider-specific echoes
- *     before the shared duplicate check (Grok drops oversized/resume blobs)
- *   - `hasResumableSession(workingDir)` — only where an agent cannot be ASKED
- *     (Grok scans its own store). The default answers true: resume is decided
- *     at start by asking the agent, in _openSession.
+ * THE SESSION CORE AND THE CONNECTOR (plugin API 2). This class owns the
+ * whole session: startSession, the lifecycle machine, prompts, history and
+ * teardown. What differs per agent is a CONNECTOR (`options.connector`), a
+ * plain object a plugin supplies (docs/plugins.md):
+ *   - createClient(options, session) → an ACPClient-shaped client
+ *   - optional hooks: startOptions, agentDir, prepare, configure, findSession,
+ *     startupError, hasResumableSession, isUserEcho, onNotification, dispose
+ *   - plain fields: source, logPrefix, usageClosesMessage, endsOwnTurns,
+ *     resumeByDefault, capabilities
+ * Hooks are given a SESSION HANDLE (_sessionView), never the internal state.
  *
- * Events emitted (identical to the former per-provider implementations —
- * consumed by lib/socket/unified-handlers.js and lib/server.js):
- * - 'session-started': { session_id, project_id, working_dir, acp_session_id, available_commands[, provider] }
+ * Events emitted (consumed by lib/socket/unified-handlers.js and lib/server.js):
+ * - 'session-started': { session_id, project_id, working_dir, acp_session_id, available_commands, provider[, model, model_refused] }
  * - 'session-output': { session_id, event } (normalized message; a streamed
  *   message ends with its whole text and metadata.is_final - see _closeStream;
  *   an accepted prompt is one too, metadata.source 'user')
@@ -58,7 +60,29 @@ import {
   releaseFinishedTerminalsForSession
 } from './copilot/acpTerminalHandlers.js';
 
+import { CAPABILITY_DEFAULTS, normalizeCapabilities } from '../../../shared/config/capabilities.js';
+
 const DEFAULT_SOURCE = 'copilot-cli';
+
+// What a session can do (CAPABILITY_DEFAULTS), shared with the page.
+export { CAPABILITY_DEFAULTS, normalizeCapabilities };
+
+/**
+ * A launch-binary override from options.command: a string replaces the binary;
+ * an array is [binary, ...prefixArgs] (a wrapper and its subcommand). The
+ * process run MUST speak ACP. @returns {{ command, prefixArgs }}
+ */
+export function resolveCommand(options = {}, defaultCommand) {
+  let command = defaultCommand;
+  let prefixArgs = [];
+  if (Array.isArray(options.command) && options.command.length > 0) {
+    command = options.command[0];
+    prefixArgs = options.command.slice(1);
+  } else if (typeof options.command === 'string' && options.command.trim()) {
+    command = options.command.trim();
+  }
+  return { command, prefixArgs };
+}
 
 /** A normalized message's kind: a change of kind ends a streamed message. */
 const messageTypeOf = (m) => m.message_type || `${m.primary_category}:${m.secondary_type}`;
@@ -140,34 +164,181 @@ export function pickResumableSession(listResult, workingDir) {
 class AcpProviderBase extends EventEmitter {
   /**
    * @param {Object} options
-   * @param {string} options.source - metadata.source tag for normalized messages
-   *   (e.g. 'copilot-cli', 'grok-cli')
-   * @param {string} options.logPrefix - console log prefix (e.g. 'CP', 'GP')
+   * @param {string} [options.id] - the session type (session-started `provider`)
+   * @param {Object} [options.connector] - the agent's connector (file header)
+   * @param {Object} [options.capabilities] - the manifest's capabilities (the connector's win)
+   * @param {string} [options.source] - metadata.source tag (the connector's wins)
+   * @param {string} [options.logPrefix] - console log prefix (the connector's wins)
    */
   constructor(options = {}) {
     super();
     this.sessions = new Map(); // sessionId → session state
-    this.source = options.source || DEFAULT_SOURCE;
+    const connector = options.connector || null;
+    this.connector = connector;
+    this.id = options.id || null;
+    this.capabilities = normalizeCapabilities({ ...options.capabilities, ...connector?.capabilities });
+    this.source = connector?.source || options.source || DEFAULT_SOURCE;
     // DOES THIS AGENT'S USAGE REPORT END THE MESSAGE IT WAS WRITING? A property
     // of the agent, measured, never assumed: Codex sends its usage_update
     // after the last chunk of a message (and may end the turn seconds later),
     // so for Codex the report is the close. Other agents may report usage in
     // the middle of a message - closing there would split it - so it is off
     // unless a provider says so.
-    this.usageClosesMessage = false;
+    this.usageClosesMessage = !!connector?.usageClosesMessage;
     // DOES THIS AGENT SAY WHEN A TURN OF ITS OWN ENDS? Grok speaks unasked (a
     // background task ended, a sub-agent woke it) and says when that turn is
     // over; a provider that does closes the stream there (_closeStream), so
     // its chunks outside a turn stream like any reply. Without that signal a
     // chunk outside a turn is sent whole (_publish). Off unless measured.
-    this.endsOwnTurns = false;
+    this.endsOwnTurns = !!connector?.endsOwnTurns;
 
-    const prefix = options.logPrefix || 'ACP-P';
+    const prefix = connector?.logPrefix || options.logPrefix || 'ACP-P';
     this._log = (tag, msg, data = {}) => {
       const ts = new Date().toISOString().slice(11, 23);
       const extra = Object.keys(data).length ? ' ' + JSON.stringify(data) : '';
       console.log(`[${prefix} ${ts}] [${tag}]${msg ? ' ' + msg : ''}${extra}`);
     };
+  }
+
+  // =========================================================================
+  // Starting a session (the connector supplies the agent-specific parts)
+  // =========================================================================
+
+  /**
+   * Start a session: make the connector's client, start it, open (or resume)
+   * the agent's session, apply the settings, and say it started.
+   *
+   * @param {string} sessionId - the caller's id for the session
+   * @param {string} workingDir - the project folder
+   * @param {Object} [options] - project launch settings (docs/plugins.md
+   *   "Session options"): project_id, resume, continue, model, effort, command,
+   *   agentArgs, promptTimeoutMinutes, pass, plugin (validated plugin settings)...
+   * @returns {Promise<{session_id, acp_session_id, available_commands, provider}>}
+   */
+  async startSession(sessionId, workingDir, options = {}) {
+    const connector = this.connector;
+    if (!connector || typeof connector.createClient !== 'function') {
+      throw new Error('This provider has no connector (createClient) to start a session with');
+    }
+    if (this.sessions.has(sessionId)) {
+      throw new Error(`Session ${sessionId} already exists`);
+    }
+
+    const session = this._createSessionState(sessionId, workingDir, null, options.project_id ?? null);
+    const view = this._sessionView(session);
+    const shouldResume = this.capabilities.resume && options.continue !== false &&
+      (options.resume === true || (!!connector.resumeByDefault && options.resume !== false));
+    const agentDir = connector.agentDir?.(options, workingDir) || workingDir;
+
+    try {
+      session.client = connector.createClient(options, view);
+      if (!session.client || typeof session.client.start !== 'function') {
+        throw new Error('createClient() did not return a client with start()');
+      }
+    } catch (err) {
+      return this._startFailed(session, err, options);
+    }
+    this.sessions.set(sessionId, session);
+    const client = session.client;
+    this._log('START', `resume=${shouldResume}`, { session_id: sessionId, working_dir: workingDir, agent_dir: agentDir });
+
+    const alive = () => {
+      if (session.state === 'ended') throw new Error(`Session ${sessionId} was stopped while starting`);
+    };
+
+    try {
+      const prior = shouldResume && connector.findSession ? (await connector.findSession(agentDir, view)) || null : undefined;
+      const extra = connector.startOptions ? (await connector.startOptions(options, view)) || {} : {};
+      const init = await client.start({ ...extra, cwd: workingDir, pass: options.pass });
+      alive();
+      // LISTEN BEFORE ASKING (2026-09-08): a resume makes the agent replay, and a
+      // replaying agent asks us things - unanswered, it waits forever.
+      this._attachClientHandlers(session);
+      if (connector.prepare) await connector.prepare(client, init, options, view);
+      alive();
+
+      const opened = await this._openSession(client, init, agentDir, { session_id: sessionId, shouldResume, prior });
+      alive();
+      session.acp_session_id = opened.sessionId;
+
+      const applied = (connector.configure ? await connector.configure(client, opened, options, view) : null) || {};
+      alive();
+      if (applied.context_size != null) session.contextSize = applied.context_size;
+      if (applied.model !== undefined) session.running_model = applied.model;
+      session.machine.send('SPAWN_OK');
+
+      const started = {
+        session_id: sessionId,
+        project_id: session.project_id,
+        working_dir: workingDir,
+        acp_session_id: opened.sessionId,
+        available_commands: opened.availableCommands || [],
+        provider: this.id
+      };
+      if (applied.model !== undefined) {
+        started.model = applied.model;
+        started.model_refused = applied.model_refused ?? null;
+      }
+      this.emit('session-started', started);
+      return {
+        session_id: sessionId,
+        acp_session_id: opened.sessionId,
+        available_commands: started.available_commands,
+        provider: this.id
+      };
+    } catch (err) {
+      return this._startFailed(session, err, options);
+    }
+  }
+
+  /**
+   * A start that did not finish. Stopped by the user: said by session-ended
+   * already, so only the start's caller is told. Otherwise session-error
+   * 'startup', in the connector's words when it has some.
+   */
+  _startFailed(session, err, options) {
+    const stopped = session.endReason === 'stop';
+    session.machine.send('SPAWN_FAIL', { emitEnded: false });
+    if (stopped) throw new Error(`Session ${session.id} was stopped while starting`);
+    let message = err?.message || String(err);
+    try {
+      message = this.connector?.startupError?.(err, options) || message;
+    } catch { /* the raw message stands */ }
+    this._log('START', 'startup failed', { session_id: session.id, error: message });
+    this.emit('session-error', { session_id: session.id, error: message, type: 'startup' });
+    if (message === err?.message) throw err;
+    const wrapped = new Error(message);
+    wrapped.cause = err;
+    throw wrapped;
+  }
+
+  /**
+   * The handle a connector is given for a session: what it may read and do,
+   * never the internal state. One per session.
+   */
+  _sessionView(session) {
+    if (session.view) return session.view;
+    const provider = this;
+    const view = Object.freeze({
+      session_id: session.id,
+      project_id: session.project_id,
+      working_dir: session.working_dir,
+      get acp_session_id() { return session.acp_session_id; },
+      log: (tag, msg, data = {}) => provider._log(tag, msg, { session_id: session.id, ...data }),
+      subagentStarted: (key, name) => provider._subagentStarted(session, key, name),
+      subagentFinished: (key) => provider._subagentFinished(session, (r) => r.key === key),
+      working: (on) => provider.emit('session-working', {
+        session_id: session.id, project_id: session.project_id, working: !!on, since: on ? new Date().toISOString() : null
+      }),
+      endTurn: () => provider._closeStream(session)
+    });
+    Object.defineProperty(session, 'view', { value: view, enumerable: false, configurable: true });
+    return view;
+  }
+
+  /** Release what the connector holds (a plugin unloaded, a server stopping). */
+  async dispose() {
+    await this.connector?.dispose?.();
   }
 
   // =========================================================================
@@ -194,6 +365,33 @@ class AcpProviderBase extends EventEmitter {
    */
   async sendPrompt(sessionId, prompt, { client_message_id: clientMessageId = null } = {}) {
     const session = this._getSession(sessionId);
+
+    // An agent that takes text only is never sent an image (the page hides
+    // image paste for it too; this covers any other sender).
+    if (!this.capabilities.images && Array.isArray(prompt) && prompt.some(b => b?.type === 'image')) {
+      this._log('PROMPT', 'images dropped: this agent takes text only', { session_id: sessionId });
+      prompt = prompt.filter(b => b?.type !== 'image');
+    }
+
+    // AN OPEN QUESTION TAKES THE NEXT MESSAGE as its answer, at once: the turn
+    // that asked is waiting for it, so it cannot queue behind that turn.
+    const client = session.client;
+    if (this.capabilities.questions && client?.pendingQuestion && typeof client.answerQuestion === 'function') {
+      const text = Array.isArray(prompt)
+        ? prompt.filter(b => b?.type === 'text').map(b => b.text).join('\n')
+        : String(prompt ?? '');
+      let answered;
+      try {
+        answered = await client.answerQuestion(text);
+      } catch (e) {
+        this.emit('session-error', { session_id: sessionId, error: `Could not answer the agent's question: ${e.message}`, type: 'prompt' });
+        throw e;
+      }
+      if (answered) {
+        this._recordPrompt(session, prompt, { queued: false, client_message_id: clientMessageId });
+        return { stop_reason: 'answered' };
+      }
+    }
 
     // ACCEPTED, SO EVERY CLIENT SEES IT NOW. The prompt is kept and sent to
     // every client of the session at this moment - the one that sent it and
@@ -294,6 +492,7 @@ class AcpProviderBase extends EventEmitter {
    */
   async setEffort(sessionId, effort) {
     const session = this.sessions.get(sessionId);
+    if (!this.capabilities.effortChange) return false;
     if (!session?.client || !session.acp_session_id) return false;
 
     try {
@@ -349,6 +548,7 @@ class AcpProviderBase extends EventEmitter {
     const session = this.sessions.get(sessionId);
     if (!session) return;
 
+    session.endReason ??= 'stop';
     // All teardown (deregister-first, sweep, destroy, emit-once) lives in the
     // machine's ended-entry action — ONE home, every terminal path (011 §3.2).
     session.machine.send('STOP', { stop_reason: 'stopped' });
@@ -405,10 +605,11 @@ class AcpProviderBase extends EventEmitter {
 
   /**
    * A notification that is not a session update: the agent's own extensions (Grok sends
-   * its own under _x.ai/). The base does nothing with them; a provider that has
-   * something to read in them overrides this.
+   * its own under _x.ai/). Handed to the connector's onNotification, if it has one.
    */
-  _onAgentNotification(/* session, msg */) {}
+  _onAgentNotification(session, msg) {
+    this.connector?.onNotification?.(msg, this._sessionView(session));
+  }
 
   /** { sessionId, project_id, agents, others, tasks } - the same shape the Claude family sends. */
   getBackgroundTasks(sessionId) {
@@ -488,20 +689,20 @@ class AcpProviderBase extends EventEmitter {
   }
 
   // =========================================================================
-  // Subclass hooks
+  // Connector hooks (overridable; the connector answers by default)
   // =========================================================================
 
   /**
-   * Provider-specific user-echo filter, applied BEFORE the shared duplicate
-   * check. Return true to drop the message (e.g. Grok drops oversized or
-   * resume-context echoes).
-   * @param {Object} _session
+   * Agent-specific user-echo filter (the connector's isUserEcho), applied
+   * BEFORE the shared duplicate check. Return true to drop the message (e.g.
+   * Grok drops oversized or resume-context echoes).
+   * @param {Object} session
    * @param {Object} _msg - normalized message
-   * @param {string} _text - trimmed text content
+   * @param {string} text - trimmed text content
    * @returns {boolean} true to drop
    */
-  _filterUserEcho(_session, _msg, _text) {
-    return false;
+  _filterUserEcho(session, _msg, text) {
+    return !!this.connector?.isUserEcho?.(text, this._sessionView(session));
   }
 
   /**
@@ -568,10 +769,21 @@ class AcpProviderBase extends EventEmitter {
    *
    * @returns {Promise<object>} the session/new or session/load result (has sessionId)
    */
-  async _openSession(client, initResult, workingDir, { session_id: sessionId, shouldResume }) {
+  async _openSession(client, initResult, workingDir, { session_id: sessionId, shouldResume, prior }) {
+    const canLoad = !!initResult?.agentCapabilities?.loadSession;
+    // The connector found the session itself (findSession): load it, no list.
+    if (prior !== undefined) {
+      if (shouldResume && prior && canLoad) {
+        this._log('RESUME', 'resuming via ACP session/load', { session_id: sessionId, prior });
+        const loaded = await client.loadSession(prior, workingDir);
+        return loaded?.sessionId ? loaded : { ...(loaded || {}), sessionId: prior };
+      }
+      if (prior && !canLoad) this._log('RESUME', 'agent lacks loadSession — starting fresh', { session_id: sessionId });
+      return client.createSession(workingDir);
+    }
     if (shouldResume) {
-      const canLoad = !!initResult?.agentCapabilities?.loadSession;
-      const canList = !!initResult?.agentCapabilities?.sessionCapabilities?.list;
+      const canList = !!initResult?.agentCapabilities?.sessionCapabilities?.list &&
+        this.capabilities.listSessions && typeof client.listSessions === 'function';
       if (!canLoad || !canList) {
         this._log('RESUME', 'agent cannot load/list sessions — starting fresh', { session_id: sessionId, canLoad, canList });
       } else {
@@ -598,10 +810,12 @@ class AcpProviderBase extends EventEmitter {
   /**
    * Is there something to resume here? For agents resumed through _openSession
    * the honest answer is "ask at start" — so offer Resume and let the start
-   * decide. An agent that cannot be asked (Grok) overrides this.
+   * decide. A connector that cannot be asked (Grok) answers itself.
    */
-  hasResumableSession(_workingDir) {
-    return true;
+  hasResumableSession(workingDir) {
+    if (!this.capabilities.resume) return false;
+    const answer = this.connector?.hasResumableSession?.(workingDir);
+    return answer === undefined ? true : !!answer;
   }
 
   // =========================================================================
@@ -736,7 +950,7 @@ class AcpProviderBase extends EventEmitter {
     releaseFolder(session.id);   // the folder is free for another server (lib/folderClaims.js)
     this._sweepTerminals(session.id);
     try {
-      session.client.destroy();
+      session.client?.destroy();
     } catch (err) {
       this._log('STOP', `client destroy failed — session force-removed anyway`, {
         sid: session.id,
@@ -758,22 +972,9 @@ class AcpProviderBase extends EventEmitter {
     this.emit('session-ended', payload);
   }
 
-  /**
-   * Resolve a launch-binary override from options.command.
-   * A string overrides just the binary; an array is [binary, ...prefixArgs]
-   * so a wrapper like `mywrapper copilot --acp ...` can be expressed as
-   * command: ["mywrapper", "copilot"]. The spawned process MUST speak ACP.
-   */
+  /** resolveCommand (exported), for code that still calls it on the provider. */
   _resolveCommandOverride(options, defaultCommand) {
-    let command = defaultCommand;
-    let prefixArgs = [];
-    if (Array.isArray(options.command) && options.command.length > 0) {
-      command = options.command[0];
-      prefixArgs = options.command.slice(1);
-    } else if (typeof options.command === 'string' && options.command.trim()) {
-      command = options.command.trim();
-    }
-    return { command, prefixArgs };
+    return resolveCommand(options, defaultCommand);
   }
 
   /**

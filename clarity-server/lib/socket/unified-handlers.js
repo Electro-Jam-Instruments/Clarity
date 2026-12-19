@@ -59,6 +59,7 @@ import { launchModel, modelsReady } from './launchModel.js';
 import { assertNotRunningOnSibling } from '../siblingGuard.js';
 import { claimFolder, releaseFolder } from '../folderClaims.js';
 import { issuePass } from '../sessionPass.js';
+import { pluginLaunchOptions, pluginProjectSettings } from '../plugins.js';
 
 /**
  * Every registered ACP provider, in ACP_SESSION_TYPES order.
@@ -156,14 +157,28 @@ function resolveAcpProject(project_id, providers) {
       agent: cfg.agent || undefined,
       agentArgs: Array.isArray(cfg.agent_args) ? cfg.agent_args : undefined,
       command: cfg.command || undefined,
-      // Grok max-open (defaults: always approve, no sandbox)
+      // always_approve / sandbox (defaults: always approve, no sandbox), for an agent that takes them
       alwaysApprove: cfg.always_approve !== false,
       sandbox: cfg.sandbox === undefined ? null : cfg.sandbox,
       continue: cfg.continue !== false,
       // Per-project prompt idle timeout for long agentic/training runs (minutes).
       promptTimeoutMinutes: Number(cfg.prompt_timeout_minutes) > 0 ? Number(cfg.prompt_timeout_minutes) : undefined,
+      // A plugin agent's own settings (lib/plugins.js), as the project saved them.
+      plugin: acpPluginSettings(cfg, acpType),
     }
   };
+}
+
+/**
+ * The settings a project saved for the plugin it runs on (`plugins.<id>` in
+ * projects.json), checked against the plugin's projectSettings schema with its
+ * defaults filled in, or undefined when there are none. Each plugin sees its
+ * own object only. Throws when they do not fit (the project has a launch_error).
+ */
+function acpPluginSettings(cfg, acpType) {
+  const own = cfg.plugins?.[acpType];
+  const settings = pluginProjectSettings(acpType, own);
+  return own === undefined && !Object.keys(settings).length ? undefined : settings;
 }
 
 // THE ONE FRESH START of an ACP session - a client's start (after its attach /
@@ -189,6 +204,7 @@ async function startAcpSession(providers, { project_id, acpType, working_dir: wo
 
   // resume + projects.json continue (default true): inject prior history
   const continueEnabled = launch.continue !== false;
+  const takes = pluginLaunchOptions(acpType);
   const startOpts = {
     project_id, // the session records its project so it can be found by it
     resume: !!resume && continueEnabled,
@@ -197,20 +213,21 @@ async function startAcpSession(providers, { project_id, acpType, working_dir: wo
     // resolveLaunchParams in handlers.js.
     model: launch.model,
     effort: launch.effort,
-    // context/agent are COPILOT-ONLY flags, so they are sent to Copilot and
-    // nobody else. This was `isGrok ? undefined : ...` — a two-way test that
-    // read as "not Grok" but meant "is Copilot", and would have handed
-    // Copilot's --context/--agent to every future agent by default.
-    context: acpType === 'copilot' ? (context || launch.context) : undefined,
-    agent: acpType === 'copilot' ? launch.agent : undefined,
+    // context/agent go only to an agent whose plugin says it takes them
+    // (launchOptions; Copilot's does). This was `isGrok ? undefined : ...`,
+    // then `acpType === 'copilot'` - a test that named one agent, and would
+    // have handed Copilot's --context/--agent to the wrong agent sooner or later.
+    context: takes.has('context') ? (context || launch.context) : undefined,
+    agent: takes.has('agent') ? launch.agent : undefined,
     agentArgs: launch.agentArgs,
     command: launch.command,
-    // Grok max-open from projects.json (always_approve / sandbox). Passed
-    // to every ACP provider; the ones that have no use for them ignore them.
-    alwaysApprove: launch.alwaysApprove,
-    sandbox: launch.sandbox,
+    // always_approve / sandbox from projects.json, likewise only to an agent
+    // whose plugin takes them (Grok's does).
+    alwaysApprove: takes.has('alwaysApprove') ? launch.alwaysApprove : undefined,
+    sandbox: takes.has('sandbox') ? launch.sandbox : undefined,
     // Per-project prompt idle timeout (long training/agentic runs)
     promptTimeoutMinutes: launch.promptTimeoutMinutes,
+    plugin: launch.plugin,
     // A pass when Clarity to Clarity control is on (lib/sessionPass.js), for the client's spawn only.
     pass: issuePass({ session_id: sessionId, project_id }),
   };
@@ -274,9 +291,11 @@ function providerForSession(sessionId, providers) {
     if (provider.hasSession(sessionId)) return provider;
   }
   // Not started yet (e.g. check-resumable): fall back to the type prefix the
-  // server itself minted into the name.
-  const prefix = String(sessionId || '').split('-')[0];
-  if (ACP_SESSION_TYPES.includes(prefix) && providers?.[prefix]) {
+  // server itself minted into the name (`<type>-<uuid>`). A plugin's type may
+  // hold dashes itself, so the longest type the name starts with wins.
+  const id = String(sessionId || '');
+  const prefix = [...ACP_SESSION_TYPES].sort((a, b) => b.length - a.length).find(t => id.startsWith(`${t}-`));
+  if (prefix && providers?.[prefix]) {
     return providers[prefix];
   }
   return providers?.[DEFAULT_ACP_SESSION_TYPE];

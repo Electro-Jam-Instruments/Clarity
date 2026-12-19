@@ -322,6 +322,16 @@ export function projectsRoot() {
 }
 
 /**
+ * This server's own config folder: the one holding its .env (or the
+ * CLARITY_ENV_FILE it was started with). Read for operator-only settings such
+ * as plugins.json (lib/plugins.js).
+ * @returns {string}
+ */
+export function serverConfigDir() {
+    return path.dirname(envPath);
+}
+
+/**
  * Get the config directory path
  * Prefers USERPROFILE/HOME env vars for Windows service compatibility
  */

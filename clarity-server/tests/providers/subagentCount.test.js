@@ -11,7 +11,7 @@
 import { jest } from '@jest/globals';
 
 jest.unstable_mockModule('../../src/providers/copilot/ACPClient.js', () => ({ default: class {}, ACPClient: class {} }));
-const { default: CopilotProvider } = await import('../../src/providers/copilot/CopilotProvider.js');
+const { CopilotProvider } = await import('../fixtures/copilotPlugin.js');
 const { normalizeACPEvent } = await import('../../src/providers/copilot/CopilotNormalizer.js');
 
 let provider, session, said;

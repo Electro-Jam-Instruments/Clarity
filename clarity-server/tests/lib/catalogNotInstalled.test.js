@@ -17,7 +17,9 @@ jest.unstable_mockModule('../../src/providers/copilot/ACPClient.js', () => ({
     default: class { constructor(o) { constructed(o); } async start() { throw new Error('start was called'); } kill() {} }
 }));
 
-const { queryCodexModels, queryCopilotModels } = await import('../../lib/modelCatalog/liveQuery.js');
+// Copilot and Codex are shipped plugins; their queries are the plugins' own.
+const { queryCodexModels } = await import('../fixtures/codexPlugin.js');
+const { queryCopilotModels } = await import('../fixtures/copilotPlugin.js');
 
 beforeEach(() => {
     installed.mockReset();

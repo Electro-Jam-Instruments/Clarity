@@ -37,6 +37,12 @@ export function resolveLaunchParams(getProjectConfig, project_id) {
     if (cfg.launch_error) {
         return { ok: false, error: `Project "${project_id}" will not start: ${cfg.launch_error}` };
     }
+    // Only Claude Code starts here. Any other type - an ACP agent, or one whose
+    // plugin is not loaded - must never fall back to it (with skip-permissions on).
+    const sessionType = cfg.session_type || 'claude';
+    if (sessionType !== 'claude') {
+        return { ok: false, error: `Project "${project_id}" runs ${sessionType}, not Claude Code` };
+    }
     return {
         ok: true,
         working_dir: cfg.working_dir,

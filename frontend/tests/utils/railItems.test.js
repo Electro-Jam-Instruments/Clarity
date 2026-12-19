@@ -187,3 +187,13 @@ describe('buildRailItems: a disconnected session stays in Active sessions, at th
     expect(rows).toEqual(['Yankee <- active', 'Zulu <- active', 'Xray <- active'])
   })
 })
+
+describe('buildRailItems: an agent its server does not have', () => {
+  test('is an error row that says so, not a Claude Code row', () => {
+    const projects = [proj('x', 'Notes', { session_type: 'not-installed' })]
+    const row = build(page(), { projects, all: {} }).find(i => i.label === 'Notes')
+    expect(row.connectionStatus).toBe('error')
+    expect(row.hasError).toBe(true)
+    expect(row.errorMessage).toContain('this project runs "not-installed", which WORKSTATION does not have')
+  })
+})

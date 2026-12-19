@@ -192,7 +192,10 @@ describe('buildCatalog()', () => {
 // ---------------------------------------------------------------------------
 
 describe('every agent has a live query', () => {
-  test('Claude Code, Codex, Copilot and Grok are all asked', () => {
+  test('Claude Code, Codex, Copilot and Grok are all asked', async () => {
+    // Codex's query is its plugin's (plugins/codex), added when plugins load at start.
+    const { loadPlugins } = await import('../../lib/plugins.js');
+    await loadPlugins({ paths: [] });
     expect(Object.keys(LIVE_QUERIES).sort()).toEqual([...SESSION_TYPES].sort());
   });
 });

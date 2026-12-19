@@ -13,7 +13,7 @@ import { capHistory, capKept, clearKept, historyPage, HISTORY_LIMIT } from '../.
 import { HISTORY_PAGE } from '../../../shared/config/historyPage.js';
 
 jest.unstable_mockModule('../../src/providers/copilot/ACPClient.js', () => ({ default: class {}, ACPClient: class {} }));
-const { default: CopilotProvider } = await import('../../src/providers/copilot/CopilotProvider.js');
+const { CopilotProvider } = await import('../fixtures/copilotPlugin.js');
 const { default: DirectCliSessionManager } = await import('../../src/DirectCliSessionManager.js');
 const { rowKind, isShownKind, isSubagentChild, isNoiseProgress, shownOf } = await import('../../../shared/utils/rowKinds.js');
 const { messagesOfEvent } = await import('../../../shared/utils/messageNormalizer.js');

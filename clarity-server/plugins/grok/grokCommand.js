@@ -2,15 +2,13 @@
  * WHERE THE GROK CLI LIVES — binary resolution and PATH fixups.
  *
  * Split out of GrokProvider.js (2026-09-06). Two callers need this and they
- * MUST agree: the provider that spawns a session, and the model catalog's live
- * query (lib/modelCatalog/liveQuery.js). If the query resolved `grok` its own
+ * MUST agree: the provider that spawns a session, and the model query and
+ * detect in ./index.js and ./models.js. If the query resolved `grok` its own
  * way it could report the agent unavailable on a box where sessions start
  * perfectly well — a contradiction nobody would think to look for.
  *
- * Its own module rather than an import from GrokProvider because that file
- * pulls in ACPClient and AcpProviderBase — the whole ACP stack — and locating a
- * binary should not cost that. (It also broke lib/server.test.js, which mocks
- * GrokProvider with only a default export.)
+ * Its own module rather than an import from GrokProvider so that locating a
+ * binary does not need the provider class (built from the plugin context).
  */
 
 import { existsSync } from 'fs';

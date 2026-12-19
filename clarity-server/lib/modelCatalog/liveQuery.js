@@ -6,7 +6,8 @@
  * cannot go stale. Where an agent can be asked, nothing else should be needed.
  *
  * WHO CAN BE ASKED — measured, not assumed:
- *   - Grok:        `grok models` prints the list. YES.
+ *   - Plugins:     their own queryModels (Grok: `grok models`; Codex and
+ *                  Copilot: queryAcpConfigModels below) - lib/plugins.js.
  *   - Copilot:     YES *if the plan exposes it*. ACP reserves a `model`
  *                  CATEGORY among session config options, so "can Copilot be
  *                  asked" is exactly "does session/new return a configOption
@@ -40,7 +41,6 @@ import fs from 'fs';
 import readline from 'readline';
 import os from 'os';
 import path from 'path';
-import { resolveGrokCommand, withGrokBinOnPath, GROK_EFFORT_LEVELS } from '../../src/providers/grok/grokCommand.js';
 import ACPClient from '../../src/providers/copilot/ACPClient.js';
 import { commandInstalled } from '../agents/commandInstalled.js';
 import { spawnCli, runCli, killTree } from '../platform.js';
@@ -50,101 +50,8 @@ import { CONTEXT_200K_SUFFIX, plainModelName, sizedModelName, splitContextSuffix
 /** "This agent offers nothing here, and this is why." */
 const unavailable = (reason) => ({ models: [], reason });
 
-// A bound on a CHILD PROCESS, not a lifecycle watchdog. `grok models` is a
-// short-lived command that either prints a list or fails; if the binary wedges
-// (no network, a hung auth refresh) the catalog refresh must not wedge with it.
-// This is the subprocess equivalent of a connect timeout, not a "wait and hope
-// the state fixed itself" timer.
+// A bound on ONE request to a child process (an ACP agent's throwaway session).
 const QUERY_TIMEOUT_MS = 10_000;
-
-/**
- * Parse `grok models` output.
- *
- * Verbatim, from a live run against @xai-official/grok v1.0.5 (2026-08-11):
- *
- *     Default model: grok-4.6
- *     Available models:
- *       * grok-4.6 (default)
- *       - grok-4.5
- *
- * `*` marks the default and `-` the rest; the trailing "(default)" is noise.
- * Anything that does not look like a list item is ignored, so a login banner or
- * an update notice printed above the list does not corrupt the result.
- *
- * Exported for tests: this is a text format owned by somebody else, so it is the
- * part most likely to break silently when the CLI changes.
- *
- * @returns {{models: string[], defaultModel: string|null}}
- */
-export function parseGrokModels(stdout) {
-    const models = [];
-    let defaultModel = null;
-
-    for (const line of String(stdout || '').split(/\r?\n/)) {
-        const trimmed = line.trim();
-
-        const declaredDefault = trimmed.match(/^Default model:\s*(\S+)/i);
-        if (declaredDefault) {
-            defaultModel = declaredDefault[1];
-            continue;
-        }
-
-        const item = trimmed.match(/^[*-]\s+(\S+)/);
-        if (item && item[1] !== '(default)') models.push(item[1]);
-    }
-
-    // De-dup while keeping order: the CLI lists the default under both the
-    // "Default model:" line and the bulleted list, and a picker must not show
-    // the same model twice.
-    const seen = new Set();
-    const unique = models.filter(id => (seen.has(id) ? false : seen.add(id)));
-
-    // Only trust a declared default that is actually in the list — the same
-    // invariant the file layer enforces, for the same reason. NO GUESS when it
-    // declares none (2026-12-01): a project with no model is then started with
-    // none, and Grok runs its own.
-    if (defaultModel && !unique.includes(defaultModel)) defaultModel = null;
-
-    return { models: unique, default_model: defaultModel };
-}
-
-/**
- * Ask the Grok CLI what it offers.
- *
- * Uses the SAME binary resolution and PATH fixups as a real Grok session
- * (resolveGrokCommand / withGrokBinOnPath). If it used its own, this could
- * report "Grok unavailable" on a box where sessions start perfectly well —
- * a contradiction nobody would think to look for.
- *
- * @returns {Promise<object>} the one query shape (top of this file).
- */
-export async function queryGrokModels({ command = resolveGrokCommand() } = {}) {
-    if (!(await commandInstalled(command))) {
-        console.log('[MODELS] Grok is not installed - not asked.');
-        return unavailable('Grok is not installed');
-    }
-
-    const { error, stdout } = await runCli(command, ['models'], { env: withGrokBinOnPath(process.env, command), timeout: QUERY_TIMEOUT_MS });
-    if (error) {
-        const why = error.message.split('\n')[0];
-        console.log(`[MODELS] Grok live query unavailable: ${why}`);
-        return unavailable(`Grok did not list its models: ${why}`);
-    }
-
-    const parsed = parseGrokModels(stdout);
-    if (parsed.models.length === 0) {
-        // It ran and said nothing useful — a changed output format, or signed
-        // out. Either way, do not adopt an empty list as an answer.
-        console.warn('[MODELS] `grok models` ran but no models were parsed from its output.');
-        return unavailable('Grok ran but listed no models (it may be signed out)');
-    }
-
-    console.log(`[MODELS] Grok answered live with ${parsed.models.length} model(s), default ${parsed.default_model}`);
-    // `grok models` does not describe effort; the levels are the ones its own
-    // --reasoning-effort flag takes (grokCommand.js), the same for every model.
-    const efforts = Object.fromEntries(parsed.models.map(id => [id, GROK_EFFORT_LEVELS]));
-    return { ...parsed, efforts };
-}
 
 // Claude Code starts a whole agent to answer, so it gets longer than a one-line
 // command does. Still a bound on ONE request to a child process.
@@ -497,12 +404,13 @@ export function parseAcpModelOption(sessionResult) {
 }
 
 /**
- * Ask Copilot what models THIS account can run, by opening a throwaway ACP
- * session and reading its config options.
+ * Ask an ACP agent what models THIS account can run, by opening a throwaway ACP
+ * session and reading its config options. Plugins call it through ctx (Copilot,
+ * Codex: clarity-server/plugins/<id>).
  *
- * Costs one short-lived `copilot --acp` process per catalog refresh — the same
- * shape as Grok's `grok models`, deliberately, so both agents work the same way
- * and there is one mechanism to understand rather than two.
+ * Costs one short-lived agent process (`copilot --acp`, `codex-acp`) per catalog
+ * refresh — the same shape as Grok's `grok models`, deliberately, so the agents
+ * work the same way and there is one mechanism to understand rather than two.
  *
  * Reuses ACPClient rather than re-implementing the handshake: a second JSON-RPC
  * implementation would be one more thing to keep in sync with the first. Its own
@@ -512,7 +420,7 @@ export function parseAcpModelOption(sessionResult) {
  * @returns {Promise<object>} the one query shape (top of this file). A plan
  *          with no model selector is normal: no list, and the reason says so.
  */
-async function queryAcpConfigModels({ type, label, command, commandArgs, sessionFolder = null }) {
+export async function queryAcpConfigModels({ type, label, command, commandArgs, sessionFolder = null }) {
     let client = null;
     let workingDir = null;
     let sessionId = null;
@@ -596,27 +504,6 @@ async function removeQueryLeftovers(workingDir, sessionFolder) {
     if (record.split(/\r?\n/).some(line => line.trim() === `cwd: ${workingDir}`)) await rm(sessionFolder);
 }
 
-/**
- * Where Copilot keeps the record of a session: `<COPILOT_HOME or ~/.copilot>/
- * session-state/<session id>/`, holding a workspace.yaml that names its folder
- * (measured, Copilot CLI 1.0.114, 2026-11-21).
- */
-const copilotSessionFolder = (sessionId) => path.join(process.env.COPILOT_HOME || path.join(os.homedir(), '.copilot'), 'session-state', sessionId);
-
-export async function queryCopilotModels({ command = 'copilot', commandArgs } = {}) {
-    return queryAcpConfigModels({ type: 'copilot', label: 'Copilot', command, commandArgs, sessionFolder: copilotSessionFolder });
-}
-
-/**
- * Ask CODEX what models it offers, over the same ACP config-option mechanism.
- *
- * Same bridge as a real session (`codex-acp`, no arguments — the codex binary
- * has no ACP mode), so if a session can run, this can ask.
- */
-export async function queryCodexModels({ command = 'codex-acp', commandArgs = [] } = {}) {
-    return queryAcpConfigModels({ type: 'codex', label: 'Codex', command, commandArgs });
-}
-
 /** Reject if a promise has not settled in time, so a wedged agent cannot wedge us. */
 function withTimeout(promise, ms, label) {
     return Promise.race([
@@ -632,7 +519,7 @@ function withTimeout(promise, ms, label) {
 // Which agents did the last ACP query actually REACH (open a session on)?
 //
 // Kept separate from the returned model list because the two are independent and
-// conflating them is a real bug I shipped for one run: queryCopilotModels returns
+// conflating them is a real bug I shipped for one run: Copilot's query returns
 // null on a Free plan — no model selector exists — and reading that null as
 // "unreachable" reported Copilot UNAUTHENTICATED on every Free account, on a
 // machine where Copilot sessions run perfectly. Opening a session is the proof;
@@ -646,11 +533,9 @@ export function reachableAgents() {
 
 /**
  * Every agent that can be asked, keyed by session type. Adding one is adding an
- * entry here; nothing else in the catalog changes.
+ * entry here; nothing else in the catalog changes. A plugin adds its own
+ * (queryModels, lib/plugins.js) when it loads.
  */
 export const LIVE_QUERIES = {
-    claude: queryClaudeModels,
-    grok: queryGrokModels,
-    copilot: queryCopilotModels,
-    codex: queryCodexModels
+    claude: queryClaudeModels
 };

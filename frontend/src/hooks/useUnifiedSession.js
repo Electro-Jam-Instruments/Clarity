@@ -229,6 +229,17 @@ export function useUnifiedSession({
     sessionIdRef.current = id ?? null;
     setSessionId(id ?? null);
   }, []);
+  // THE NAME OF WHAT RUNS, IF THIS VIEW LACKS IT: a send needs it, and a start
+  // in its place would replace a running session. Asks the server and adopts
+  // its answer. True when the name is known.
+  const joinRunning = useCallback(async () => {
+    if (sessionIdRef.current) return true;
+    const socket = socketRef.current;
+    if (!socket?.connected) return false;
+    const answer = await socket.emitWithAck('unified:join-project', { project_id: projectId, session_type: sessionType }).catch(() => null);
+    if (answer?.ok && answer.running && answer.session_id && !sessionIdRef.current) adoptSessionId(answer.session_id);
+    return !!sessionIdRef.current;
+  }, [projectId, sessionType, adoptSessionId]);
   const messagesRef = useRef(messages);
   const isStreamingRef = useRef(false);
   const streamingMessageIdRef = useRef(null);
@@ -1400,6 +1411,8 @@ export function useUnifiedSession({
     // The name the SERVER gave the running session (null when nothing is
     // running). Callers must not construct this — it changes with every run.
     session_id: sessionId,
+    // Joins what runs when this view does not know its name (see joinRunning).
+    joinRunning,
     // The session-view machine's state (idle|starting|active|turn|stopping|
     // restarting|error) — the ONE vocabulary shared with the Claude family.
     // Fresh on every render: every machine transition is accompanied by a

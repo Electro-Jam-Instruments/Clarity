@@ -75,10 +75,8 @@ import { getServerRole, isProduction } from '../src/serverRole.js';
 // Session manager — Node spawns the Claude CLI directly (no Python bridge or SDK involved)
 import DirectCliSessionManager from '../src/DirectCliSessionManager.js';
 
-// ACP providers (GitHub Copilot + Grok CLI + OpenAI Codex)
-import CopilotProvider from '../src/providers/copilot/CopilotProvider.js';
-import GrokProvider from '../src/providers/grok/GrokProvider.js';
-import CodexProvider from '../src/providers/codex/CodexProvider.js';
+// ACP providers are plugins (GitHub Copilot, OpenAI Codex, Grok and any installed ones): lib/plugins.js
+import { loadPlugins, createPluginProviders, disposePluginProviders } from './plugins.js';
 
 // Config for HTTPS and loading configuration
 // Note: config.js handles dotenv loading early to ensure CORS_ORIGINS is available
@@ -236,6 +234,8 @@ export async function startServer(config = {}) {
     // below) converts error.exitCode to the process exit code. Runtime reloads
     // of the same function are caught by their callers and must never exit
     // the process (docs/research/007 R-1/H2).
+    // Plugins first: a project may run an agent only a plugin adds (lib/plugins.js).
+    await loadPlugins();
     loadProjectsFromConfig();
     if (isTestRun()) stopLooking('A test run does not look for servers on Tailscale');   // see isTestRun (config.js)
     initServerIdentity({ port: parseInt(finalConfig.serverPort, 10), envFileFor: writesNothing ? null : envFileFor });
@@ -451,9 +451,9 @@ export async function startServer(config = {}) {
     // else Copilot. The KEYS here are those session types — see
     // shared/config/sessionTypes.js.
     acpProviders = {
-        copilot: new CopilotProvider(),
-        grok: new GrokProvider(),
-        codex: new CodexProvider(),
+        // Agents from plugins (lib/plugins.js), shipped (Copilot, Codex) and
+        // installed, keyed by session type.
+        ...createPluginProviders(),
     };
     attachUnifiedHandlers(io, acpProviders);
     initActivity({ sessionManager, acpProviders });
@@ -820,6 +820,8 @@ export async function stopServer() {
     // spawned claude/copilot/grok children, and a stopped server that leaves them
     // running strands zombies (Windows especially).
     await stopAllChildSessions();
+    // Then plugin providers' dispose() (lib/plugins.js); a restart makes fresh ones.
+    await disposePluginProviders();
     releaseAllFolders();   // every folder this server ran is free for another server
     stopWatchingFolders?.();
     stopWatchingFolders = null;

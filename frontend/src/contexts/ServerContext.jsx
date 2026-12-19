@@ -16,6 +16,7 @@ import { watchMemberKeys, keyMembersOf, notPairedText, notPairedToSay, sayJoined
 import { watchJoinResults } from '../services/joins.js'
 import { controlNoticeSpeaker } from '../services/controlNotice.js'
 import { noteOwnServerVersion } from '../services/appVersion.js'
+import { rememberSessionTypes, forgetOtherServers } from '../services/pluginSessionTypes.js'
 import { getApiBase } from '../config/api.js'
 import { isServerConnected, fetchFromServer, SERVER_ANSWER_LIMIT_MS, reviveSockets, holdSockets, noteServerAnswer, SERVER_SOCKET_CONNECTED, SERVER_SOCKET_REFUSED, pageRefusal } from '../services/socketConnection.js'
 
@@ -159,6 +160,12 @@ export function ServerProvider({ children }) {
   // Stable ref for servers so the poll interval doesn't recreate on every render
   const serversRef = useRef(servers)
   useEffect(() => { serversRef.current = servers }, [servers])
+  // Plugin agents of servers no longer listed are forgotten (services/pluginSessionTypes.js).
+  useEffect(() => {
+    if (!servers.length) return
+    const ids = servers.flatMap(s => [s.server_id, s.url, statusRef.current[s.url]?.server_id]).filter(Boolean)
+    forgetOtherServers(ids)
+  }, [servers])
   // Consecutive failed health checks per server URL — drives "stop pinging a dead server".
   const healthFailuresRef = useRef({})
   // A check still waiting for its answer (a slow link): the next poll does not
@@ -406,6 +413,7 @@ export function ServerProvider({ children }) {
           server_name: data.server_name,
           error: null
         })
+        rememberSessionTypes(data.server_id || url, data.session_types, { capabilities: data.session_capabilities, url })
         return { success: true, data }
       } else if (response.status === 421) {
         // MEANT FOR ANOTHER SERVER (clarity-server lib/meantFor.js): someone else answers here.

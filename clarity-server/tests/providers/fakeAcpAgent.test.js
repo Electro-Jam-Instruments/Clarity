@@ -11,7 +11,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import CodexProvider from '../../src/providers/codex/CodexProvider.js';
+import { CodexProvider } from '../fixtures/codexPlugin.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const AGENT = path.join(here, '..', 'fixtures', 'fake-acp-agent.mjs');

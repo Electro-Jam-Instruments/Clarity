@@ -18,7 +18,7 @@ import { EventEmitter } from 'events';
 
 describe('Server wiring - CopilotProvider integration', () => {
   it('should import CopilotProvider without errors', async () => {
-    const { default: CopilotProvider } = await import('../../../src/providers/copilot/CopilotProvider.js');
+    const { CopilotProvider } = await import('../../fixtures/copilotPlugin.js');
     expect(CopilotProvider).toBeDefined();
     expect(typeof CopilotProvider).toBe('function');
   });
@@ -30,7 +30,7 @@ describe('Server wiring - CopilotProvider integration', () => {
   });
 
   it('should create CopilotProvider instance successfully', async () => {
-    const { default: CopilotProvider } = await import('../../../src/providers/copilot/CopilotProvider.js');
+    const { CopilotProvider } = await import('../../fixtures/copilotPlugin.js');
     const provider = new CopilotProvider();
 
     expect(provider).toBeInstanceOf(EventEmitter);
@@ -44,7 +44,7 @@ describe('Server wiring - CopilotProvider integration', () => {
 
   it('should attach unified handlers to /unified namespace', async () => {
     const { attachUnifiedHandlers } = await import('../../../lib/socket/unified-handlers.js');
-    const { default: CopilotProvider } = await import('../../../src/providers/copilot/CopilotProvider.js');
+    const { CopilotProvider } = await import('../../fixtures/copilotPlugin.js');
 
     const provider = new CopilotProvider();
 
@@ -84,19 +84,18 @@ describe('Server wiring - CopilotProvider integration', () => {
     const serverPath = path.default.resolve(path.default.dirname(__filename), '../../../lib/server.js');
     const serverContent = fs.default.readFileSync(serverPath, 'utf-8');
 
-    // Check ACP provider imports
-    expect(serverContent).toContain("import CopilotProvider from '../src/providers/copilot/CopilotProvider.js'");
-    expect(serverContent).toContain("import GrokProvider from '../src/providers/grok/GrokProvider.js'");
-    expect(serverContent).toContain("import CodexProvider from '../src/providers/codex/CodexProvider.js'");
+    // Check ACP provider imports. Copilot, Codex and Grok are shipped plugins: their
+    // providers come from the plugin loader, beside any installed plugin's.
+    expect(serverContent).not.toContain('CopilotProvider');
+    expect(serverContent).not.toContain('GrokProvider');
+    expect(serverContent).not.toContain('CodexProvider');
 
     // Check attachUnifiedHandlers import
     // (resumeAcpSession rides along: the restore after a restart.)
     expect(serverContent).toContain("import { attachUnifiedHandlers, resumeAcpSession } from './socket/unified-handlers.js'");
 
-    // Check instantiation
-    expect(serverContent).toContain('new CopilotProvider()');
-    expect(serverContent).toContain('new GrokProvider()');
-    expect(serverContent).toContain('new CodexProvider()');
+    // Check instantiation.
+    expect(serverContent).toContain('...createPluginProviders()');
 
     // FENCE UPDATED DELIBERATELY (2026-09-07, 017 C2): attachUnifiedHandlers took
     // positional providers — `(io, copilotProvider, grokProvider)` — which made a
@@ -108,13 +107,13 @@ describe('Server wiring - CopilotProvider integration', () => {
 
 describe('Server wiring - GrokProvider integration', () => {
   it('should import GrokProvider without errors', async () => {
-    const { default: GrokProvider } = await import('../../../src/providers/grok/GrokProvider.js');
+    const { GrokProvider } = await import('../../fixtures/grokPlugin.js');
     expect(GrokProvider).toBeDefined();
     expect(typeof GrokProvider).toBe('function');
   });
 
   it('should create GrokProvider instance successfully', async () => {
-    const { default: GrokProvider } = await import('../../../src/providers/grok/GrokProvider.js');
+    const { GrokProvider } = await import('../../fixtures/grokPlugin.js');
     const provider = new GrokProvider();
     expect(provider).toBeInstanceOf(EventEmitter);
     expect(provider.sessions).toBeInstanceOf(Map);
@@ -274,6 +273,17 @@ describe('Provider routing by sessionId / session_type', () => {
     // callers check hasSession themselves and rely on getting an object.
     expect(providerForSession('unknown-thing', providers)).toBe(copilot);
   });
+
+  it('providerForSession routes a not-started plugin session whose type holds dashes', async () => {
+    const { providerForSession } = await import('../../../lib/socket/unified-handlers.js');
+    const { registerSessionType } = await import('../../../../shared/config/sessionTypes.js');
+    registerSessionType({ id: 'route-agent', display_name: 'Route Agent' });
+    registerSessionType({ id: 'route-agent-two', display_name: 'Route Agent Two' });
+    const nobody = { hasSession: () => false };
+    const providers = { copilot: { ...nobody }, 'route-agent': { ...nobody }, 'route-agent-two': { ...nobody } };
+    expect(providerForSession('route-agent-5f0c2b1e-0000-4000-8000-000000000000', providers)).toBe(providers['route-agent']);
+    expect(providerForSession('route-agent-two-5f0c2b1e-0000-4000-8000-000000000000', providers)).toBe(providers['route-agent-two']);
+  });
 });
 
 // =============================================
@@ -286,7 +296,7 @@ describe('CopilotProvider + Unified handlers integration', () => {
   let namespace;
 
   beforeEach(async () => {
-    const { default: CopilotProvider } = await import('../../../src/providers/copilot/CopilotProvider.js');
+    const { CopilotProvider } = await import('../../fixtures/copilotPlugin.js');
     const { attachUnifiedHandlers } = await import('../../../lib/socket/unified-handlers.js');
 
     provider = new CopilotProvider({ idleTimeout: 60000 });

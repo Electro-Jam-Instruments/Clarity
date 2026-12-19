@@ -51,18 +51,18 @@ jest.unstable_mockModule('../../../src/providers/copilot/ACPClient.js', () => ({
 }));
 
 const {
-  default: GrokProvider,
   buildGrokCommandArgs,
   pickGrokAuthMethod,
   resolveGrokSandboxEnv,
   formatGrokStartupError
-} = await import('../../../src/providers/grok/GrokProvider.js');
+} = await import('../../../plugins/grok/GrokProvider.js');
+const { GrokProvider } = await import('../../fixtures/grokPlugin.js');
 
 // Binary resolution moved to its own module (2026-09-06): the model catalog's
 // live query needs it too, and importing GrokProvider for it drags in the whole
 // ACP stack just to locate an executable.
 const { resolveGrokCommand, withGrokBinOnPath } =
-  await import('../../../src/providers/grok/grokCommand.js');
+  await import('../../../plugins/grok/grokCommand.js');
 
 describe('resolveGrokCommand', () => {
   it('returns a path ending in grok when the default install exists', () => {

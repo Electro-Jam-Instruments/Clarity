@@ -17,9 +17,9 @@ import path from 'path';
 import { EventEmitter } from 'events';
 import { fileURLToPath } from 'url';
 import { jest } from '@jest/globals';
-import GrokProvider from '../../src/providers/grok/GrokProvider.js';
-import CopilotProvider from '../../src/providers/copilot/CopilotProvider.js';
-import CodexProvider from '../../src/providers/codex/CodexProvider.js';
+import { GrokProvider } from '../fixtures/grokPlugin.js';
+import { CopilotProvider } from '../fixtures/copilotPlugin.js';
+import { CodexProvider } from '../fixtures/codexPlugin.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const capture = JSON.parse(fs.readFileSync(path.join(here, '..', 'fixtures', 'grok-unasked-tokens.json'), 'utf8'));

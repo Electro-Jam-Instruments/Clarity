@@ -74,7 +74,7 @@ jest.unstable_mockModule('../../../src/providers/copilot/ACPClient.js', () => ({
   }
 }));
 
-const { default: CopilotProvider } = await import('../../../src/providers/copilot/CopilotProvider.js');
+const { CopilotProvider } = await import('../../fixtures/copilotPlugin.js');
 
 // Windows-style with mixed case: folder matching must normalise slashes and case.
 const WORKING_DIR = 'C:\\Proj\\Alpha';

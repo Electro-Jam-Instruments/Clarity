@@ -112,7 +112,7 @@ describe('Claude (RootSessionUI)', () => {
 
 describe('ACP agents (CopilotSessionUI)', () => {
   const hookWith = (sendMessage) => ({
-    session_id: 'a1', messages: [], isStreaming: false, error: null, sessionState: 'ready', viewState: 'idle',
+    session_id: 'a1', joinRunning: jest.fn(async () => true), messages: [], isStreaming: false, error: null, sessionState: 'ready', viewState: 'idle',
     streamingMessageId: null, streamingContent: '', streamingType: null, usage: null,
     connect: jest.fn(), disconnect: jest.fn(), startSession: jest.fn(), sendMessage, cancelPrompt: jest.fn(),
     stopSession: jest.fn(), setEffort: jest.fn(), clearError: jest.fn(), clearMessages: jest.fn(),

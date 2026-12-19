@@ -31,7 +31,9 @@ import { Navigation24Regular, Settings24Regular } from '@fluentui/react-icons'
 import { getApiBase } from '../config/api'
 import { getServerKey } from '../config/serverKeys.js'
 import { logger, LOG_CATEGORIES } from '@shared/utils/logging/logger.js'
-import { isAcpSessionType, DEFAULT_ACP_SESSION_TYPE, getAgentDisplayName } from '@shared/config/sessionTypes.js'
+import { DEFAULT_ACP_SESSION_TYPE, getAgentDisplayName } from '@shared/config/sessionTypes.js'
+import { isAcpSessionTypeOn, isKnownSessionTypeOn } from '../services/pluginSessionTypes.js'
+import AgentUnavailable from './AgentUnavailable'
 import { serverRefusal } from '@shared/config/serverState.js'
 import { clearDraft } from '../utils/sessionStorage.js'
 import { projectViewKey } from '../utils/projectViewKey.js'
@@ -840,7 +842,8 @@ export const AppWithSidebar = () => {
     if (projects.length === 0) return
     initializeProjectStates(projects.map(p => ({ compositeKey: p.composite_key || p.project_id })))
     for (const project of projects) {
-      if (isAcpSessionType(project.session_type)) continue
+      const type = project.session_type
+      if (type && type !== 'claude') continue
       joinProjectRoom(project.project_id, project.server_id, project.working_dir)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1057,7 +1060,7 @@ export const AppWithSidebar = () => {
   // Helper: Get ACP session ref for context menu operations
   const getCopilotRef = (itemId) => {
     const project = findProjectById(itemId)
-    if (!isAcpSessionType(project?.session_type)) return null
+    if (!isAcpSessionTypeOn(project?.session_type, project?.server_id)) return null
     return projectRefsMap.current[itemId]
   }
 
@@ -1322,7 +1325,7 @@ export const AppWithSidebar = () => {
     //
     //    Only the Claude family is stopped from the client, because it is not
     //    an ACP session and the server-side stopper does not own it.
-    if (!isAcpSessionType(current) && wasRunning) {
+    if ((!current || current === 'claude') && wasRunning) {
       await sharedHook.stopSession(project.project_id, project.server_id)
     }
 
@@ -1970,7 +1973,9 @@ export const AppWithSidebar = () => {
             // Use composite_key for selection matching (same as tree item ID)
             const itemId = project.composite_key || project.project_id
             const isVisible = selectedItem === itemId
-            const isAcp = isAcpSessionType(project.session_type)
+            const isAcp = isAcpSessionTypeOn(project.session_type, project.server_id)
+            // A plugin's agent its server does not have: never shown as Claude Code.
+            const unavailable = !isKnownSessionTypeOn(project.session_type, project.server_id)
             // Already known to be an ACP type when isAcp; the fallback only
             // matters for the branch that does not render CopilotSessionUI.
             const acpSessionType = isAcp ? project.session_type : DEFAULT_ACP_SESSION_TYPE
@@ -1984,7 +1989,20 @@ export const AppWithSidebar = () => {
                 aria-hidden={!isVisible}
                 aria-keyshortcuts="Escape"
               >
-                {isAcp ? (
+                {unavailable ? (
+                  <AgentUnavailable
+                    ref={el => {
+                      if (el) {
+                        projectRefsMap.current[itemId] = el
+                      } else {
+                        delete projectRefsMap.current[itemId]
+                      }
+                    }}
+                    projectId={itemId}
+                    sessionName={project.name}
+                    project={project}
+                  />
+                ) : isAcp ? (
                   <CopilotSessionUI
                     ref={el => {
                       if (el) {

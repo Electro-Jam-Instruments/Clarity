@@ -689,6 +689,20 @@ describe('socket/handlers (Claude default-namespace bridge)', () => {
             expect(String(ack.mock.calls[0][0].error)).toMatch(/will not start/);
         });
 
+        it('REFUSES to start any agent but Claude Code here - an unloaded plugin type never falls back to it', async () => {
+            projects['other-agent'] = { working_dir: 'C:/ts', session_type: 'example-plugin' };
+            projects['acp-agent'] = { working_dir: 'C:/ts', session_type: 'copilot' };
+            const socket = io.connect();
+            for (const project_id of ['other-agent', 'acp-agent']) {
+                const ack = jest.fn();
+                socket.trigger('start-session', { prompt: 'x', project_id }, ack);
+                await flush();
+                expect(ack).toHaveBeenCalledWith(expect.objectContaining({ success: false }));
+                expect(String(ack.mock.calls[0][0].error)).toMatch(/not Claude Code/);
+            }
+            expect(sm.startSession).not.toHaveBeenCalled();
+        });
+
         // NEW REPLACES (2026-10-22, docs/research/020 M3): a crashed session's
         // buffer stayed in memory for good, and a second CLI could be spawned.
         it('New stops every existing session for the project first - running or parked after a crash - and only that project', async () => {

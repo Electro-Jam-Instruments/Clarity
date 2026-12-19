@@ -319,6 +319,51 @@ describe('unified-handlers', () => {
       expect(opts.agent).toBeUndefined();
     });
 
+    it("sends them to Copilot, whose plugin names them (launchOptions)", async () => {
+      const { loadPlugins } = await import('../../../lib/plugins.js');
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+      await loadPlugins({ paths: [] });
+      console.log.mockRestore();
+      const localIo = createMockIO();
+      const copilot = createMockProvider();
+      const localNs = attachUnifiedHandlers(localIo, { copilot });
+      const socket = localNs.simulateConnection();
+
+      projectStore.p1 = { project_id: 'p1', working_dir: '/project', session_type: 'copilot', agent: 'helper' };
+      await socket.trigger('unified:start-session', { project_id: P1, context: 'long_context' }, jest.fn());
+      await new Promise(r => setTimeout(r, 10));
+
+      const opts = copilot.startSession.mock.calls[0][2];
+      expect(opts.context).toBe('long_context');
+      expect(opts.agent).toBe('helper');
+    });
+
+    it("sends always_approve and sandbox to Grok, whose plugin names them, and not to Copilot", async () => {
+      const { loadPlugins } = await import('../../../lib/plugins.js');
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+      await loadPlugins({ paths: [] });
+      console.log.mockRestore();
+      const localIo = createMockIO();
+      const copilot = createMockProvider();
+      const grok = createMockProvider();
+      const localNs = attachUnifiedHandlers(localIo, { copilot, grok });
+      const socket = localNs.simulateConnection();
+
+      projectStore.p1 = { project_id: 'p1', working_dir: '/project', session_type: 'grok', always_approve: false, sandbox: 'strict' };
+      await socket.trigger('unified:start-session', { project_id: P1 }, jest.fn());
+      await new Promise(r => setTimeout(r, 10));
+      const grokOpts = grok.startSession.mock.calls[0][2];
+      expect(grokOpts.alwaysApprove).toBe(false);
+      expect(grokOpts.sandbox).toBe('strict');
+
+      projectStore.p1 = { project_id: 'p1', working_dir: '/project2', session_type: 'copilot', always_approve: false, sandbox: 'strict' };
+      await socket.trigger('unified:start-session', { project_id: P1 }, jest.fn());
+      await new Promise(r => setTimeout(r, 10));
+      const copilotOpts = copilot.startSession.mock.calls[0][2];
+      expect(copilotOpts.alwaysApprove).toBeUndefined();
+      expect(copilotOpts.sandbox).toBeUndefined();
+    });
+
     it("refuses a project whose agent is not registered, rather than starting another", async () => {
       // It used to fall back to Copilot: a project set up for one agent, its
       // launch settings and all, started as a different one.

@@ -11,7 +11,8 @@ import { promisify } from 'util';
 const execAsync = promisify(exec);
 import { fileURLToPath } from 'url';
 import { ExitCode } from '../exitCodes.js';
-import { SESSION_TYPES } from '../../../shared/config/sessionTypes.js';
+import { SESSION_TYPES, pluginSessionTypes } from '../../../shared/config/sessionTypes.js';
+import { pluginSettingsProblem, pluginCapabilities } from '../plugins.js';
 import { DEFAULT_EFFORT, isValidEffort } from '../../../shared/config/effort.js';
 import { buildCatalog, offeredModel, whenLiveQueriesSettled } from '../modelCatalog/index.js';
 import { runningProjectIds, workingProjectIds } from '../sessionRecord.js';
@@ -295,7 +296,38 @@ export function validateLaunchSettings(projectDef) {
       && !(isWordList(command) && command.length > 0)) {
     return `"command" must be a program name or a list of words, got ${JSON.stringify(command)}`;
   }
+  const plugins = projectDef.plugins;
+  if (plugins !== undefined && plugins !== null && !isSettingsByPlugin(plugins)) {
+    return `"plugins" must be an object of objects, by plugin id, got ${JSON.stringify(plugins)}`;
+  }
   return null;
+}
+
+const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const isSettingsByPlugin = (v) => isPlainObject(v) && Object.values(v).every(isPlainObject);
+
+/**
+ * Why a project's agent cannot run here, or null: its session_type names no
+ * agent this server has (a plugin not loaded). Read after plugins load.
+ */
+export function missingAgentError(sessionType) {
+  return SESSION_TYPES.includes(sessionType) ? null : `needs the "${sessionType}" plugin, which is not loaded`;
+}
+
+/** A project's plugin settings, as kept in the store: the object, or null. */
+function pluginSettingsOf(plugins) {
+  return isSettingsByPlugin(plugins) ? plugins : null;
+}
+
+/**
+ * A project as the page is sent it: without its plugin settings. Those are for
+ * the plugin a session runs (options.plugin), and may name machines, folders or
+ * accounts; the page never reads them.
+ */
+function forPage(project) {
+  if (!project || typeof project !== 'object') return project;
+  const { plugins: _settings, ...rest } = project;
+  return rest;
 }
 
 /**
@@ -450,11 +482,16 @@ function loadProjectsFromConfig() {
         // Claude Code launch restrictions — see shared/config/projectSchema.js.
         skip_permissions: projectDef.skip_permissions !== false, // default true = today's launch line
         cli_args: Array.isArray(projectDef.cli_args) ? projectDef.cli_args : null,
+        // Plugin agents' own settings, by plugin id - see shared/config/projectSchema.js.
+        plugins: pluginSettingsOf(projectDef.plugins),
         // Agent groups (docs/research/024): the lead this project is grouped under.
         group_with: typeof projectDef.group_with === 'string' && projectDef.group_with ? projectDef.group_with : null,
-        // Set when any of the above is malformed. resolveLaunchParams refuses to
-        // start such a project rather than launch it without its restrictions.
-        launch_error: validateLaunchSettings(projectDef)
+        // Set when any of the above is malformed, its agent is not here, or
+        // its plugin settings do not fit that plugin's projectSettings schema.
+        // resolveLaunchParams refuses to start such a project rather than
+        // launch it without its restrictions, or as another agent.
+        launch_error: validateLaunchSettings(projectDef) || missingAgentError(sessionType)
+          || pluginSettingsProblem(sessionType, projectDef.plugins?.[sessionType])
       };
 
       if (projectStore[projectId].launch_error) {
@@ -572,7 +609,7 @@ router.get('/api/projects', (req, res) => {
     // ({ project, role, port, server_name }) - the rail says "In use on
     // production, port 3001" before anyone tries (lib/folderClaims.js).
     const inUse = foldersElsewhere();
-    const projects = Object.values(projectStore).map(p => ({ ...p, running: running.has(p.project_id), working: working.has(p.project_id),
+    const projects = Object.values(projectStore).map(p => ({ ...forPage(p), running: running.has(p.project_id), working: working.has(p.project_id),
       elsewhere: (p.working_dir && inUse.get(normalizeWorkingDir(p.working_dir))) || null }));
     res.json({
       success: true,
@@ -580,6 +617,10 @@ router.get('/api/projects', (req, res) => {
       server_name: serverIdentity().server_name,
       // With the list it goes with: a page of another build does not load these.
       wire_version: wireVersion(),
+      // Agents this server's plugins add (lib/plugins.js): the page learns them here.
+      session_types: pluginSessionTypes().map(t => ({ ...t, capabilities: pluginCapabilities(t.id) })),
+      // What each agent's sessions can do, shipped ones included: the page shows controls from these.
+      session_capabilities: Object.fromEntries(SESSION_TYPES.map(t => [t, pluginCapabilities(t)])),
       projects: projects,
       timestamp: new Date().toISOString()
     });
@@ -605,7 +646,7 @@ router.post('/api/reload-projects', (req, res) => {
     res.json({
       success: true,
       message: `Reloaded ${Object.keys(projectStore).length} projects`,
-      projects: Object.values(projectStore),
+      projects: Object.values(projectStore).map(forPage),
       timestamp: new Date().toISOString()
     });
   } catch (error) {
@@ -625,7 +666,7 @@ router.get('/api/projects/:project_id', (req, res) => {
   if (config) {
     res.json({
       success: true,
-      project: config,
+      project: forPage(config),
       timestamp: new Date().toISOString()
     });
   } else {
@@ -742,13 +783,13 @@ async function setGroup(req, res) {
     const config = JSON.parse(stripBom(await readFile(configPath, 'utf-8')));
     const entry = Array.isArray(config.projects) ? config.projects.find(p => p.project_id === projectId) : null;
     if (!entry) return fail(409, 'not_in_config', `Project '${projectId}' is not an entry in projects.json and cannot be grouped`);
-    if ((entry.group_with || null) === lead) return res.json({ success: true, changed: false, project: projectStore[projectId] });
+    if ((entry.group_with || null) === lead) return res.json({ success: true, changed: false, project: forPage(projectStore[projectId]) });
     if (lead) entry.group_with = lead; else delete entry.group_with;
     writeProjectsFile(configPath, config);
     loadProjectsFromConfig();
     recordControl(lead ? 'project-group' : 'project-ungroup', callerFromRequest(req), { project_id: projectId, ...(lead ? { lead } : {}) });
     console.log(`[PROJECTS] ${projectStore[projectId]?.name || projectId} ${lead ? `grouped with ${projectStore[lead]?.name || lead}` : 'taken out of its group'}`);
-    res.json({ success: true, changed: true, project: projectStore[projectId] });
+    res.json({ success: true, changed: true, project: forPage(projectStore[projectId]) });
   } catch (error) {
     console.error(`[API] Failed to change the group of '${projectId}':`, error);
     fail(500, 'server_error', error.message);
@@ -880,7 +921,7 @@ async function patchProject(req, res) {
 
     const changed = agentChanged || next.model !== (entry.model || null) || next.effort !== (entry.effort || null);
     if (!changed) {
-      return res.json({ success: true, project: projectStore[projectId], changed: false });
+      return res.json({ success: true, project: forPage(projectStore[projectId]), changed: false });
     }
 
     entry.session_type = agent;
@@ -922,7 +963,7 @@ async function patchProject(req, res) {
       changed: true,
       previous_session_type: previous,
       effort_cleared: effortCleared,
-      project: projectStore[projectId]
+      project: forPage(projectStore[projectId])
     });
   } catch (error) {
     console.error(`[API] Failed to change project '${projectId}':`, error);
@@ -1166,7 +1207,7 @@ router.post('/api/projects', keyToCreate, async (req, res) => {
       const answer = {
         success: true,
         server_id: serverIdentity().server_id,
-        project: createdProject || {
+        project: forPage(createdProject) || {
           ...newProject,
           working_dir: fullPath
         }

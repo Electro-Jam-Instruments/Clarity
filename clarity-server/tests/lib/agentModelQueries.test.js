@@ -16,8 +16,11 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 
 import {
-    queryClaudeModels, queryGrokModels, queryCodexModels, queryCopilotModels
+    queryClaudeModels
 } from '../../lib/modelCatalog/liveQuery.js';
+import { queryCodexModels } from '../fixtures/codexPlugin.js';
+import { queryCopilotModels } from '../fixtures/copilotPlugin.js';
+import { queryGrokModels } from '../fixtures/grokPlugin.js';
 import {
     buildCatalog, offeredModel, refreshCatalogSources, whenAgentAsked, whenLiveQueriesSettled, __resetCatalogCachesForTests
 } from '../../lib/modelCatalog/index.js';

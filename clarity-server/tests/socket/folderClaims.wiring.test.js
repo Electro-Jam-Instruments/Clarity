@@ -137,6 +137,13 @@ describe('ACP (Codex, Grok, Copilot)', () => {
         expect(claim()).toBeNull();
     });
 
+    it('a plugin agent gets its own project settings (projects.json plugins.<id>) as options.plugin', async () => {
+        projectStore['p-acp'].plugins = { codex: { device: 'box-1' }, other: { secret: 'not yours' } };
+        const startSession = jest.fn(async () => ({}));
+        await resumeAcpSession({ codex: codexWith(startSession) }, { project_id: `${serverIdentity().server_id}:p-acp` });
+        expect(startSession.mock.calls[0][2].plugin).toEqual({ device: 'box-1' });
+    });
+
     it("the session's end (every road into ended) frees the folder", async () => {
         const { session_id } = await resumeAcpSession({ codex: codexWith(async () => ({})) }, { project_id: `${serverIdentity().server_id}:p-acp` });
         expect(claim()).not.toBeNull();

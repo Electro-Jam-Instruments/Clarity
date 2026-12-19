@@ -1,4 +1,4 @@
-// clarity-server/tests/providers/codex/CodexProvider.test.js
+// clarity-server/tests/plugins/codex/CodexProvider.test.js
 //
 // The tests the v0.7.1 commit message CLAIMED already existed. They did not:
 // `grep -rn pickResumableSession clarity-server/tests` returned nothing. Written
@@ -16,7 +16,7 @@
 // at the assumption that was wrong.
 
 import { jest } from '@jest/globals';
-import { formatCodexStartupError, codexModelId, plainCodexModel } from '../../../src/providers/codex/CodexProvider.js';
+import { formatCodexStartupError, codexModelId, plainCodexModel } from '../../../plugins/codex/CodexProvider.js';
 import { pickResumableSession, applyModel } from '../../../src/providers/AcpProviderBase.js';
 
 const CWD = 'C:/Projects/alpha';

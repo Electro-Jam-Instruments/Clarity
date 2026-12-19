@@ -470,3 +470,13 @@ export async function processContentBlocksForSend(contentBlocks) {
   logger.info('image_processing.base64', 'processContentBlocksForSend: Processing complete');
   return processed;
 }
+
+/**
+ * Content blocks without their images, for an agent that takes none. The same
+ * array when there are no images.
+ * @param {Array<{type: string}>} blocks
+ */
+export function withoutImages(blocks) {
+  if (!Array.isArray(blocks) || !blocks.some(b => b?.type === 'image')) return blocks;
+  return blocks.filter(b => b?.type !== 'image');
+}

@@ -12,9 +12,9 @@ import { execFile } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import { findClaudeCli } from '../../src/DirectCliSessionManager.js';
-import { resolveGrokCommand } from '../../src/providers/grok/grokCommand.js';
 import { settingConflicts } from '../config.js';
 import { onPath } from './commandInstalled.js';
+import { pluginPrograms } from '../plugins.js';
 
 // A .cmd runs through cmd.exe with its path quoted (it may hold spaces); the
 // arguments here are fixed, never from a caller.
@@ -33,33 +33,33 @@ export function versionIn(text) {
     return m ? m[1] : null;
 }
 
-function packageVersion(dir, pkg) {
-    try { return JSON.parse(fs.readFileSync(path.join(dir, 'node_modules', ...pkg.split('/'), 'package.json'), 'utf8')).version || null; } catch { return null; }
-}
-
-/** Every agent: { name, label, path, version, found_by }. */
+/**
+ * Every agent: { name, label, path, version, found_by }. A plugin's programs
+ * (lib/plugins.js) follow Claude Code's; one whose plugin gave a version - even
+ * null, "not known" - is not asked again.
+ */
 export async function agentsInUse() {
     const claudePath = findClaudeCli();
-    const grokPath = resolveGrokCommand();
+    // A plugin's program never stands in for one of these, nor for another
+    // plugin's: the first name wins, and the updater sees each program once.
+    const taken = new Set(['claude', 'gh', 'az']);
+    const fromPlugins = new Set((await pluginPrograms())
+        .filter(e => !taken.has(e.name) && taken.add(e.name))
+        .map(e => ({ ...e })));
     const entries = [
         { name: 'claude', label: 'Claude Code', path: claudePath, found_by: process.env.CLAUDE_CMD_PATH ? 'CLAUDE_CMD_PATH' : "Claude's install locations" },
-        { name: 'codex-acp', label: 'Codex (Clarity bridge)', path: await onPath('codex-acp'), found_by: 'PATH' },
-        { name: 'copilot', label: 'GitHub Copilot CLI', path: await onPath('copilot'), found_by: 'PATH' },
-        { name: 'grok', label: 'Grok', path: grokPath === 'grok' ? await onPath('grok') : grokPath, found_by: grokPath === 'grok' ? 'PATH' : "Grok's install folder" },
+        ...fromPlugins,
         { name: 'gh', label: 'GitHub CLI', path: await onPath('gh'), found_by: 'PATH' },
         { name: 'az', label: 'Azure CLI', path: await onPath('az'), found_by: 'PATH' }
     ];
     await Promise.all(entries.map(async (e) => {
-        if (!e.path || (path.isAbsolute(e.path) && !fs.existsSync(e.path))) { e.version = null; e.missing = true; return; }
-        if (e.name === 'codex-acp') {
-            // The bridge carries its own Codex; that is what a Codex session runs.
-            const dir = path.dirname(e.path);
-            const bridge = packageVersion(dir, '@agentclientprotocol/codex-acp');
-            const inner = bridge ? packageVersion(path.join(dir, 'node_modules', '@agentclientprotocol', 'codex-acp'), '@openai/codex') : null;
-            e.version = bridge ? (inner ? `${bridge} (Codex ${inner})` : bridge) : null;
-            return;
+        try {
+            if (!e.path || (path.isAbsolute(e.path) && !fs.existsSync(e.path))) { e.version = null; e.missing = true; return; }
+            if (fromPlugins.has(e) && 'version' in e) return;
+            e.version = versionIn(await run(e.path, ['--version']));
+        } catch {
+            e.version = null;   // one program that cannot be read never loses the report
         }
-        e.version = versionIn(await run(e.path, ['--version']));
     }));
     return entries;
 }

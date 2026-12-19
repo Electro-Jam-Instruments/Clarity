@@ -28,6 +28,7 @@ Every guide, with one line on what it covers. Start with the first section if yo
 - [Contributing guide](../.github/CONTRIBUTING.md): build from source, the dev server, and sending a change.
 - [How we write the docs](DOCS-STYLE.md): the style every page follows, for screen reader listeners first.
 - [Architecture](ARCHITECTURE.md): a one-page tour of the server, the web app and how a session flows.
+- [Writing a session-type plugin](plugins.md): adding an agent to Clarity, the plugin contract, capabilities, project settings and the test kit.
 - [Testing](TESTING.md): the test suites, the headless browser checks and the release gate.
 - [Testing speech](TESTING-SPEECH.md): the speech matrix, which checks every line the app gives the screen reader.
 - [Changelog](../CHANGELOG.md): what changed in each release.

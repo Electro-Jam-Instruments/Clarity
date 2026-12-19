@@ -616,6 +616,25 @@ describe('useUnifiedSession', () => {
   // =============================================
 
   describe('sendMessage', () => {
+    // A view that lost the name of its running session (2026-12-18: sent
+    // with session_id null, "session_id and prompt are required") asks for it
+    // rather than starting - a start would replace the running session.
+    it('joinRunning adopts the running session\'s name, and says when nothing runs', async () => {
+      const { result } = renderHook(() => useUnifiedSession({
+        serverUrl: 'http://localhost:3001',
+        project_id: 'p1',
+        session_type: 'plugin-agent'
+      }));
+      mockSocket.emitWithAck = jest.fn(async () => ({ ok: true, running: false, session_id: null }));
+      await act(async () => { await expect(result.current.joinRunning()).resolves.toBe(false); });
+      expect(result.current.session_id).toBe(null);
+
+      mockSocket.emitWithAck = jest.fn(async () => ({ ok: true, running: true, session_id: 'plugin-agent-1' }));
+      await act(async () => { await expect(result.current.joinRunning()).resolves.toBe(true); });
+      expect(mockSocket.emitWithAck).toHaveBeenCalledWith('unified:join-project', { project_id: 'p1', session_type: 'plugin-agent' });
+      expect(result.current.session_id).toBe('plugin-agent-1');
+      delete mockSocket.emitWithAck;
+    });
     // CHANGED in WP4: the sender adds nothing itself and starts no turn. The
     // ack only says the server accepted the prompt; the prompt is shown when
     // the server sends it back, and the turn runs on 'unified:working' - the

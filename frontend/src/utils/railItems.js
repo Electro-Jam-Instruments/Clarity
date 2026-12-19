@@ -3,7 +3,7 @@
 // Pure: TreeView draws it, AppWithSidebar feeds it, tests pin it. Moved here
 // unchanged from AppWithSidebar's treeItems.
 import { liveServerStatus, serverRefusal } from '@shared/config/serverState.js'
-import { isAcpSessionType } from '@shared/config/sessionTypes.js'
+import { isAcpSessionTypeOn, isKnownSessionTypeOn, agentUnavailableText } from '../services/pluginSessionTypes.js'
 import { shortReason } from './sessionStatus.js'
 
 // Tree-row icon per agent. Purely visual — the row's spoken text comes from its
@@ -100,7 +100,9 @@ export function buildRailItems({
     // refuses this page): the server's words, never "Offline" - it is there.
     const refusal = serverRefusal(liveStatus?.status, serverStatus?.[project.server_url])
     const isOffline = !refusal && isEffectivelyOffline(project)
-    const isAcp = isAcpSessionType(project.session_type)
+    const isAcp = isAcpSessionTypeOn(project.session_type, project.server_id)
+    // Its agent is a plugin its server does not have: never shown as another agent.
+    const unavailable = !isKnownSessionTypeOn(project.session_type, project.server_id)
     // Its server is installing an update (Brett, 2026-11-08): away on purpose, so the
     // moving arrow - not the error mark the dropped connection would otherwise give.
     const serverUpdating = !!liveStatus?.updating
@@ -108,11 +110,11 @@ export function buildRailItems({
     return {
       id: itemId,
       label: project.name,
-      icon: serverUpdating ? agentIcon(project.session_type) : project.has_error ? '⚠️' : (isOffline ? '🔌' : agentIcon(project.session_type)),
+      icon: serverUpdating ? agentIcon(project.session_type) : (project.has_error || unavailable) ? '⚠️' : (isOffline ? '🔌' : agentIcon(project.session_type)),
       // While it loads, the load says (Brett, 2026-11-17): connecting, then loading.
       // A row from last time's list, its server not yet answered, is connecting too.
       connectionStatus: serverUpdating ? 'updating' :
-        project.has_error ? 'error' :
+        (project.has_error || unavailable) ? 'error' :
         refusal ? 'server-refuses' :
         isOffline ? 'offline' :
         // Another Clarity server on this machine runs it (rc20): a state of its
@@ -121,10 +123,10 @@ export function buildRailItems({
         loadStates[itemId] || (project._remembered ? 'connecting' : displayStatusOf(itemId)),
       elsewhere: project.elsewhere || null,
       type: isAcp ? 'copilot-session' : 'cli-session',
-      hasError: project.has_error,
+      hasError: project.has_error || unavailable,
       // Sub-agents still running while the session itself is free (Claude family).
       background_agents: projectState?.background_agents || 0,
-      errorMessage: project.error_message || liveStatus?.error,
+      errorMessage: unavailable ? agentUnavailableText(project) : (project.error_message || liveStatus?.error),
       server_id: project.server_id,
       server_name: project.server_name,
       server_url: project.server_url,

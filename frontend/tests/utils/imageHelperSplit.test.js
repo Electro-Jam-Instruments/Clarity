@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect } from '@jest/globals';
-import { splitContentBlocksBySize, MAX_PROMPT_BYTES } from '../../src/utils/ImageHelper.js';
+import { splitContentBlocksBySize, MAX_PROMPT_BYTES, withoutImages } from '../../src/utils/ImageHelper.js';
 
 const img = (n) => ({ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'x'.repeat(n) } });
 const text = (t) => ({ type: 'text', text: t });
@@ -46,5 +46,13 @@ describe('splitContentBlocksBySize', () => {
 
   it('MAX_PROMPT_BYTES is a sane multi-MB default', () => {
     expect(MAX_PROMPT_BYTES).toBeGreaterThanOrEqual(1024 * 1024);
+  });
+});
+
+describe('withoutImages (an agent that takes no images)', () => {
+  it('drops the images and keeps the text; the same array when there are none', () => {
+    expect(withoutImages([text('a'), img(10), text('b')])).toEqual([text('a'), text('b')]);
+    const plain = [text('a')];
+    expect(withoutImages(plain)).toBe(plain);
   });
 });

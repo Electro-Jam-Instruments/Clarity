@@ -18,7 +18,7 @@ let answers = {};
 
 jest.unstable_mockModule('../../lib/agents/commandInstalled.js', () => ({
     commandInstalled: jest.fn(async (command) => installed.has(command)),
-    onPath: jest.fn(async () => null)
+    onPath: jest.fn(async (name) => (installed.has(name) ? name : null))
 }));
 jest.unstable_mockModule('../../lib/platform.js', () => ({
     runCli: jest.fn(async (command, args) => {
@@ -41,8 +41,10 @@ jest.unstable_mockModule('../../lib/modelCatalog/index.js', () => ({
 }));
 
 const { detectAgents, MISSING, READY, UNAUTHENTICATED } = await import('../../lib/agents/detect.js');
+// Codex is a shipped plugin: its probe is the plugin's own (plugins/codex).
+await (await import('../../lib/plugins.js')).loadPlugins({ paths: [] });
 const { refreshAgents, __setAgentsForTests } = await import('../../lib/agents/index.js');
-const { resolveGrokCommand } = await import('../../src/providers/grok/grokCommand.js');
+const { resolveGrokCommand } = await import('../../plugins/grok/grokCommand.js');
 const { default: agentsRouter } = await import('../../lib/routes/agents.js');
 
 const CLAUDE = process.platform === 'win32' ? 'C:\\tools\\claude.cmd' : '/opt/tools/claude';

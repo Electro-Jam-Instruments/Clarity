@@ -8,6 +8,7 @@ import { logger, LOG_CATEGORIES } from '@shared/utils/logging/logger.js'
 import { fetchFromServer, SERVER_ANSWER_LIMIT_MS, pageRefusal } from '../services/socketConnection.js'
 import { speaksOurWire } from '@shared/config/wireVersion.js'
 import { answeredAsOther, memberAt } from '../services/fleet.js'
+import { rememberSessionTypes } from '../services/pluginSessionTypes.js'
 
 /**
  * Fetch projects from a single server (internal helper).
@@ -37,6 +38,7 @@ async function fetchSingleServerProjects(url, servers = []) {
       if (!speaksOurWire(data.wire_version)) {
         return { success: false, different_version: true, wire_version: data.wire_version ?? null }
       }
+      rememberSessionTypes(data.server_id || url, data.session_types, { capabilities: data.session_capabilities, url })
       return {
         success: true,
         server_id: data.server_id,

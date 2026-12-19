@@ -115,6 +115,16 @@ describe('the session view', () => {
     expect(mockModelSwitcher.lockedReason).toBeNull()
   })
 
+  it("controls follow the agent's capabilities: no model switcher or Stop when it cannot do them", () => {
+    mockModelSwitcher = null
+    view({ hasLiveSession: true, canChangeModel: false, canStop: false })
+    expect(mockModelSwitcher).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Stop/ })).toBeNull()
+    view({ hasLiveSession: true })
+    expect(mockModelSwitcher).not.toBeNull()
+    expect(screen.getByRole('button', { name: /^Stop/ })).toBeTruthy()
+  })
+
   it('a send that would start a session asks first; in use elsewhere: nothing is taken, the sentence is said, not an error', async () => {
     global.__elsewhere = PROD_RUNS_IT
     view({ hasLiveSession: false })

@@ -54,7 +54,7 @@ jest.unstable_mockModule('../../../src/providers/copilot/ACPClient.js', () => ({
   }
 }));
 
-const { default: CopilotProvider } = await import('../../../src/providers/copilot/CopilotProvider.js');
+const { CopilotProvider } = await import('../../fixtures/copilotPlugin.js');
 
 describe('CopilotProvider', () => {
   let provider;
@@ -251,7 +251,7 @@ describe('CopilotProvider', () => {
       }));
 
       // Re-import with failing mock
-      const { default: FailingProvider } = await import('../../../src/providers/copilot/CopilotProvider.js');
+      const { CopilotProvider: FailingProvider } = await import('../../fixtures/copilotPlugin.js');
       const failProvider = new FailingProvider();
 
       // The provider will use the real ACPClient which will fail on spawn

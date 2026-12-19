@@ -9,7 +9,8 @@
 // wrong. There is no error, no banner, and nothing for a screen reader to
 // announce. A parser test is the only place that failure can be made loud.
 
-import { parseGrokModels, parseAcpModelOption } from '../../lib/modelCatalog/liveQuery.js';
+import { parseAcpModelOption } from '../../../lib/modelCatalog/liveQuery.js';
+import { parseGrokModels } from '../../../plugins/grok/models.js';
 
 // Verbatim from a live run against @xai-official/grok v1.0.5, OAuth signed in
 // (2026-08-11). Kept exactly as printed — reformatting it would defeat the point.

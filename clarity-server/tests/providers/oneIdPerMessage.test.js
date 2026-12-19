@@ -11,8 +11,8 @@
  */
 import { EventEmitter } from 'events';
 import { jest } from '@jest/globals';
-import CodexProvider from '../../src/providers/codex/CodexProvider.js';
-import GrokProvider from '../../src/providers/grok/GrokProvider.js';
+import { CodexProvider } from '../fixtures/codexPlugin.js';
+import { GrokProvider } from '../fixtures/grokPlugin.js';
 
 const chunk = (kind, text) => ({
   sessionId: 'acp-1',

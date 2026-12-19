@@ -8,6 +8,7 @@
 import path from 'path';
 import os from 'os';
 import { versionIn, agentsInUse } from '../../lib/agents/inUse.js';
+import { loadPlugins } from '../../lib/plugins.js';
 import { findClaudeCli } from '../../src/DirectCliSessionManager.js';
 
 describe('what runs', () => {
@@ -28,8 +29,10 @@ describe('what runs', () => {
         const gone = path.join(os.tmpdir(), 'no-such-dir-clarity', 'claude.exe');
         process.env.CLAUDE_CMD_PATH = gone;
         try {
+            // Codex's bridge is the shipped Codex plugin's program (plugins/codex).
+            await loadPlugins({ paths: [] });
             const list = await agentsInUse();
-            expect(list.map(a => a.name)).toEqual(['claude', 'codex-acp', 'copilot', 'grok', 'gh', 'az']);
+            expect(list.map(a => a.name)).toEqual(['claude', 'copilot', 'grok', 'codex-acp', 'gh', 'az']);
             expect(list[0]).toMatchObject({ path: gone, found_by: 'CLAUDE_CMD_PATH', version: null, missing: true });
         } finally {
             if (was === undefined) delete process.env.CLAUDE_CMD_PATH; else process.env.CLAUDE_CMD_PATH = was;

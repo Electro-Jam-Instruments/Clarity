@@ -14,6 +14,7 @@
 // Plain http harness + global fetch (supertest is not a dependency of this package).
 
 import express from 'express';
+import { jest } from '@jest/globals';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -27,6 +28,7 @@ import projectsRouter, {
   ProjectConfigError
 } from '../../lib/routes/projects.js';
 import { ExitCode } from '../../lib/exitCodes.js';
+import { loadPlugins, PLUGIN_API_VERSION } from '../../lib/plugins.js';
 import { __resetCatalogCachesForTests, whenLiveQueriesSettled } from '../../lib/modelCatalog/index.js';
 
 // WHAT THE AGENTS OFFER, in these tests. No list is built in (2026-11-21): a
@@ -185,6 +187,73 @@ describe('GET /api/projects', () => {
     const missing = await api('GET', '/api/projects/nope');
     expect(missing.status).toBe(404);
     expect(missing.body).toEqual({ success: false, error: 'Project nope not found' });
+  });
+
+  test('plugin settings stay on the server: the page is never sent them', async () => {
+    makeProjectDir('alpha');
+    writeProjectsJson([{ project_id: 'alpha', name: 'Alpha', relative_path: 'alpha', plugins: { 'some-plugin': { device: 'box-1' } } }]);
+    loadProjectsFromConfig();
+    expect(projectStore.alpha.plugins).toEqual({ 'some-plugin': { device: 'box-1' } });
+
+    const list = await api('GET', '/api/projects');
+    expect(list.body.projects.find(p => p.project_id === 'alpha')).not.toHaveProperty('plugins');
+    const one = await api('GET', '/api/projects/alpha');
+    expect(one.body.project).not.toHaveProperty('plugins');
+    const reloaded = await api('POST', '/api/reload-projects');
+    expect(reloaded.body.projects.find(p => p.project_id === 'alpha')).not.toHaveProperty('plugins');
+  });
+
+  test("a project whose plugin settings do not fit the plugin's schema gets a launch_error; the page gets capabilities", async () => {
+    const pluginDir = path.join(parentDir, 'schema-plugin');
+    fs.mkdirSync(pluginDir);
+    fs.writeFileSync(path.join(pluginDir, 'package.json'), JSON.stringify({ type: 'module' }));
+    fs.writeFileSync(path.join(pluginDir, 'index.js'), `export default {
+      apiVersion: ${PLUGIN_API_VERSION}, id: 'test-schema', displayName: 'Test schema',
+      capabilities: { images: false, questions: true },
+      projectSettings: { device: { type: 'string', required: true }, mode: { type: 'enum', values: ['a', 'b'], default: 'a' } },
+      createConnector(ctx) { return { createClient() { return new ctx.ACPClient(); } }; },
+    };`);
+    const log = jest.spyOn(console, 'log').mockImplementation(() => {});
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await loadPlugins({ paths: [pluginDir], builtins: [] });
+      for (const name of ['good', 'missing', 'wrong']) makeProjectDir(name);
+      writeProjectsJson([
+        { project_id: 'good', name: 'Good', relative_path: 'good', session_type: 'test-schema', plugins: { 'test-schema': { device: 'box-1' } } },
+        { project_id: 'missing', name: 'Missing', relative_path: 'missing', session_type: 'test-schema' },
+        { project_id: 'wrong', name: 'Wrong', relative_path: 'wrong', session_type: 'test-schema', plugins: { 'test-schema': { device: 'box-1', mode: 'c' } } },
+      ]);
+      loadProjectsFromConfig();
+      expect(projectStore.good.launch_error).toBeNull();
+      expect(projectStore.missing.launch_error).toBe('plugins.test-schema.device is required');
+      expect(projectStore.wrong.launch_error).toBe('plugins.test-schema.mode must be one of "a", "b"');
+
+      const { body } = await api('GET', '/api/projects');
+      expect(body.session_types).toContainEqual(expect.objectContaining({ id: 'test-schema', capabilities: expect.objectContaining({ images: false, questions: true, cancel: true }) }));
+      expect(body.session_capabilities['test-schema']).toMatchObject({ images: false, questions: true });
+      expect(body.session_capabilities.copilot).toMatchObject({ images: true, modelChange: true });
+    } finally {
+      await loadPlugins({ paths: [], builtins: [] });
+      log.mockRestore();
+      warn.mockRestore();
+    }
+  });
+
+  test("a project whose agent's plugin is not loaded is kept, with a launch_error saying so", async () => {
+    makeProjectDir('alpha');
+    makeProjectDir('beta');
+    writeProjectsJson([
+      { project_id: 'alpha', name: 'Alpha', relative_path: 'alpha', session_type: 'example-plugin' },
+      { project_id: 'beta', name: 'Beta', relative_path: 'beta', session_type: 'copilot' },
+    ]);
+    loadProjectsFromConfig();
+    expect(projectStore.alpha.launch_error).toBe('needs the "example-plugin" plugin, which is not loaded');
+    expect(projectStore.beta.launch_error).toBeNull();
+
+    const list = await api('GET', '/api/projects');
+    expect(list.body.projects.find(p => p.project_id === 'alpha')).toMatchObject({
+      session_type: 'example-plugin', launch_error: expect.stringContaining('not loaded')
+    });
   });
 });
 

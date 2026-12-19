@@ -10,7 +10,7 @@
 import { jest } from '@jest/globals';
 
 jest.unstable_mockModule('../../src/providers/copilot/ACPClient.js', () => ({ default: class {}, ACPClient: class {} }));
-const { default: CopilotProvider } = await import('../../src/providers/copilot/CopilotProvider.js');
+const { CopilotProvider } = await import('../fixtures/copilotPlugin.js');
 
 const user = (t) => ({ primary_category: 'USER', secondary_type: 'user_text', content: t, text_content: t, metadata: {} });
 const reply = (t) => ({ primary_category: 'ASSISTANT', secondary_type: 'assistant_text', content: t, text_content: t, metadata: {} });

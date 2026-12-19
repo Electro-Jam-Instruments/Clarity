@@ -59,16 +59,17 @@ jest.unstable_mockModule('../../src/DirectCliSessionManager.js', () => ({
     }),
 }));
 
-jest.unstable_mockModule('../../src/providers/copilot/CopilotProvider.js', () => ({
-    default: jest.fn().mockImplementation(() => ({ stopAll: copilotStopAll, on: jest.fn() })),
-}));
-
-jest.unstable_mockModule('../../src/providers/grok/GrokProvider.js', () => ({
-    default: jest.fn().mockImplementation(() => ({ stopAll: grokStopAll, on: jest.fn() })),
-}));
-
-jest.unstable_mockModule('../../src/providers/codex/CodexProvider.js', () => ({
-    default: jest.fn().mockImplementation(() => ({ stopAll: codexStopAll, on: jest.fn() })),
+// Copilot, Codex and Grok are shipped plugins (lib/plugins.js): their providers come from the loader.
+jest.unstable_mockModule('../../lib/plugins.js', () => ({
+    loadPlugins: jest.fn(async () => ['copilot', 'codex', 'grok']),
+    createPluginProviders: jest.fn(() => ({
+        copilot: { stopAll: copilotStopAll, on: jest.fn() },
+        codex: { stopAll: codexStopAll, on: jest.fn() },
+        grok: { stopAll: grokStopAll, on: jest.fn() },
+    })),
+    pluginDetectors: jest.fn(() => []),
+    pluginPrograms: jest.fn(async () => []),
+    disposePluginProviders: jest.fn(async () => {}),
 }));
 
 jest.unstable_mockModule('../../lib/socket/handlers.js', () => ({

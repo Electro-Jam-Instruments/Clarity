@@ -11,15 +11,15 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import AcpProviderBase from '../../src/providers/AcpProviderBase.js';
-import CodexProvider from '../../src/providers/codex/CodexProvider.js';
-import GrokProvider from '../../src/providers/grok/GrokProvider.js';
-import CopilotProvider from '../../src/providers/copilot/CopilotProvider.js';
+import { CodexProvider } from '../fixtures/codexPlugin.js';
+import { GrokProvider } from '../fixtures/grokPlugin.js';
+import { CopilotProvider } from '../fixtures/copilotPlugin.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PROVIDERS = [
-  ['codex', CodexProvider, 'codex/CodexProvider.js'],
-  ['grok', GrokProvider, 'grok/GrokProvider.js'],
-  ['copilot', CopilotProvider, 'copilot/CopilotProvider.js']
+  ['codex', CodexProvider, 'plugins/codex/CodexProvider.js'],
+  ['grok', GrokProvider, 'plugins/grok/GrokProvider.js'],
+  ['copilot', CopilotProvider, 'plugins/copilot/CopilotProvider.js']
 ];
 
 describe.each(PROVIDERS)('%s ends a turn the shared way', (name, Provider, file) => {
@@ -31,7 +31,7 @@ describe.each(PROVIDERS)('%s ends a turn the shared way', (name, Provider, file)
   });
 
   it('builds no session_result of its own', () => {
-    const source = fs.readFileSync(path.join(here, '..', '..', 'src', 'providers', file), 'utf8');
+    const source = fs.readFileSync(path.join(here, '..', '..', file), 'utf8');
     expect(source).not.toMatch(/buildSessionResultMessage|lastAssistantText|type:\s*'session_result'/);
   });
 });

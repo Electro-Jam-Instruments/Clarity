@@ -13,7 +13,7 @@ import { jest } from '@jest/globals';
 import { EventEmitter } from 'events';
 
 jest.unstable_mockModule('../../../src/providers/copilot/ACPClient.js', () => ({ default: class {}, ACPClient: class {} }));
-const { default: GrokProvider } = await import('../../../src/providers/grok/GrokProvider.js');
+const { GrokProvider } = await import('../../fixtures/grokPlugin.js');
 
 const PARENT = '01a1d27e-2899-7dc1-a1c4-a4a31cbd82e0';
 const CHILD = '01a1d27e-3857-7381-bcde-2a8e0342710e';
