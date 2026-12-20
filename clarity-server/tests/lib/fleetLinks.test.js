@@ -27,7 +27,7 @@ import {
 
 let dir, filePath, net, calls, locked;
 
-const LAPTOP_OWN = ['http://laptop:3001', 'http://100.90.0.7:3001', 'http://192.168.1.60:3001', 'http://169.254.10.2:3001'];
+const LAPTOP_OWN = ['http://laptop:3001', 'http://100.64.0.7:3001', 'http://192.168.1.60:3001', 'http://169.254.10.2:3001'];
 
 function fakeFetch(url, init = {}) {
     const u = new URL(url);
@@ -62,7 +62,7 @@ beforeEach(() => {
     net = {
         'http://laptop:3001': { id: 'laptop', name: 'Laptop', decision: { decision: 'approved', server_id: 'laptop', server_name: 'Laptop', addresses: LAPTOP_OWN } },
         'http://192.168.1.60:3001': { id: 'laptop', name: 'Laptop' },
-        'http://100.90.0.7:3001': { id: 'laptop', name: 'Laptop' },
+        'http://100.64.0.7:3001': { id: 'laptop', name: 'Laptop' },
         'http://workstation:3001': { id: 'workstation', name: 'Workstation' },
         'http://192.168.1.70:3001': { id: 'workstation', name: 'Workstation' },
         'http://192.168.1.99:3001': { id: 'someone-else', name: 'Someone-Else' }
@@ -82,7 +82,7 @@ describe('linking is asked, and only an approval links', () => {
         expect(ask.body).toMatchObject({ server_id: 'home-server', server_name: 'Home-Server', addresses: ['http://home-server:3001'] });
         expect(calls.find(c => c.url.endsWith('/collect')).wait).toBe(true);
         expect(entry('laptop').linked).toBe(true);
-        expect(entry('laptop').addresses).toEqual(['http://laptop:3001', 'http://100.90.0.7:3001', 'http://192.168.1.60:3001']);
+        expect(entry('laptop').addresses).toEqual(['http://laptop:3001', 'http://100.64.0.7:3001', 'http://192.168.1.60:3001']);
     });
 
     it('denied, it stays a plain entry: not linked, and nothing learned', async () => {
@@ -152,12 +152,12 @@ describe('what a linked server shares is taken by the rules', () => {
 
     it('passed on for another server: taken only where it answers here as that server, and never a new or removed server', async () => {
         takeShare({ server_id: 'laptop', addresses: ['http://laptop:3001'], servers: [
-            { server_id: 'workstation', addresses: ['http://192.168.1.70:3001', 'http://192.168.1.99:3001', 'http://10.0.0.5:3001'] },
-            { server_id: 'stranger', addresses: ['http://192.168.1.99:3001'] }
+            { server_id: 'workstation', addresses: ['http://192.168.1.70:3001', 'http://192.168.1.99:3001', 'http://192.168.1.81:3001'] },
+            { server_id: 'office-server', addresses: ['http://192.168.1.99:3001'] }
         ] });
         await settle();
         expect(entry('workstation').addresses).toEqual(['http://workstation:3001', 'http://192.168.1.70:3001']);
-        expect(entry('stranger')).toBeUndefined();
+        expect(entry('office-server')).toBeUndefined();
         removeServer('workstation');
         takeShare({ server_id: 'laptop', addresses: ['http://laptop:3001'], servers: [{ server_id: 'workstation', addresses: ['http://192.168.1.70:3001'] }] });
         await settle();
@@ -178,12 +178,12 @@ describe('what a linked server shares is taken by the rules', () => {
     });
 
     it('a sync shares with each linked server, both ways; one that refuses is said', async () => {
-        net['http://laptop:3001'].share = { server_id: 'laptop', server_name: 'Laptop', addresses: ['http://laptop:3001', 'http://100.90.0.7:3001'], servers: [] };
+        net['http://laptop:3001'].share = { server_id: 'laptop', server_name: 'Laptop', addresses: ['http://laptop:3001', 'http://100.64.0.7:3001'], servers: [] };
         await requestSync('a test');
         const sent = calls.find(c => c.url === 'http://laptop:3001/api/fleet/share');
         expect(sent.body.server_id).toBe('home-server');
         expect(calls.some(c => c.url === 'http://workstation:3001/api/fleet/share')).toBe(false);   // not linked
-        expect(entry('laptop').addresses).toEqual(['http://laptop:3001', 'http://100.90.0.7:3001']);
+        expect(entry('laptop').addresses).toEqual(['http://laptop:3001', 'http://100.64.0.7:3001']);
         expect(fleetSyncProblems().laptop).toBeUndefined();
         delete net['http://laptop:3001'].share;
         await requestSync('a test');

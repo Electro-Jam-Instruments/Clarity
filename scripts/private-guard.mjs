@@ -1,6 +1,6 @@
 // scripts/private-guard.mjs
 //
-// THE SENSITIVE-LIST GUARD. Fails if a tracked file carries private
+// THE SENSITIVE-LIST GUARD. Fails if a file git tracks, or would commit, carries private
 // details: the network map (real machine names, real private and Tailscale
 // addresses, tailnet names), account names, user paths, secrets and keys, and
 // personal email addresses.
@@ -178,9 +178,9 @@ export function isAllowed(file, finding, allow) {
 /** Masks a found value so a log never repeats it. Pure. */
 export const mask = (s) => (s.length <= 4 ? '****' : `${s.slice(0, 2)}${'*'.repeat(Math.min(s.length - 2, 8))} (${s.length} chars)`);
 
-/** Scans the tracked files under root. */
+/** Scans the files under root that git tracks or would commit: new files too, so one not yet added is never skipped. */
 export function scanRepo({ root = REPO, words = loadPrivateWords(), allow = JSON.parse(fs.readFileSync(ALLOW_FILE, 'utf8')).allow } = {}) {
-    const files = execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8', maxBuffer: 64 << 20 }).split('\0').filter(Boolean);
+    const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: root, encoding: 'utf8', maxBuffer: 64 << 20 }).split('\0').filter(Boolean);
     const findings = [];
     for (const file of files) {
         const full = path.join(root, file);
@@ -200,7 +200,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         const { files, findings, words } = scanRepo();
         for (const f of findings) console.log(`${f.file}:${f.line}  ${f.category}  ${mask(f.match)}`);
         const source = words ? `${words} private words from CLARITY_PRIVATE_WORDS_FILE` : 'patterns only (CLARITY_PRIVATE_WORDS_FILE not set)';
-        console.log(`Private-details guard: ${findings.length} finding(s) in ${files} tracked files, ${source}.`);
+        console.log(`Private-details guard: ${findings.length} finding(s) in ${files} files, ${source}.`);
         if (check && findings.length) process.exit(1);
     } catch (e) {
         console.error(`[ERROR] ${e.message}`);

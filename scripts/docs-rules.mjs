@@ -60,8 +60,8 @@ function sectionsOf(text) {
   });
 }
 
-const docs = execFileSync('git', ['ls-files', '*.md'], { cwd: repoRoot, encoding: 'utf8' })
-  .split('\n').map(f => f.trim()).filter(Boolean);
+const docs = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '*.md'], { cwd: repoRoot, encoding: 'utf8' })
+  .split('\n').map(f => f.trim()).filter(f => f && fs.existsSync(path.join(repoRoot, f)));
 
 const findings = [];
 for (const rule of RULES) {
@@ -80,5 +80,5 @@ for (const rule of RULES) {
 }
 
 for (const f of findings) console.log(f);
-console.log(`Docs rules: ${findings.length} finding(s) in ${docs.length} tracked .md files.`);
+console.log(`Docs rules: ${findings.length} finding(s) in ${docs.length} .md files.`);
 process.exit(findings.length ? 1 : 0);

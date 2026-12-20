@@ -10,7 +10,7 @@
   },
   "homepage": "https://github.com/Electro-Jam-Instruments/Clarity#readme",
   "scripts": {
-    "setup": "npm ci --prefix clarity-server && npm ci --prefix frontend",
+    "setup": "npm ci --prefix clarity-server && npm ci --prefix frontend && node scripts/install-hooks.mjs",
     "verify": "node scripts/verify.mjs",
     "guard:private": "node scripts/private-guard.mjs --check",
     "check:docs": "node scripts/docs-rules.mjs",
