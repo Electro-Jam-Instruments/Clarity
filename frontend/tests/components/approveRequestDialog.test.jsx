@@ -3,13 +3,14 @@
  * asks to pair with a locked server.
  *
  * What this protects, for a screen-reader user above all:
- *   - it opens AT ONCE, as a modal dialog, with focus inside - on its TEXT,
- *     never on Deny or Approve, so a stray Space decides nothing (rc16) - and
- *     says nothing else: the dialog is the one signal;
+ *   - it opens AT ONCE, as a modal dialog, with focus inside - on DENY, never
+ *     the text and never Approve (Brett, 2026-12-20: "yes, deny"), so a stray
+ *     key can deny but never approve - and says nothing else: the dialog is
+ *     the one signal, its title and text read as it opens;
  *   - the title "Pairing request 1 of 2, for HOME-SERVER" and the text, its
  *     accessible description, in the plan's words; the code read in pairs;
  *   - Escape denies; Approve and Deny ask the server; with more waiting, the
- *     next shows ("2 of 2") with focus on its text; the last closes, focus goes
+ *     next shows ("2 of 2") with focus on its Deny; the last closes, focus goes
  *     back where it was - the text typed in a box stays - and one sentence;
  *   - decided elsewhere, expired or withdrawn while shown: the text says so,
  *     focus on Close;
@@ -69,33 +70,31 @@ function setup() {
 
 const TEXT = "Pixel 8, from 192.168.1.20, wants to pair. Code 48 17 93. Check that the new device shows the same code. If you didn't just ask, deny it. It expires at 3:44 pm."
 
-it('opens at once mid-typing: a modal, the title and text as its description, focus on the text (never Deny or Approve), nothing said', async () => {
+it('opens at once mid-typing: a modal, the title and text as its description, focus on Deny (never the text or Approve), nothing said', async () => {
   const { onOpenChange } = setup()
   tell('pair-request', request())
   const dialog = await screen.findByRole('dialog', { name: 'Pairing request 1 of 1, for HOME-SERVER' })
   expect(dialog.getAttribute('aria-modal')).toBe('true')
   expect(document.getElementById(dialog.getAttribute('aria-describedby')).textContent).toBe(TEXT)
-  const text = document.getElementById(dialog.getAttribute('aria-describedby'))
-  await waitFor(() => expect(document.activeElement).toBe(text))
-  // A stray Space decides nothing; Deny, then Approve, after it.
-  await userEvent.keyboard(' ')
-  expect(calls).toEqual([])
   const deny = screen.getByRole('button', { name: 'Deny' })
+  await waitFor(() => expect(document.activeElement).toBe(deny))
+  // Nothing is decided by opening; Deny, then Approve.
+  expect(calls).toEqual([])
   expect(deny.compareDocumentPosition(screen.getByRole('button', { name: 'Approve' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(announce).not.toHaveBeenCalled()
   expect(onOpenChange).toHaveBeenLastCalledWith(true)
 })
 
-it('a server asking to join: focus on the request text too, and a stray Space or Enter denies nothing (rc16 item 2: a denied joiner is locked out 10 minutes)', async () => {
+it('a server asking to join: focus on Deny too; a stray Enter can only deny it, never approve', async () => {
   setup()
   tell('pair-request', request({ kind: 'server', name: 'WORKSTATION' }))
   const dialog = await screen.findByRole('dialog', { name: 'Join request 1 of 1, for HOME-SERVER' })
   const text = document.getElementById(dialog.getAttribute('aria-describedby'))
-  await waitFor(() => expect(document.activeElement).toBe(text))
   expect(text.textContent).toMatch(/^A server named WORKSTATION, /)
-  await userEvent.keyboard(' {Enter}')
-  expect(calls).toEqual([])
-  expect(screen.getByRole('dialog')).toBe(dialog)
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Deny' })))
+  await userEvent.keyboard('{Enter}')
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(calls).toEqual(['POST /api/auth/pair-requests/pr-1/deny'])
 })
 
 it('a server whose id was away under another key (a reinstall): its text says the join replaces the old key; a plain join, or one with the same key, does not (L1)', async () => {
@@ -179,15 +178,15 @@ it('an approval made here is said once, "Approved Pixel 8.", and the browser cop
 it('Escape denies', async () => {
   setup()
   tell('pair-request', request())
-  const dialog = await screen.findByRole('dialog')
-  await waitFor(() => expect(document.activeElement).toBe(document.getElementById(dialog.getAttribute('aria-describedby'))))
+  await screen.findByRole('dialog')
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Deny' })))
   await userEvent.keyboard('{Escape}')
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(calls).toEqual(['POST /api/auth/pair-requests/pr-1/deny'])
   await waitFor(() => expect(announce).toHaveBeenCalledWith('Denied Pixel 8.'))
 })
 
-it('two waiting: "1 of 2"; after Deny the next shows as "2 of 2" with focus on its text, nothing said until the last', async () => {
+it('two waiting: "1 of 2"; after Deny the next shows as "2 of 2" with focus on its Deny, nothing said until the last', async () => {
   setup()
   tell('pair-request', request())
   tell('pair-request', request({ request_id: 'pr-2', name: 'Spare laptop', code_spoken: '61 04 28', waiting: 2 }))
@@ -195,7 +194,7 @@ it('two waiting: "1 of 2"; after Deny the next shows as "2 of 2" with focus on i
   await userEvent.click(screen.getByRole('button', { name: 'Deny' }))
   const second = await screen.findByRole('dialog', { name: 'Pairing request 2 of 2, for HOME-SERVER' })
   expect(document.getElementById(second.getAttribute('aria-describedby')).textContent).toMatch(/^Spare laptop, from .* Code 61 04 28\./)
-  await waitFor(() => expect(document.activeElement).toBe(document.getElementById(second.getAttribute('aria-describedby'))))
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Deny' })))
   expect(announce).not.toHaveBeenCalled()
   await userEvent.click(screen.getByRole('button', { name: 'Approve' }))
   await waitFor(() => expect(announce).toHaveBeenCalledWith('Approved Spare laptop.'))
@@ -264,4 +263,19 @@ it('withdrawn because that device paired another way, while shown: "Pixel 8 is p
   const close = await screen.findByRole('button', { name: 'Close' })
   await waitFor(() => expect(document.activeElement).toBe(close))
   expect(document.getElementById(close.getAttribute('aria-describedby')).textContent).toBe('Pixel 8 is paired now.')
+})
+
+it('an unlocked server asking to link (issue #64): its own title and text; approved, one sentence, and never the join sentence', async () => {
+  const { firstOfJoin, forgetJoin } = require('../../src/services/recordCopy.js')
+  forgetJoin('laptop')
+  setup()
+  tell('pair-request', request({ kind: 'link', name: 'LAPTOP', server_id: 'laptop', request_id: 'lr-1' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Link request 1 of 1, for HOME-SERVER' })
+  const text = document.getElementById(dialog.getAttribute('aria-describedby'))
+  expect(text.textContent).toBe("A server named LAPTOP, from 192.168.1.20, wants to link with this server. Linked servers keep each other's addresses up to date. If you didn't just add it, deny it. It expires at 3:44 pm.")
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Deny' })))
+  await userEvent.click(screen.getByRole('button', { name: 'Approve' }))
+  await waitFor(() => expect(announce).toHaveBeenCalledWith('Approved LAPTOP.'))
+  expect(announce).toHaveBeenCalledTimes(1)
+  expect(firstOfJoin('laptop')).toBe(true)   // a link is no join: the join's sentence is still to come, were it ever to join
 })

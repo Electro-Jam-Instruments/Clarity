@@ -304,6 +304,46 @@
       "approved_by": "Brett",
       "date": "2026-12-18",
       "note": "Brett, 2026-12-18, on issue #62: \"this seem swise: Should production's service switch to delayed automatic start?\""
+    },
+    {
+      "id": "ecb41c94111e",
+      "file": "frontend/src/components/Settings/ServerSettings.jsx",
+      "summary": "what is said: frontend/src/components/Settings/ServerSettings.jsx line 162: now \"else if (r.already_listed) announce(`${url} is ${name}, already listed. Address added to it; no s...\" and 1 more lines, was \"else if (r.already_listed) announce(`${url} is ${name}, already listed. Address added to it; no s...\"",
+      "approved_by": "Brett",
+      "date": "2026-12-20",
+      "note": "Brett, 2026-12-20, on issue #64's link wording: \"ok but you need to work on not the the text takese focus but that the button does an all of the dialgo reading is correctr\""
+    },
+    {
+      "id": "069dd8cec321",
+      "file": "frontend/src/services/pairRequests.js",
+      "summary": "the wording: frontend/src/services/pairRequests.js line 28: now \"return `A server named ${r.name}, from ${r.address}, wants to link with this server. Linked serve...\"",
+      "approved_by": "Brett",
+      "date": "2026-12-20",
+      "note": "Brett, 2026-12-20, on issue #64's link wording: \"ok but you need to work on not the the text takese focus but that the button does an all of the dialgo reading is correctr\""
+    },
+    {
+      "id": "0a6ae8e4bf14",
+      "file": "frontend/src/components/pairing/ApproveRequestDialog.jsx",
+      "summary": "where focus goes: frontend/src/components/pairing/ApproveRequestDialog.jsx line 81: now \";(current.ended ? closeRef : denyRef).current?.focus()\", was \";(current.ended ? closeRef : textRef).current?.focus()\"",
+      "approved_by": "Brett",
+      "date": "2026-12-20",
+      "note": "Brett, 2026-12-20, asked whether the approve dialog should start focus on Deny: \"yes, deny\""
+    },
+    {
+      "id": "17637ab8d9c1",
+      "file": "frontend/src/components/pairing/ApproveRequestDialog.jsx",
+      "summary": "where focus goes: frontend/src/components/pairing/ApproveRequestDialog.jsx line 123: removed, was \"<Text block id={textId} ref={textRef} tabIndex={-1}>{current.ended || requestText(current)}</Text>\"",
+      "approved_by": "Brett",
+      "date": "2026-12-20",
+      "note": "Brett, 2026-12-20, asked whether the approve dialog should start focus on Deny: \"yes, deny\""
+    },
+    {
+      "id": "794022dfaf97",
+      "file": "frontend/src/components/pairing/ApproveRequestDialog.jsx",
+      "summary": "where focus goes: frontend/src/components/pairing/ApproveRequestDialog.jsx line 137: now \"<Button ref={denyRef} onClick={() => decide(false)} disabledFocusable={busy}>Deny</Button>\", was \"<Button onClick={() => decide(false)} disabledFocusable={busy}>Deny</Button>\"",
+      "approved_by": "Brett",
+      "date": "2026-12-20",
+      "note": "Brett, 2026-12-20, asked whether the approve dialog should start focus on Deny: \"yes, deny\""
     }
   ]
 }

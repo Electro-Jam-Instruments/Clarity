@@ -401,15 +401,15 @@ Each server keeps a list of the Clarity servers it knows, and shares it with the
 
 - There is one entry per server identity, its `server_id`.
 - One entry holds every address the server has been reached at.
-- Only locked servers in one group share the list.
-- An unlocked server keeps its own list.
+- Locked servers in one group share the list.
+- An unlocked server keeps its own list. Linked unlocked servers share addresses (see "Linking unlocked servers").
 - Changes reach connected apps as the Socket.IO event `fleet-changed`.
 
 ### GET /api/fleet
 
 `{ ok, server_id, servers, removed, sync_problems, discovery, standing }`. A session pass may read it.
 
-- `servers`: this server first. Each is `{ server_id, name, addresses, adds, self_count, role, found, self }`.
+- `servers`: this server first. Each is `{ server_id, name, addresses, adds, self_count, role, found, self }`, and `linked: true` for an unlocked server linked with this one.
 - `adds`: the ids of each time the server was listed.
 - `removed`: servers taken off the list. Each has the `removes` it names.
 - A server is listed while one of its adds is not removed. No clock decides it.
@@ -422,8 +422,18 @@ Each server keeps a list of the Clarity servers it knows, and shares it with the
 - `GET /api/fleet/status`: each listed server's state as this server sees it, with its version, session counts and when it last answered. The state is `connected`, `updating`, `needs_key`, `needs_rejoin` or `offline`.
 - `GET /api/fleet/probe?server_id=<id>`: this server asks a listed server's `/health`, for a page that cannot reach it directly. It never takes an address from the caller. The answer: `{ ok, reachable, wire_version, version, locked }`.
 - `POST /api/fleet/servers/:server_id/check-address` with `{ address }`: this server asks who answers at one of that server's listed addresses. The answer: `{ ok, answers_as }`. An address not listed for that server gets 400.
-- `POST /api/fleet/servers` with `{ "address": "http://192.168.1.21:3001" }`: asks that address who it is, then files the address under that server. No Clarity server answering there gets 404.
+- `POST /api/fleet/servers` with `{ "address": "http://192.168.1.21:3001" }`: asks that address who it is, then files the address under that server. No Clarity server answering there gets 404. With `"link": true` (the app's Add server), on an unlocked server adding an unlocked one, it also asks that server to link. The answer then has `link: "asked"`, or `link: "linked"` when they already are.
 - `POST /api/fleet/discover`: looks for other servers now, as described in [Connecting from anywhere](USING-FROM-ANOTHER-COMPUTER.md#connecting-from-anywhere). A server in no group answers 403.
+
+### Linking unlocked servers
+
+Two unlocked servers link so they keep each other's addresses up to date. A locked server refuses all of these.
+
+- `POST /api/fleet/link-requests` with `{ server_id, server_name, addresses }`: another unlocked server asks to link. Rate-limited like a join request. Every page of this server opens the approve dialog. The answer: `{ ok, request_id, request_secret, expires_at }`.
+- `POST /api/fleet/link-requests/:request_id/collect` with `{ request_secret }`: the asking server waits here for the decision. Approved, the answer is `{ decision: "approved", server_id, server_name, addresses, servers }`: this server's own share.
+- `POST /api/fleet/link-requests/:request_id/cancel` with `{ request_secret }`.
+- `POST /api/fleet/share` with `{ server_id, server_name, addresses, servers }`: a linked server shares, at the same moments a group syncs. Its own `addresses` are taken on its word, and one it no longer states is dropped. Addresses in `servers` are taken only for a server already listed here, and only when they answer here as that server. Never a link-local address. A server that is not linked gets 403. The answer is this server's own share.
+- The page decides a link request with `POST /api/auth/pair-requests/:request_id/approve` or `/deny`, as for pairing. On an unlocked server any page may.
 
 ## Groups
 

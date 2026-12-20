@@ -38,6 +38,7 @@ import { recordControl, callerFromRequest } from '../controlLog.js';
 import { askToPair, waitingRequests, approveRequest, denyRequest } from '../pairRequests.js';
 import { headerDevice } from '../keyUsage.js';
 import { listeningHost } from '../listen.js';
+import { isLocked } from '../access.js';
 
 /**
  * Every change to who holds a key is a control action: recorded - with
@@ -67,6 +68,28 @@ function handle(fn) {
             res.status(status).json({ ok: false, error: e.message, ...(e.reason ? { reason: e.reason } : {}), ...(e.retry_after ? { retry_after: e.retry_after } : {}) });
         }
     };
+}
+
+/**
+ * DECIDING A WAITING REQUEST, on every server (issue #64): a locked server's
+ * pairing and join requests, by a page with a key; an UNLOCKED server's link
+ * requests - the only kind it takes - by any of its pages, which is who may
+ * use it at all.
+ *
+ *   GET    /api/auth/pair-requests          the requests waiting
+ *   POST   /api/auth/pair-requests/:request_id/approve   (never the requester)
+ *   POST   /api/auth/pair-requests/:request_id/deny
+ */
+export function createRequestDecisionRouter() {
+    const router = express.Router();
+    const mayDecide = (req, res, next) => (!isLocked() || req.auth_key_id ? next() : res.status(401).json({ ok: false, error: 'This server needs pairing' }));
+    const approver = (req) => ({ key_id: req.auth_key_id || null, key_name: req.auth_key_name || null, device_id: headerDevice(req.headers).device_id });
+    router.get('/api/auth/pair-requests', mayDecide, handle(() => ({ requests: waitingRequests() })));
+    router.post('/api/auth/pair-requests/:request_id/approve', audited('pair-request-approved', (req) => ({ request_id: req.params.request_id })), mayDecide,
+        handle((req) => approveRequest(req.params.request_id, approver(req))));
+    router.post('/api/auth/pair-requests/:request_id/deny', audited('pair-request-denied', (req) => ({ request_id: req.params.request_id })), mayDecide,
+        handle((req) => denyRequest(req.params.request_id, approver(req))));
+    return router;
 }
 
 /**
@@ -116,12 +139,8 @@ export function createLockedAuthRouter({ port, bindHost }) {
         const { device_id, device_name } = req.body || {};
         return askToPair({ device_id, device_name }, req.ip);
     }));
-    router.get('/api/auth/pair-requests', keyed, handle(() => ({ requests: waitingRequests() })));
-    const approver = (req) => ({ key_id: req.auth_key_id, key_name: req.auth_key_name, device_id: headerDevice(req.headers).device_id });
-    router.post('/api/auth/pair-requests/:request_id/approve', audited('pair-request-approved', (req) => ({ request_id: req.params.request_id })), keyed,
-        handle((req) => approveRequest(req.params.request_id, approver(req))));
-    router.post('/api/auth/pair-requests/:request_id/deny', audited('pair-request-denied', (req) => ({ request_id: req.params.request_id })), keyed,
-        handle((req) => denyRequest(req.params.request_id, approver(req))));
+    // Deciding them: the one set of decision routes, which an unlocked server mounts alone.
+    router.use(createRequestDecisionRouter());
 
     // THE CLARITY-PAIR COMMAND (4.7): it trusts the local machine - anything that
     // can run a program here can run it - and it is LOUD: every page hears it.

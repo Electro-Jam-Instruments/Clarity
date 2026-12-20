@@ -366,8 +366,9 @@ export function probeServer(server_id) {
 }
 
 /** Add a server by any of its addresses. The server's identity decides where it goes. */
+/** A person's Add server: two unlocked servers are also asked to link (issue #64). */
 export async function addServer(address) {
-  const r = await call('POST', '/api/fleet/servers', { address })
+  const r = await call('POST', '/api/fleet/servers', { address, link: true })
   if (r.ok) await loadFleet()
   return r
 }

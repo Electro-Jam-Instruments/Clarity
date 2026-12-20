@@ -402,9 +402,9 @@ Servers that know each other share one list. The app shows every server and its 
 Each server is listed once, under its `CLARITY_SERVER_ID`, with every address it has been reached at.
 
 - Add a server in the app's settings by any of its addresses, such as `http://192.168.1.21:3001` for laptop.
-- Only locked servers in one group share the list.
+- Locked servers in one group share the list.
 - An unlocked server keeps its own list. The app connects to each server in it.
-- An unlocked server never joins a group.
+- An unlocked server never joins a group. It can link with another unlocked server: adding one asks it, and its pages approve. Linked servers keep each other's addresses up to date, but never add a server to each other's list.
 - A server joins only servers on its own port.
 
 Joining, groups and removing servers are explained in [HOW-ACCESS-WORKS.md](HOW-ACCESS-WORKS.md).

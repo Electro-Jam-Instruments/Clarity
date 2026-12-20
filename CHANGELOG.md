@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.9.16] - 2026-12-20
+
+### Added
+- **Unlocked servers link, and keep each other's addresses up to date:** since 0.8.22, unlocked servers shared nothing, so a server set up later was known to the others only by the one address someone typed. When that address stopped working (Tailscale down at the Windows sign-in screen, say), no page could reach it, though it answered at its office address. Now, adding an unlocked server on another (Settings, Servers, Add server) also asks it to link, and its pages show a link request to approve. Linked servers tell each other their own addresses, and pass on the addresses they hold for the servers they list, which are kept only where they answer as that same server. So the page has other addresses to try when one stops working. Nothing links by itself, sharing never adds a server or brings back a removed one, and locked groups are unchanged. To link servers already in each other's list, add the server again. (Issue #64.)
+
+### Changed
+- **A pairing, join or link request opens with focus on Deny:** it opened on the request's text. The screen reader still reads the title and the text as it opens, then Deny, and a stray Enter can only deny.
+
 ## [0.9.15] - 2026-12-18
 
 ### Changed

@@ -17,13 +17,16 @@ import { SET_WORDS } from '@shared/config/setWords.js'
 /** The socket events a paired page hears (hooks/useClaudeCodeSession relays them). */
 export const PAIR_REQUEST_EVENTS = ['pair-request', 'pair-request-decided']
 
-/** "Pairing request 1 of 2, for HOME-SERVER"; a server asking to join: "Join request 1 of 1, for HOME-SERVER". */
+/** "Pairing request 1 of 2, for HOME-SERVER"; a server asking to join: "Join request 1 of 1, for HOME-SERVER"; an unlocked server asking to link (issue #64): "Link request 1 of 1, for HOME-SERVER". */
 export function requestTitle(position, total, serverName, kind = 'device') {
-  return `${kind === 'server' ? 'Join' : 'Pairing'} request ${position} of ${total}, for ${serverName}`
+  return `${({ server: 'Join', link: 'Link' })[kind] || 'Pairing'} request ${position} of ${total}, for ${serverName}`
 }
 
 /** The dialog's text: its accessible description, read when it opens. */
 export function requestText(r) {
+  if (r.kind === 'link') {
+    return `A server named ${r.name}, from ${r.address}, wants to link with this server. Linked servers keep each other's addresses up to date. If you didn't just add it, deny it. It expires at ${clockWords(r.expires_at)}.`
+  }
   if (r.kind === 'server') {
     return `A server named ${r.name}, from ${r.address}, wants to join. ${r.replaces_key ? `${SET_WORDS.replacesKey(r.name)} ` : ''}Code ${r.code_spoken}. Approving also pairs the browser that asked. It expires at ${clockWords(r.expires_at)}.`
   }

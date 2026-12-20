@@ -65,6 +65,24 @@
 // 'tailscale' - the app tries your key only on those. Only a server of this
 // server's own role is added: a dev server finds dev servers, prod finds prod.
 //
+// UNLOCKED SERVERS LINK, ASKED AND APPROVED (issue #64, Brett 2026-12-20).
+// Before 0.8.22 servers sharing one access key swapped lists; since, only a
+// locked set did, and unlocked servers' lists froze. Now: a person adding an
+// unlocked server on an unlocked one (Add server) also asks it to link (lib/pairRequests.js, kind
+// "link"); approved on its pages, both mark the other `linked` (kept here,
+// never exchanged). At the same sync moments as a set, linked servers SHARE
+// (POST /api/fleet/share): each says its own addresses and those it holds for
+// the servers it lists. Taken:
+//   - a linked server's OWN addresses, on its word - an address it stops
+//     stating is dropped. (An unlocked server is open to anyone who can reach
+//     it, so its word is worth what its open API is; pages still check who
+//     answers before they use an address - frontend services/fleet.js.)
+//   - addresses it passes on for ANOTHER server: only for one already listed
+//     here, and only those that answer HERE as that same server.
+// Never a new server, never a removed one, never 169.254.x.x / fe80::, never
+// the updater's temporary port. Each address learned or dropped is logged,
+// with where it came from. A locked server neither shares nor is linked.
+//
 // A MEMBER IS A SERVER WHOSE IDENTITY THIS ONE PINNED AT A JOIN (there
 // is no shared key). Every call to a member is SIGNED and its answer checked
 // against that member's key (callMember, lib/serverKeys.js), at whatever
@@ -87,6 +105,7 @@ let state = {
     selfRole: null,
     filePath: null,
     selfAddressesNow: () => [],
+    locked: () => true,       // is this server locked? An unlocked one links and shares (issue #64)
     entries: new Map(),       // server_id -> entry
     inSet: () => false,       // is this server in a set (a locked server with a member)?
     identity: () => null,     // this server's identity, which signs every call to a member (lib/authKeys.js ownIdentity)
@@ -113,6 +132,20 @@ const now = () => new Date().toISOString();
 // union merge spread it to every server. Dropped wherever addresses enter -
 // loading, merging, adding - so every server sheds it and none passes it back.
 const TEMPORARY_PORTS = new Set(['39001']);
+
+/**
+ * An address worth telling another server: never LINK-LOCAL (169.254.x.x, an
+ * adapter with no DHCP answer; fe80::) - it means nothing off its own wire.
+ * (A server states no loopback address of its own - lib/serverIdentity.js
+ * machineAddresses - and one passed on is used only if it answers as that
+ * server from the machine that hears it.)
+ */
+function shareable(address) {
+    try {
+        const host = new URL(address).hostname.replace(/^\[|\]$/g, '').toLowerCase();
+        return !(/^169\.254\./.test(host) || /^fe80:/.test(host));
+    } catch { return false; }
+}
 
 /** An address, reduced to its origin: "http://workstation.local:3001". Null if not a URL. */
 export function normalizeAddress(raw) {
@@ -163,6 +196,7 @@ function persist() {
  *        it gains (a new IP, its https port) is published without a restart.
  *        They are true by construction and never asked over the network.
  * @param {string} o.filePath              where the list is kept (per instance)
+ * @param {function} [o.locked]            () => is this server locked (an unlocked one links and shares, issue #64)
  * @param {function} o.inSet               () => is this server in a set (it takes part only then)
  * @param {function} [o.identity]          () => { server_id, public_key, private_key }: signs its calls
  * @param {function} [o.nextCount]         () => this server's counter, raised and saved
@@ -175,10 +209,11 @@ function persist() {
  * @param {function} [o.fetchFn]           injectable for tests
  * @param {function} [o.onChange]          (entries) => void - tell connected clients
  */
-export function initFleet({ selfId, selfName, selfRole = null, selfAddresses = [], filePath = null, inSet, identity, nextCount, requestCount, members, away, wasMember, syncSet, fetchFn, onChange } = {}) {
+export function initFleet({ selfId, selfName, selfRole = null, selfAddresses = [], filePath = null, locked, inSet, identity, nextCount, requestCount, members, away, wasMember, syncSet, fetchFn, onChange } = {}) {
     const selfAddressesNow = typeof selfAddresses === 'function' ? selfAddresses : () => selfAddresses;
     state = {
         selfId, selfName, selfRole, filePath, selfAddressesNow,
+        locked: locked || (() => true),
         entries: new Map(),
         inSet: inSet || (() => false),
         identity: identity || (() => null),
@@ -249,6 +284,7 @@ export function listFleet() {
         return { server_id: e.server_id, name: e.name, addresses: e.addresses.filter(ours(e)), adds: e.adds || [],
             self_count: e.self_count || 0, role: e.role || null, found: e.found || null, self: e.server_id === state.selfId,
             ...(stated?.length ? { stated } : {}),
+            ...(e.linked && e.server_id !== state.selfId ? { linked: true } : {}),
             ...(awayOf(e.server_id) ? { rejoin: true } : {}) };
     });
 }
@@ -440,12 +476,13 @@ export function mergeFleet(incoming = []) {
 // One UNSIGNED call to another server, through the one way out
 // (lib/peerTransport.js: its socket cap and its network timeouts): the public
 // questions, to anyone. Status 0: no answer came. It presents nothing.
-async function getJson(url, { method = 'GET', body, headers = {} } = {}) {
+async function getJson(url, { method = 'GET', body, headers = {}, wait = false } = {}) {
     try {
         const res = await state.fetchFn(url, {
             method,
             headers: { 'Content-Type': 'application/json', ...headers },
-            body: body ? JSON.stringify(body) : undefined
+            body: body ? JSON.stringify(body) : undefined,
+            ...(wait ? { wait } : {})
         });
         let data = null;
         try { data = await res.json(); } catch { /* not JSON */ }
@@ -529,10 +566,10 @@ async function identify(address) {
  * Add a server by ANY of its addresses. Its own answer to "who are you?"
  * decides which entry the address belongs to - never the address itself.
  */
-export async function addServerByAddress(rawAddress) {
+export async function addServerByAddress(rawAddress, { link: askLink = false } = {}) {
     const address = normalizeAddress(rawAddress);
     if (!address) throw new FleetError(400, 'That isn\'t a web address. Type it like http://home-server:3001.');
-    const { server_id, name, role } = await identify(address);
+    const { server_id, name, role, locked } = await identify(address);
 
     const prev = state.entries.get(server_id);
     const already = prev && isPresent(prev);
@@ -549,7 +586,182 @@ export async function addServerByAddress(rawAddress) {
     try { state.onChange(listFleet()); } catch { /* ignore */ }
     console.log(`[FLEET] ${address} is "${server_id}"${already ? ' - already listed; address added to it' : ' - added'}`);
     requestSync('a server was added');
-    return { server_id, name: state.entries.get(server_id).name, already_listed: !!already, self: server_id === state.selfId };
+    // TWO UNLOCKED SERVERS, ADDED BY A PERSON (Add server: `link`): adding is also asking to
+    // link (issue #64), decided on the other server's pages. An add the app makes by itself never asks.
+    const listedName = state.entries.get(server_id).name;
+    let link = state.entries.get(server_id).linked ? 'linked' : null;
+    if (askLink && !link && server_id !== state.selfId && !state.locked() && !locked) {
+        link = 'asked';
+        askToLink(address, { server_id, name: listedName });
+    }
+    return { server_id, name: listedName, already_listed: !!already, self: server_id === state.selfId, ...(link ? { link } : {}) };
+}
+
+// ----- UNLOCKED SERVERS LINK AND SHARE (issue #64; the rules are at the top of this file) -----
+
+const asking = new Set();   // server_ids this server is asking to link now: one request each
+
+/** The addresses a server may be told: origins, shareable, at most 20. */
+function cleanList(list) {
+    return [...new Set((Array.isArray(list) ? list : []).map(normalizeAddress).filter(Boolean).filter(shareable))].slice(0, 20);
+}
+
+/** What this server says when it shares: its own addresses, and those it holds for every server it lists. */
+export function sharePayload() {
+    return {
+        server_id: state.selfId, server_name: state.selfName || state.selfId, addresses: cleanList(selfAddresses()),
+        servers: [...state.entries.values()].filter(e => e.server_id !== state.selfId && isPresent(e))
+            .map(e => ({ server_id: e.server_id, addresses: e.addresses.filter(shareable) }))
+    };
+}
+
+/**
+ * A LINKED SERVER'S OWN WORD ON ITS ADDRESSES: an address it states is listed
+ * for it; one it stated before and states no longer is dropped. Logged, each.
+ * @returns {boolean} whether anything changed (the caller saves and tells)
+ */
+function takeOwnWord(server_id, stated, from) {
+    const e = state.entries.get(server_id);
+    const own = cleanList(stated);
+    if (!e || !own.length) return false;   // a server that states nothing is no evidence (restateSelf)
+    const before = e.own_addresses || [];
+    const dropped = before.filter(a => !own.includes(a) && e.addresses.includes(a));
+    const added = own.filter(a => !e.addresses.includes(a));
+    const sameOwn = before.length === own.length && own.every(a => before.includes(a));
+    if (!added.length && !dropped.length && sameOwn) return false;
+    state.entries.set(server_id, { ...e, addresses: [...e.addresses.filter(a => !dropped.includes(a)), ...added], own_addresses: own });
+    for (const a of added) console.log(`[FLEET] Learned ${a} for ${e.name}, from ${from}`);
+    for (const a of dropped) console.log(`[FLEET] Dropped ${a} for ${e.name}: ${e.name} no longer states it`);
+    return true;
+}
+
+function saveAndTell() {
+    persist();
+    try { state.onChange(listFleet()); } catch { /* ignore */ }
+}
+
+/**
+ * ADDRESSES A LINKED SERVER PASSED ON FOR OTHER SERVERS: only for a server
+ * listed here, and only an address that answers HERE as that same server.
+ */
+async function takePassedOn(servers, from) {
+    for (const s of (Array.isArray(servers) ? servers : []).slice(0, 200)) {
+        if (!s || typeof s.server_id !== 'string' || s.server_id === state.selfId || s.server_id === from.server_id) continue;
+        const t = state.entries.get(s.server_id);
+        if (!t || !isPresent(t)) continue;   // never a new server, never a removed one
+        const fresh = cleanList(s.addresses).filter(a => !t.addresses.includes(a) && (!state.taken.has(a) || state.taken.get(a) === t.server_id));
+        for (const a of fresh.slice(0, 10)) {
+            const { status, data } = await getJson(`${a}/health`);
+            if (status !== 200 || data?.service !== 'clarity-server' || data.server_id !== t.server_id) continue;
+            const now = state.entries.get(t.server_id);
+            if (!now || !isPresent(now) || now.addresses.includes(a)) continue;
+            state.entries.set(t.server_id, { ...now, addresses: [...now.addresses, a] });
+            console.log(`[FLEET] Learned ${a} for ${t.name}, passed on by ${from.name}; it answers here as ${t.name}`);
+            saveAndTell();
+        }
+    }
+}
+
+/**
+ * ASK AN UNLOCKED SERVER TO LINK, and wait for its pages to decide - the
+ * decision is the signal (lib/pairRequests.js, its one 5-minute deadline).
+ */
+async function askToLink(address, who) {
+    if (asking.has(who.server_id)) return;
+    asking.add(who.server_id);
+    try {
+        const { status, data } = await getJson(`${address}/api/fleet/link-requests`, { method: 'POST', body: sharePayload() });
+        if (status !== 200 || !data?.request_id) {
+            console.warn(`[FLEET] ${who.name} at ${address} did not take a request to link (${data?.error || `HTTP ${status}`})`);
+            return;
+        }
+        console.log(`[FLEET] Asked ${who.name} to link; it is approved on ${who.name}'s own pages`);
+        const r = await getJson(`${address}/api/fleet/link-requests/${encodeURIComponent(data.request_id)}/collect`,
+            { method: 'POST', body: { request_secret: data.request_secret }, wait: true });
+        const d = r.data;
+        if (r.status !== 200 || d?.decision !== 'approved' || d.server_id !== who.server_id) {
+            console.log(`[FLEET] ${who.name} is not linked: ${d?.decision || d?.error || `HTTP ${r.status}`}`);
+            return;
+        }
+        const e = state.entries.get(who.server_id);
+        if (!e || !isPresent(e)) return;   // removed here while it was asked
+        state.entries.set(who.server_id, { ...e, linked: true });
+        takeOwnWord(who.server_id, d.addresses, 'its own word, as it approved the link');
+        saveAndTell();
+        console.log(`[FLEET] Linked with ${who.name}: the two keep each other's addresses up to date`);
+        requestSync('a server was linked');
+    } finally {
+        asking.delete(who.server_id);
+    }
+}
+
+/**
+ * THIS SERVER'S PAGES APPROVED A LINK (lib/pairRequests.js approveRequest):
+ * the asking server is listed - again, if it had been removed: a person said
+ * so - and linked. Returns what the asking server collects.
+ * @param {{ server_id: string, server_name: string, addresses: string[] }} server  as the route checked it
+ */
+export function linkApproved(server) {
+    const prev = state.entries.get(server.server_id);
+    const present = prev && isPresent(prev);
+    state.entries.set(server.server_id, {
+        ...prev,
+        server_id: server.server_id,
+        name: String(server.server_name || prev?.name || server.server_id).slice(0, 80),
+        addresses: prev?.addresses || [],
+        adds: present ? prev.adds : [...(prev?.adds || []), newAddId()],
+        removes: prev?.removes || [],
+        role: prev?.role || null,
+        linked: true
+    });
+    takeOwnWord(server.server_id, server.addresses, 'its own word, as it asked to link');
+    saveAndTell();
+    console.log(`[FLEET] Linked with ${server.server_name}: the two keep each other's addresses up to date`);
+    requestSync('a server was linked');
+    return { decision: 'approved', ...sharePayload() };
+}
+
+/** Is `server_id` asking from a server that may ask to link: an unlocked one asking an unlocked one, not this server. */
+export function checkLinkAsk(body) {
+    if (state.locked()) throw new FleetError(409, 'This server is locked. A locked server joins others with Join a server.');
+    const server_id = typeof body?.server_id === 'string' ? body.server_id.slice(0, 120) : '';
+    if (!server_id || server_id === state.selfId) throw new FleetError(400, 'A request to link names the server asking');
+    return { server_id, server_name: String(body.server_name || server_id).slice(0, 80), addresses: cleanList(body.addresses) };
+}
+
+/**
+ * A LINKED SERVER SHARES (POST /api/fleet/share): its own word is taken at
+ * once, what it passed on is checked after the answer. Answers with this
+ * server's own share.
+ */
+export function takeShare(body) {
+    if (state.locked()) throw new FleetError(403, 'This server is locked: it shares its list only with its set');
+    const from = state.entries.get(typeof body?.server_id === 'string' ? body.server_id : '');
+    if (!from || !isPresent(from) || !from.linked) throw new FleetError(403, 'This server is not linked with that server');
+    if (takeOwnWord(from.server_id, body.addresses, 'its own word')) saveAndTell();
+    takePassedOn(body.servers, from).catch((e) => console.warn(`[FLEET] Checking addresses ${from.name} passed on failed: ${e.message}`));
+    return sharePayload();
+}
+
+/** One share with each linked server, each address in turn until one answers as it. */
+async function shareWithLinked() {
+    const linked = [...state.entries.values()].filter(e => e.server_id !== state.selfId && e.linked && isPresent(e));
+    await Promise.all(linked.map(async (e) => {
+        const failed = [];
+        for (const address of e.addresses) {
+            const { status, data } = await getJson(`${address}/api/fleet/share`, { method: 'POST', body: sharePayload() });
+            if (status === 200 && data?.server_id === e.server_id) {
+                noteSync(e, null);
+                const now = state.entries.get(e.server_id);
+                if (now && now.addresses[0] !== address && now.addresses.includes(address)) state.entries.set(e.server_id, { ...now, addresses: [address, ...now.addresses.filter(x => x !== address)] });
+                if (takeOwnWord(e.server_id, data.addresses, 'its own word')) saveAndTell(); else persist();
+                await takePassedOn(data.servers, e);
+                return;
+            }
+            failed.push(status);
+        }
+        noteSync(e, failed.some(s => s === 401 || s === 403) ? 'is not linked with this server - add it again to ask' : problemFor(failed));
+    }));
 }
 
 /**
@@ -614,7 +826,8 @@ export function removeServer(server_id) {
     if (server_id === state.selfId) throw new FleetError(409, 'A server cannot remove itself from the fleet');
     const prev = state.entries.get(server_id);
     if (!prev || !isPresent(prev)) throw new FleetError(404, `No server "${String(server_id).slice(0, 60)}" in the fleet`);
-    state.entries.set(server_id, { ...prev, removes: union(prev.removes, prev.adds) });
+    // Removed is unlinked too: listed again, it is asked again (issue #64).
+    state.entries.set(server_id, { ...prev, removes: union(prev.removes, prev.adds), linked: false });
     persist();
     try { state.onChange(listFleet()); } catch { /* ignore */ }
     console.log(`[FLEET] "${server_id}" removed`);
@@ -666,16 +879,16 @@ function noteSync(peer, problem) {
     try { state.onChange(listFleet()); } catch { /* ignore */ }
 }
 
-// This server's own part: none outside a set. Said once, when it changes.
+// This server's own part: none outside a set or a link. Said once, when it changes.
 function noteOwnKey(key) {
     const before = state.syncProblems.has(state.selfId);
     if (!key === before) return;
     if (key) {
         state.syncProblems.delete(state.selfId);
-        console.log('[FLEET] This server has joined other servers: sharing the server list');
+        console.log(`[FLEET] This server ${state.locked() ? 'has joined' : 'is linked with'} other servers: sharing the server list`);
     } else {
         state.syncProblems.set(state.selfId, NO_KEY);
-        console.log('[FLEET] This server has not joined other servers, so it does not share the server list with them. A locked server joins others with Join a server.');
+        console.log('[FLEET] This server has not joined other servers, so it does not share the server list with them. A locked server joins others with Join a server; an unlocked one links with another by adding it.');
     }
     try { state.onChange(listFleet()); } catch { /* ignore */ }
 }
@@ -793,10 +1006,12 @@ export function takeEntries(entries) {
     mergeFleet(Array.isArray(entries) ? entries.slice(0, 200) : []);
 }
 
-/** One pass: this server's statement, then the set's one exchange with every member. */
+/** One pass: this server's statement, then the set's one exchange with every member - or, unlocked, one share with each linked server. */
 async function syncOnce() {
     const inSet = state.inSet();
-    noteOwnKey(inSet);
+    const linking = !inSet && !state.locked() && [...state.entries.values()].some(e => e.linked && e.server_id !== state.selfId && isPresent(e));
+    noteOwnKey(inSet || linking);
+    if (linking) return shareWithLinked();
     if (!inSet) return;
     await restateSelf();
     await state.syncSet();

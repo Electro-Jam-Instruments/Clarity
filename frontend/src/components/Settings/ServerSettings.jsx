@@ -156,9 +156,11 @@ export function ServerSettings({ onServerTest, onServerRemove, locked = null, se
     }
     setAddress('')
     const name = r.name || r.server_id
+    // TWO UNLOCKED SERVERS (issue #64): adding asked the other to link, decided on its own pages.
+    const asked = r.link === 'asked' ? ` Asked ${name} to link; approve it on ${name}'s page.` : ''
     if (r.self) announce(`${url} is this machine's own server, ${name}. Address added to it.`)
-    else if (r.already_listed) announce(`${url} is ${name}, already listed. Address added to it; no second entry.`)
-    else announce(`Added ${name}`)
+    else if (r.already_listed) announce(`${url} is ${name}, already listed. Address added to it; no second entry.${asked}`)
+    else announce(asked ? `Added ${name}.${asked}` : `Added ${name}`)
     onServerTest?.(url, { success: true, server_id: r.server_id, server_name: r.name })
   }
 
