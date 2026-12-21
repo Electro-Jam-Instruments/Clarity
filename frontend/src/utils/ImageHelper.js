@@ -292,7 +292,7 @@ async function resizeImageIfNeeded(base64Data, mediaType) {
 // much larger than this can choke the agent's stdin reader and kill the session
 // (the "session died sending several images" bug). When a send exceeds this we
 // split it into sequential prompts (see splitContentBlocksBySize + the
-// CopilotSessionUI send handler). The server tolerates large INCOMING frames now
+// SessionView send handler). The server tolerates large INCOMING frames now
 // too (ACPClient), but bounding what WE send avoids relying on the agent's limit.
 // Tunable; ~4MB comfortably holds one max-size image (each image is already
 // capped at ~4MB base64 by processContentBlocksForSend) plus text.

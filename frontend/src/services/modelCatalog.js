@@ -18,7 +18,7 @@
  * TWO PROPERTIES THIS DELIBERATELY KEEPS:
  *
  * 1. THE GETTERS STAY SYNCHRONOUS. They are called from render paths
- *    (ModelSwitcher) and from click handlers (sessionStorage, CopilotSessionUI).
+ *    (ModelSwitcher) and from click handlers (sessionStorage, SessionView).
  *    Making them async would ripple into every one of those call sites for no
  *    gain, so fetches fill a cache and the getters just read it.
  *

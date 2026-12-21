@@ -51,7 +51,7 @@ beforeEach(() => {
 })
 
 const header = (id, label) => ({ id, label, type: 'server-header', status: 'connected', serverUrl: `http://${id}` })
-const row = (id, label, parentId) => ({ id, label, parent_id: parentId, type: 'cli-session', connectionStatus: 'idle' })
+const row = (id, label, parentId) => ({ id, label, parent_id: parentId, type: 'session', connectionStatus: 'idle' })
 const sessionsOf = (server, names) => names.map(n => row(`${server}:${n}`, n, `server-${server}`))
 const NAMES = ['s01', 's02', 's03', 's04', 's05', 's06', 's07', 's08', 's09', 's10', 's11', 's12']
 const BASE = [header('server-a', 'A'), ...sessionsOf('a', NAMES)]

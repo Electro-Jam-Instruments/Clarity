@@ -13,7 +13,7 @@ import { TreeView } from '../../src/components/TreeView.jsx'
 beforeAll(() => { Element.prototype.scrollIntoView = function () {} })
 
 const SERVER = { id: 'server-workstation', label: 'WORKSTATION', type: 'server-header', status: 'connected', serverUrl: 'http://workstation' }
-const SESSION = { id: 'workstation:a', label: 'Alpha', parent_id: 'server-workstation', type: 'cli-session', connectionStatus: 'idle', server_name: 'WORKSTATION', gitBranch: 'main' }
+const SESSION = { id: 'workstation:a', label: 'Alpha', parent_id: 'server-workstation', type: 'session', connectionStatus: 'idle', server_name: 'WORKSTATION', gitBranch: 'main' }
 
 function renderRail() {
   localStorage.clear()

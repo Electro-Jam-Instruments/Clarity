@@ -18,7 +18,7 @@ beforeAll(() => { Element.prototype.scrollIntoView = function () {} })
 afterEach(() => localStorage.clear())
 
 const SERVER = { id: 'server-workstation', label: 'WORKSTATION', type: 'server-header', status: 'connected', serverUrl: 'http://workstation' }
-const session = (extra) => ({ id: 'workstation:a', label: 'RecipeBook', parent_id: 'server-workstation', type: 'cli-session', server_name: 'WORKSTATION', gitRepo: 'recipebook', gitBranch: 'main', ...extra })
+const session = (extra) => ({ id: 'workstation:a', label: 'RecipeBook', parent_id: 'server-workstation', type: 'session', server_name: 'WORKSTATION', gitRepo: 'recipebook', gitBranch: 'main', ...extra })
 
 // The row's name, its description and its tooltip.
 function rail(items) {
@@ -74,7 +74,7 @@ Server: WORKSTATION`)).toBe(true)
 
   test("a group's lead keeps its group summary as its name", () => {
     const lead = session({ connectionStatus: 'working', background_agents: 1, groupSummary: 'group, 2 of 4 running', label: 'GardenApp', isGroupLead: true })
-    const member = { id: 'workstation:b', label: 'Bed', parent_id: 'workstation:a', type: 'cli-session', connectionStatus: 'idle' }
+    const member = { id: 'workstation:b', label: 'Bed', parent_id: 'workstation:a', type: 'session', connectionStatus: 'idle' }
     expect(rail([lead, member]).name).toBe('Working, GardenApp group, 2 of 4 running, 1 sub-agent running')
   })
 

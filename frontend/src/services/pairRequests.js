@@ -14,7 +14,7 @@
 import { clockWords } from './pairing.js'
 import { SET_WORDS } from '@shared/config/setWords.js'
 
-/** The socket events a paired page hears (hooks/useClaudeCodeSession relays them). */
+/** The socket events a paired page hears (hooks/useServerConnections relays them). */
 export const PAIR_REQUEST_EVENTS = ['pair-request', 'pair-request-decided']
 
 /** "Pairing request 1 of 2, for HOME-SERVER"; a server asking to join: "Join request 1 of 1, for HOME-SERVER"; an unlocked server asking to link (issue #64): "Link request 1 of 1, for HOME-SERVER". */

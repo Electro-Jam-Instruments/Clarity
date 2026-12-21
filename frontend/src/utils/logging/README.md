@@ -213,7 +213,7 @@ LOG_DIR=./logs
 
 ### Before
 ```javascript
-console.log('[useClaudeCodeSession] ✅ SOCKET CONNECTED', { socketId });
+console.log('[useServerConnections] ✅ SOCKET CONNECTED', { socketId });
 ```
 
 ### After

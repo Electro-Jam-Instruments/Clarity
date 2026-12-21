@@ -3,7 +3,7 @@
  * list when its server drops (Brett, 2026-10-29: "GardenApp shows up ALWAYS
  * when the server goes offline").
  *
- * Every Copilot/Grok/Codex project mounts CopilotSessionUI with its own socket.
+ * Every Copilot/Grok/Codex project mounts SessionView with its own socket.
  * A connection error on a project this tab never started stays 'idle' (the
  * 2026-07-20 guard) - but the on-mount "is there one to resume?" check used to
  * mark the project as having had a session here, which let every project with
@@ -26,7 +26,7 @@ let mockProps = null
 jest.mock('../../src/components/SessionUI', () => ({ SessionUI: (p) => { mockProps = p; return null } }))
 jest.mock('../../src/services/liveRegion', () => ({ resetForNewTurn: () => {}, announce: () => {} }))
 
-const { CopilotSessionUI } = require('../../src/components/CopilotSessionUI.jsx')
+const { SessionView } = require('../../src/components/SessionView.jsx')
 
 const base = (over = {}) => ({
   session_id: null, messages: [], isStreaming: false, error: null, sessionState: 'connected', viewState: 'idle',
@@ -41,13 +41,13 @@ test('an old session on disk: Resume offered, but a dropped connection keeps the
   const updates = []
   const update = (id, u) => updates.push(u)
   mockHook = base()
-  const { rerender } = render(<CopilotSessionUI projectId="workstation:gardenapp" serverUrl="http://workstation:3001" sessionType="grok" updateProjectState={update} />)
+  const { rerender } = render(<SessionView projectId="workstation:gardenapp" serverUrl="http://workstation:3001" sessionType="grok" updateProjectState={update} />)
   await act(async () => { await Promise.resolve() })
   expect(updates.some(u => u.canResume === true)).toBe(true)
 
   // The server drops: socket.io reports "websocket error".
   mockHook = base({ error: 'Connection error: websocket error', sessionState: 'disconnected' })
-  rerender(<CopilotSessionUI projectId="workstation:gardenapp" serverUrl="http://workstation:3001" sessionType="grok" updateProjectState={update} />)
+  rerender(<SessionView projectId="workstation:gardenapp" serverUrl="http://workstation:3001" sessionType="grok" updateProjectState={update} />)
   await act(async () => { await Promise.resolve() })
   const last = updates.filter(u => 'sessionStatus' in u).pop()
   expect(last.sessionStatus).toBe('idle')
@@ -60,7 +60,7 @@ test('an old session on disk: Resume offered, but a dropped connection keeps the
 // disconnected - "retrying" - so a drop mid-reply, or one whose retries ran
 // out, was never said. It reads both as the Claude session does.
 test("the view is told when a reply runs, and the server's own live status", () => {
-  const ui = (over = {}) => <CopilotSessionUI projectId="laptop:lab" serverUrl="http://laptop:3001" sessionType="grok" updateProjectState={() => {}} {...over} />
+  const ui = (over = {}) => <SessionView projectId="laptop:lab" serverUrl="http://laptop:3001" sessionType="grok" updateProjectState={() => {}} {...over} />
   mockHook = base({ sessionState: 'ready' })
   const { rerender } = render(ui())
   expect(mockViewArgs).toMatchObject({ isBusy: false, connectionStatus: 'connected' })
@@ -78,7 +78,7 @@ test("the view is told when a reply runs, and the server's own live status", () 
 describe('switching effort', () => {
   // Saved on the project's server first (2026-10-29); the stub stands in for it.
   let save
-  const ui = () => <CopilotSessionUI projectId="home-server:lab" serverUrl="http://home-server:3001" sessionType="codex" updateProjectState={() => {}} onSaveSettings={save} />
+  const ui = () => <SessionView projectId="home-server:lab" serverUrl="http://home-server:3001" sessionType="codex" updateProjectState={() => {}} onSaveSettings={save} />
   beforeEach(() => { mockSaid.length = 0; save = jest.fn(async () => ({ ok: true })) })
 
   it('is saved on the server, as the effort', async () => {

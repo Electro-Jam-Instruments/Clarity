@@ -15,7 +15,7 @@
 //   2. Everything that speaks to the screen reader calls announce() here. No
 //      component writes the region's textContent directly anymore.
 //   3. Only the ACTIVE session may announce session content — that gate lives in
-//      the caller (RootSessionUI / CopilotSessionUI check isVisible before
+//      the caller (SessionView checks isVisible before
 //      calling). Shell-level announcements (loading, settings, search) are
 //      global and always allowed.
 //
@@ -185,7 +185,7 @@ export function announce(message, { assertive = false, session_id: sessionId = n
  *
  * Callers must NOT call this for a send that is merely QUEUED behind a reply
  * still streaming: in that case the user IS being read to, and the safety
- * argument above does not hold. See CopilotSessionUI.
+ * argument above does not hold. See SessionView.
  */
 export function resetForNewTurn() {
   const el = document.getElementById(REGION_ID)

@@ -4,11 +4,11 @@
  * WHY THIS TEST EXISTS: a live failure on 2026-09-07 that neither of two code
  * reviews caught, because it is not in any handler. Switching a project from
  * Codex to Grok wrote the config, announced success, and changed nothing: React
- * saw the same key and the same component type (CopilotSessionUI both times) and
+ * saw the same key and the same component type (SessionView both times) and
  * reused the instance, so the session stayed bound to the agent it mounted for.
  *
  * Crossing the Claude boundary (claude -> codex) worked, because that swaps
- * RootSessionUI for CopilotSessionUI and remounts anyway — which is exactly what
+ * one view component for another and remounts anyway — which is exactly what
  * made it look like agent switching worked when only half of it did.
  *
  * So there are two things to pin, and the second is the one that matters:

@@ -10,7 +10,7 @@
  *   - before any model is known, "Default (Claude Code chooses), 1M context" -
  *     no model claimed;
  *   - a session set to Opus 5.5 by name is unchanged.
- * The page's chain is real: events -> messageNormalizer -> RootSessionUI ->
+ * The page's chain is real: events -> messageNormalizer -> SessionView ->
  * SessionUI -> the names; only the leaf controls are stand-ins.
  */
 import React from 'react'
@@ -43,7 +43,10 @@ jest.mock('../../src/hooks/useSessionView', () => ({
   })
 }))
 
-const { RootSessionUI } = require('../../src/components/RootSessionUI.jsx')
+// The session as the server gives it (useUnifiedSession).
+let mockUnified
+jest.mock('../../src/hooks/useUnifiedSession', () => ({ useUnifiedSession: () => mockUnified }))
+const { SessionView } = require('../../src/components/SessionView.jsx')
 const { loadModelCatalog, __resetModelCatalogForTests } = require('../../src/services/modelCatalog.js')
 const { statusSentence } = require('../../src/utils/sessionStatus.js')
 
@@ -70,11 +73,15 @@ const messagesOf = (events) => events.flatMap(e => messagesOfEvent(e) || [])
 
 function show({ model = 'default', running = true, events = [] } = {}) {
   mockCurrentModel = model
-  const hook = {
-    allProjectStates: { 'office-server:p': { currentSession: running ? { session_id: 'sess-1', model } : null, sessionStatus: running ? 'active' : 'idle', messages: messagesOf(events) } },
-    serverStatuses: { [SERVER]: { status: 'connected' } }
+  mockUnified = {
+    session_id: running ? 'sess-1' : null, joinRunning: jest.fn(), messages: messagesOf(events), isStreaming: false, error: null,
+    sessionState: running ? 'ready' : 'connected', viewState: running ? 'active' : 'idle',
+    streamingMessageId: null, streamingContent: '', streamingType: null, usage: null,
+    reconnect: jest.fn(), disconnect: jest.fn(), startSession: jest.fn(), sendMessage: jest.fn(), cancelPrompt: jest.fn(),
+    stopSession: jest.fn(), setEffort: jest.fn(), clearError: jest.fn(), clearMessages: jest.fn(),
+    checkResumable: jest.fn(async () => false), loadOlder: jest.fn(), registerStreamingAnnouncer: jest.fn(), unregisterStreamingAnnouncer: jest.fn()
   }
-  render(<FluentProvider theme={webLightTheme}><RootSessionUI projectId="office-server:p" hook={hook} serverUrl={SERVER} /></FluentProvider>)
+  render(<FluentProvider theme={webLightTheme}><SessionView projectId="office-server:p" sessionType="claude" serverUrl={SERVER} serverConnectionStatus="connected" updateProjectState={() => {}} /></FluentProvider>)
   return {
     placeholder: mockEditor.placeholder,
     boxName: mockEditor.ariaLabel,

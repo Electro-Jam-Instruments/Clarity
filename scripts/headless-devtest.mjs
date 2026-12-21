@@ -231,8 +231,7 @@
 //   taskreread  a sub-agent's tasks are said once: while one runs on a slow link,
 //          a reload, a socket drop and rejoin, and a switch away and back; no
 //          task said before is said again, new ones are, nothing hidden is
-//          said; the reload and drop again with the history one frame per
-//          event, as 0.8.21 sent it; then background sub-agents: one with no
+//          said; then background sub-agents: one with no
 //          row (its launch not in the list) is never said, and with sub-agents
 //          hidden nothing of them is (fake CLI, free)
 //   disconnectjam  Brett's 2026-11-18 sequence on one unlocked server, each
@@ -343,7 +342,7 @@ const projectsJson = path.join(ROOT, 'projects.json')
 const LOCKED_PROJECTS = [
   { project_id: 'locked-lab', name: 'Locked Lab', relative_path: './locked-lab', bridge: 'direct', model: 'claude-haiku-4-5-20251001',
     skip_permissions: false, continue: false, cli_args: ['--permission-mode', 'dontAsk', '--strict-mcp-config'] },
-  // One that must be REFUSED: a cli_args value with a space in it.
+  // One whose cli_args value has a space in it: it starts, the value passed as ONE argument (Brett, 2026-12-21).
   { project_id: 'locked-bad', name: 'Locked Bad', relative_path: './locked-lab', bridge: 'direct', model: 'claude-haiku-4-5-20251001',
     skip_permissions: false, cli_args: ['--settings', 'C:/Program Files/x.json'] }
 ]
@@ -1339,7 +1338,7 @@ async function lockedLaunch() {
   const LOCKED = 'locked-lab'
   const BAD = 'locked-bad'
   const cfg = JSON.parse(fs.readFileSync(projectsJson, 'utf-8'))
-  // Exactly as seeded (another mode may have changed them): Locked Lab, and Locked Bad to be refused.
+  // Exactly as seeded (another mode may have changed them): Locked Lab, and Locked Bad with a spaced argument.
   cfg.projects = cfg.projects.filter(p => p.project_id !== LOCKED && p.project_id !== BAD).concat(LOCKED_PROJECTS)
   fs.writeFileSync(projectsJson, JSON.stringify(cfg, null, 2))
 
@@ -1353,7 +1352,10 @@ async function lockedLaunch() {
   } catch { /* nothing saved */ }
 
   // The fake answers "echo: <the message>", so a reply is known to be this one.
-  const { ok } = await startStack({ env: { FAKE_CLI_ECHO: '1' } })
+  // The fake writes each launch's argv here, one JSON array a line.
+  const argvFile = path.join(LOGS, 'fake-argv.jsonl')
+  try { fs.rmSync(argvFile) } catch { /* none yet */ }
+  const { ok } = await startStack({ env: { FAKE_CLI_ECHO: '1', FAKE_CLI_ARGV_FILE: argvFile } })
   if (!ok) throw new Error('stack did not come up')
   const s = await socketClient()
 
@@ -1377,12 +1379,17 @@ async function lockedLaunch() {
   say(`  no --continue (despite resume mode): ${noContinue}`)
   say(`  cli_args appended last, in order: ${flagsLast}`)
 
-  say('STEP 3 — a malformed restriction must REFUSE to start, not launch unrestricted')
-  const bad = await startSession(s, BAD, { prompt: 'Reply with exactly: SHOULD NOT RUN' })
-  const refused = !!bad?.error
-  say(`  refused: ${refused} — ${String(bad?.error || '').slice(0, 200)}`)
-  const badLaunched = launchLines(fs.readFileSync(path.join(LOGS, 'server.log'), 'utf-8')).some(l => l.includes('Program'))
-  say(`  it never reached a launch: ${!badLaunched}`)
+  say('STEP 3 — a cli_args value with a space: it starts, the value is ONE argument, and the lock holds')
+  const bad = await startSession(s, BAD, { prompt: 'Reply with exactly: SPACED' })
+  const spacedStarted = !!(bad?.session_id && !bad.error)
+  say(`  started: ${spacedStarted}${bad?.error ? ' — ' + String(bad.error).slice(0, 200) : ''}`)
+  await until(() => fs.existsSync(argvFile) && fs.readFileSync(argvFile, 'utf-8').includes('--settings'), 30000, 'the spaced launch').catch(e => say(`  ${e.message}`))
+  const launches = fs.existsSync(argvFile) ? fs.readFileSync(argvFile, 'utf-8').split(/\r?\n/).filter(Boolean).map(l => JSON.parse(l)) : []
+  const spaced = launches.find(a => a.includes('--settings')) || []
+  const spacedIntact = spaced[spaced.indexOf('--settings') + 1] === 'C:/Program Files/x.json'
+  const spacedNoBypass = spaced.length > 0 && !spaced.includes('--dangerously-skip-permissions')
+  say(`  argv: ${JSON.stringify(spaced)}`)
+  say(`  the spaced value is one argument: ${spacedIntact}; no --dangerously-skip-permissions: ${spacedNoBypass}`)
 
   s.close()
 
@@ -1426,7 +1433,7 @@ async function lockedLaunch() {
   say(`  still no --continue: ${stillNoContinue}; still no bypass flag: ${stillLocked}`)
   s2.close()
 
-  const pass = !!(r?.session_id && !r.error) && replied && noBypass && noContinue && flagsLast && refused && !badLaunched &&
+  const pass = !!(r?.session_id && !r.error) && replied && noBypass && noContinue && flagsLast && spacedStarted && spacedIntact && spacedNoBypass &&
     resumed && usedResume && stillNoContinue && stillLocked && remembered
   say(`LOCKED LAUNCH RESULT: ${pass ? 'PASS' : 'FAIL'}`)
 }
@@ -1984,7 +1991,8 @@ async function workingCheck() {
   const second = await statusWords()
   say('  after a reload: ' + second)
   page.close()
-  const ready = (w) => /, ready,/.test(w || '') && !/working/i.test(w || '')
+  // The sentence opens with the state: "Session status: Ready, Crash Lab, Claude Code, ..."
+  const ready = (w) => /^Session status: Ready,/.test(w || '') && !/working/i.test(w || '')
   say('WORKING RESULT: ' + (ready(first) && ready(second) ? 'PASS' : 'FAIL'))
 }
 
@@ -10729,7 +10737,7 @@ async function orderedLoadCheck() {
       if (f?.kind !== 'event' || !Array.isArray(f.body)) return
       const [name, data] = f.body
       if (asks && /join-project$|get-history$/.test(name)) asks.push(`${name} ${keyOf.get(data?.project_id) || data?.project_id}`)
-      if (name === 'join-project' || name === 'unified:join-project') {
+      if (name === 'unified:join-project') {
         const j = { name: keyOf.get(data.project_id) || data.project_id, kind: name, history: !!data.with_history, sent: p.timestamp, answered: null }
         joins.push(j)
         if (f.id) asked.set(`${p.requestId}:${f.ns}:${f.id}`, j)
@@ -10955,8 +10963,8 @@ async function slowLoadCheck() {
   const net = { requests: 0, byType: {}, http_bytes: 0, sockets: 0, frames_in: 0, frames_out: 0, ws_bytes_in: 0, ws_bytes_out: 0, events: {}, urls: {} }
   const types = new Map()
   const acks = new Map()   // `${requestId}:${ns}:${id}` -> the event it answers
-  // Each session's newest page, by project: its session-history (Claude) or its
-  // join's answer (ACP) - the background pages are every one but the open session's.
+  // Each session's newest page, by project: its join's answer - the background
+  // pages are every one but the open session's.
   const pages = {}
   const frame = (payload) => {
     const m = /^4([23])(\/[^,]*,)?(\d*)([\s\S]*)$/.exec(payload)
@@ -10991,7 +10999,7 @@ async function slowLoadCheck() {
       const f = frame(data)
       const asked = f.kind === 'ack' ? acks.get(`${p.requestId}:${f.ns}:${f.id}`) : null
       const k = f.kind === 'event' ? f.name : f.kind === 'ack' ? `answer to ${asked?.name || '?'}` : 'engine.io'
-      const pageOf = f.name === 'session-history' ? f.project : asked?.name === 'unified:join-project' ? asked.project : null
+      const pageOf = asked?.name === 'unified:join-project' ? asked.project : null
       if (pageOf) pages[pageOf] = (pages[pageOf] || 0) + bytes
       net.events[k] = net.events[k] || { n: 0, bytes: 0 }
       net.events[k].n++
@@ -11075,10 +11083,6 @@ async function slowLoadCheck() {
  * the start), new tasks ARE still said after each, the finish is said once,
  * and nothing hidden (HIDDEN- in the fake's thinking, tool calls and the
  * sub-agent's own narration) is ever said.
- * Then the reload and the reconnect again, with the history as 0.8.21 sent it:
- * one socket message per event (Brett's build). The page splits the one
- * session-history message into a session-output frame per event, each taken
- * on its own, as frames arriving one by one over a slow link are.
  * Then the reconnect and the reload once more, when the sub-agent has run past
  * the newest page (its launch older than the page a join gets).
  * Last, ONLY WHAT IS SHOWN IS SAID (Brett, live): two background sub-agents
@@ -11109,26 +11113,9 @@ async function taskRereadCheck() {
     for (const k of Object.keys(localStorage)) if (k.startsWith('showSubagents:')) localStorage.removeItem(k)
     window.__sockets = []
     const RealSocket = window.WebSocket
-    // As 0.8.21 sent a history (sessionStorage __oldWire): one frame per event, every frame in order, each on its own.
-    const oldWire = sessionStorage.getItem('__oldWire') === '1'
-    const realOnMessage = Object.getOwnPropertyDescriptor(RealSocket.prototype, 'onmessage')
     window.WebSocket = function (url, protocols) {
       const ws = new RealSocket(url, protocols)
       window.__sockets.push(ws)
-      if (oldWire) {
-        let handler = null
-        let chain = Promise.resolve()
-        const later = (fn) => { chain = chain.then(() => new Promise(r => setTimeout(() => { fn(); r() }, 5))) }
-        Object.defineProperty(ws, 'onmessage', { configurable: true, get: () => handler, set: (h) => {
-          handler = h
-          realOnMessage.set.call(ws, (ev) => {
-            const d = ev.data
-            if (typeof d === 'string' && d.startsWith('42["session-history"')) {
-              for (const e of JSON.parse(d.slice(2))[1].events) later(() => handler && handler({ data: '42' + JSON.stringify(['session-output', e]) }))
-            } else later(() => handler && handler(ev))
-          })
-        } })
-      }
       return ws
     }
     Object.assign(window.WebSocket, RealSocket)
@@ -11200,9 +11187,6 @@ async function taskRereadCheck() {
     await sleep(2000)
     await v.open(PROJECT)
   })
-  await page.evaluate(`sessionStorage.setItem('__oldWire', '1')`)
-  await run('reload, 0.8.21 wire', reload)
-  await run('reconnect, 0.8.21 wire', reconnect)
   // A PAGE PAST ITS LAUNCH (2026-11-22). The newest page a join gets is
   // HISTORY_PAGE (50) events, three a task here: once the sub-agent has run
   // about 17 tasks its launch - the row its tasks belong to - is older than that
@@ -11274,7 +11258,7 @@ async function taskRereadCheck() {
   await stopOwned(['edge-headless'])
   await fleet.close()
   const phasesOk = phases.every(p => p.again.length === 0 && p.fresh.length >= 2 && !p.error)
-  const pass = phases.length === 7 &&   // reload, reconnect, switch; both again on the 0.8.21 wire; both again a page past the launch
+  const pass = phases.length === 5 &&   // reload, reconnect, switch; both again a page past the launch
     phasesOk && notRising.length === 0 && running === 1 && finished === 1 && hidden.length === 0 && bgOk
   say(`TASKREREAD RESULT: ${pass ? 'PASS' : 'FAIL'} (${phases.map(p => `${p.name}: ${p.again.length} said again, ${p.fresh.length} new`).join('; ')}; counts rising ${notRising.length === 0}; Running ${running}; finish ${finished}; hidden said ${hidden.length}; background: no-row agent said ${bg.orphanSaid.length}, hidden sub-agents said ${bg.hiddenSaid.length}, shown agent said ${bg.launchSaid.length})`)
 }
@@ -11325,17 +11309,17 @@ async function slowLinkCheck() {
         const entry = [Date.now(), 'websocket ' + String(url).split(':3003')[1].split('?')[0] + ' opened', null]
         window.__rail.fetches.push(entry)
         ws.addEventListener('open', () => { entry[2] = Date.now() })
-        // Every socket.io request to B ("42<id>[event") and when its answer ("43<id>") came.
+        // Every socket.io request to B ("42/ns,<id>[event") and when its answer ("43/ns,<id>") came.
         window.__rail.emits = window.__rail.emits || []
         const realSend = ws.send.bind(ws)
         ws.send = (data) => {
-          const m = typeof data === 'string' && /^42(\\d+)\\["([^"]+)"/.exec(data)
-          if (m) window.__rail.emits.push({ id: m[1], event: m[2], at: Date.now(), answered: null })
+          const m = typeof data === 'string' && /^42(\\/[^,]*,)?(\\d+)\\["([^"]+)"/.exec(data)
+          if (m) window.__rail.emits.push({ id: (m[1] || '/') + m[2], event: m[3], at: Date.now(), answered: null })
           return realSend(data)
         }
         ws.addEventListener('message', (e) => {
-          const m = typeof e.data === 'string' && /^43(\\d+)/.exec(e.data)
-          const x = m && window.__rail.emits.find(x => x.id === m[1] && !x.answered)
+          const m = typeof e.data === 'string' && /^43(\\/[^,]*,)?(\\d+)/.exec(e.data)
+          const x = m && window.__rail.emits.find(x => x.id === (m[1] || '/') + m[2] && !x.answered)
           if (x) x.answered = Date.now()
         })
       }
@@ -11403,12 +11387,12 @@ async function slowLinkCheck() {
     boxAtSend = JSON.parse(await inViewBox())
   }
   const inViewBox = () => v.inView(`const ed = view.querySelector('[contenteditable=true]')
-    const sent = (window.__rail.emits || []).filter(x => x.event === 'send-input').pop()
+    const sent = (window.__rail.emits || []).filter(x => x.event === 'unified:send-message').pop()
     return JSON.stringify({ box: ed ? ed.innerText.trim() : null, readAt: Date.now(), sentAt: sent ? sent.at : null, answeredAt: sent ? sent.answered : null })`)
   await step('send to Echo B', sendAndReadBox, async () => (await replies()) > had && (await v.rows()).some(r => r.includes('SLOW-ONE')) && /Ready/.test(await v.status()))
   // By order: empty when read; the answer had not come then; it came after.
   const answer = boxAtSend && boxAtSend.sentAt
-    ? JSON.parse(await page.evaluate(`JSON.stringify((window.__rail.emits || []).find(x => x.event === 'send-input' && x.at === ${boxAtSend.sentAt}) || null)`))
+    ? JSON.parse(await page.evaluate(`JSON.stringify((window.__rail.emits || []).find(x => x.event === 'unified:send-message' && x.at === ${boxAtSend.sentAt}) || null)`))
     : null
   const boxEmptyFirst = !!boxAtSend && boxAtSend.box === '' && boxAtSend.answeredAt === null &&
     !!answer && answer.answered !== null && answer.answered > boxAtSend.readAt

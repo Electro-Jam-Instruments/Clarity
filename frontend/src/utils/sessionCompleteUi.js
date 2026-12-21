@@ -1,8 +1,8 @@
 /**
- * Session-complete UI helpers — Claude CLI RootSessionUI parity for ACP UIs
- * (Copilot + Grok via CopilotSessionUI).
+ * Session-complete UI helpers — what a finished turn shows and says
+ * (Copilot + Grok via SessionView).
  *
- * Claude CLI path (RootSessionUI):
+ * Claude CLI path (the old Claude view):
  *  1. On SESSION:session_result (turn stop), TTS speaks a SHORT summary
  *     (readingMode 'summary' = first lines / up to a header) + "Session complete"
  *     so background sessions stay audible without a long read.
@@ -37,7 +37,7 @@ export function normalizeForSessionCompleteComparison(text) {
 
 /**
  * Build the TTS / SR announcement for a session_result message.
- * Mirrors RootSessionUI handleMessageAnnounce session_result branch.
+ * The session_result branch of the reading path.
  *
  * @param {string} fullText - Full session_result body (also used for prompt copy)
  * @param {string|null} lastAssistantNormalized - Prior assistant_text if already spoken

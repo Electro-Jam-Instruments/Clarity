@@ -1,8 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import TreeView from './TreeView'
 import Sidebar from './Sidebar'
-import RootSessionUI from './RootSessionUI'
-import CopilotSessionUI from './CopilotSessionUI'
+import SessionView from './SessionView'
 import { announce as announceToLiveRegion, clear as clearLiveRegion, setActiveSession } from '../services/liveRegion'
 import SettingsUI from './SettingsUI'
 import { PairBrowserDialog } from './pairing/PairBrowserDialog.jsx'
@@ -12,7 +11,6 @@ import SessionContextMenu from './SessionContextMenu'
 import ServerContextMenu from './ServerContextMenu'
 import ActiveSessionsMenu from './ActiveSessionsMenu'
 import { APP_VERSION } from '../services/appVersion.js'
-import { START_NEW_PROMPT, RESUME_PROMPT } from '../config/sessionPrompts.js'
 
 import { RemoveProjectDialog } from './dialogs/RemoveProjectDialog'
 import { DeleteProjectDialog } from './dialogs/DeleteProjectDialog'
@@ -20,7 +18,7 @@ import { AddProjectDialog } from './dialogs/AddProjectDialog'
 import { FocusTraceDialog } from './dialogs/FocusTraceDialog'
 import { installFocusTrace } from '../services/focusTrace.js'
 import { UpdateNotification } from './UpdateNotification'
-import useClaudeCodeSession from '../hooks/useClaudeCodeSession'
+import useServerConnections from '../hooks/useServerConnections'
 import { useUpdateCheck } from '../hooks/useUpdateCheck'
 import { useMultiServerManager } from '../hooks/useMultiServerManager'
 import { useServerViewLog } from '../hooks/useServerViewLog.js'
@@ -31,8 +29,8 @@ import { Navigation24Regular, Settings24Regular } from '@fluentui/react-icons'
 import { getApiBase } from '../config/api'
 import { getServerKey } from '../config/serverKeys.js'
 import { logger, LOG_CATEGORIES } from '@shared/utils/logging/logger.js'
-import { DEFAULT_ACP_SESSION_TYPE, getAgentDisplayName } from '@shared/config/sessionTypes.js'
-import { isAcpSessionTypeOn, isKnownSessionTypeOn } from '../services/pluginSessionTypes.js'
+import { getAgentDisplayName } from '@shared/config/sessionTypes.js'
+import { isKnownSessionTypeOn } from '../services/pluginSessionTypes.js'
 import AgentUnavailable from './AgentUnavailable'
 import { serverRefusal } from '@shared/config/serverState.js'
 import { clearDraft } from '../utils/sessionStorage.js'
@@ -176,20 +174,15 @@ export const AppWithSidebar = () => {
     }
   }, [primaryServerUrl, currentServerUrl])
 
-  // MULTI-PROJECT: Single shared hook for ALL projects
-  // CRITICAL: This is the ONLY hook instance - shared by all RootSessionUI components
-  // One socket connection joins multiple rooms for perfect isolation via Socket.IO rooms
-  // This pattern eliminates cross-contamination and simplifies state management
-  // Pass selectedItem as activeProjectId so hook knows which session is currently visible
-  // This prevents marking the active session as "unread" when new messages arrive
+  // THE PAGE'S SERVER CONNECTIONS (server-wide events) and the rail's state of
+  // every project. Each session view runs its own session (SessionView).
   const activeProjectId = (selectedItem === 'settings') ? null : selectedItem
-  // Which server each project is on, as the rail shows it: the hook reads it
-  // here for every join, send, stop and rejoin, never from a copy of its own.
+  // Which server each project is on, as the rail shows it.
   const projectServers = useMemo(
     () => new Map(multiServerProjects.map(p => [p.composite_key || p.project_id, p.server_url])),
     [multiServerProjects])
   const serverOfProject = useCallback((key) => projectServers.get(key) || null, [projectServers])
-  const sharedHook = useClaudeCodeSession(currentServerUrl, null, null, activeProjectId, serverOfProject)
+  const sharedHook = useServerConnections(currentServerUrl, serverOfProject)
   closeOtherWireRef.current = (url) => sharedHook.cleanupServerResources?.(url, serverStatus[url]?.server_id)
 
   // Update check - calls /api/updates on mount, dismissible per-version
@@ -197,7 +190,7 @@ export const AppWithSidebar = () => {
 
   // Extract allProjectStates and connection info for building tree items
   // serverStatuses: live socket connection status per server (updates on disconnect/reconnect)
-  const { allProjectStates, joinProjectRoom, initializeProjectStates, connectionStatus, updateProjectState, serverStatuses, connectServer, disconnectServer } = sharedHook
+  const { allProjectStates, initializeProjectStates, updateProjectState, serverStatuses, connectServer, disconnectServer } = sharedHook
   // What this page sees of its servers, in its server's log as it changes.
   useServerViewLog({ servers, serverStatus, socketStatuses: serverStatuses, app_version: APP_VERSION })
 
@@ -832,20 +825,14 @@ export const AppWithSidebar = () => {
   // first. These two run before the joins below, so the first pick knows both.
   useEffect(() => { loadQueue.setFront(activeProjectId) }, [activeProjectId])
   useEffect(() => {
-    loadQueue.setOrder(treeItems.filter(i => i.type === 'cli-session' || i.type === 'copilot-session').map(i => i.id))
+    loadQueue.setOrder(treeItems.filter(i => i.type === 'session').map(i => i.id))
   }, [treeItems])
 
-  // Every Claude project's room is joined, with its newest page of messages;
-  // the queue decides when each join goes. ACP views ask through the same queue
-  // (useUnifiedSession). Every project gets a state entry first, in one render.
+  // Every project gets a rail entry, in one render. Each session view joins
+  // its own session through the load queue (useUnifiedSession).
   useEffect(() => {
     if (projects.length === 0) return
     initializeProjectStates(projects.map(p => ({ compositeKey: p.composite_key || p.project_id })))
-    for (const project of projects) {
-      const type = project.session_type
-      if (type && type !== 'claude') continue
-      joinProjectRoom(project.project_id, project.server_id, project.working_dir)
-    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projects])
 
@@ -944,27 +931,13 @@ export const AppWithSidebar = () => {
     }
   }
 
-  // Resolve project state with key-mismatch tolerance.
-  // Tree items always use composite keys ("serverId:projectId"), but state is
-  // sometimes stored under just the raw project id when buildCompositeKey() in
-  // useClaudeCodeSession runs before entry.serverId has been populated (race).
-  // Try composite key first, then fall back to the raw part after the colon.
-  const resolveProjectState = (targetId) => {
-    if (!targetId) return null
-    const direct = allProjectStates[targetId]
-    if (direct) return direct
-    if (targetId.includes(':')) {
-      const rawId = targetId.split(':').slice(1).join(':')
-      return allProjectStates[rawId] || null
-    }
-    return null
-  }
+  // A project's rail state, by its composite key (serverId:projectId).
+  const resolveProjectState = (targetId) => (targetId && allProjectStates[targetId]) || null
 
   // Map technical states to simple user state (MULTI-PROJECT)
   const getUserState = () => {
     if (!contextMenuTargetId) return 'waiting'
 
-    // Get project state from allProjectStates (with key-mismatch tolerance)
     const projectState = resolveProjectState(contextMenuTargetId)
     if (!projectState) return 'waiting'
 
@@ -993,29 +966,6 @@ export const AppWithSidebar = () => {
     // the disconnected one (Reconnect/Stop) — leaving a screen-reader user with no Reconnect.
     if (isDisconnected) {
       return 'disconnected'
-    }
-
-    // disconnected: WebSocket closed but CLI session still running (user disconnected intentionally)
-    // Check if there's a stored session ID (meaning CLI is still running).
-    // Also handle the raw-projectId fallback used elsewhere for key-mismatch tolerance.
-    const rawIdForStorage = contextMenuTargetId.includes(':')
-      ? contextMenuTargetId.split(':').slice(1).join(':')
-      : null
-    const storedSessionId =
-      sessionStorage.getItem(`claudeSessionId_${contextMenuTargetId}`)
-      || (rawIdForStorage && sessionStorage.getItem(`claudeSessionId_${rawIdForStorage}`))
-    if (connectionStatus === 'disconnected' && sessionStatus === 'idle' && storedSessionId) {
-      return 'disconnected'
-    }
-
-    // ZOMBIE-SESSION RECOVERY: After a clarity-server restart, the in-memory
-    // session map is wiped so the server never re-emits 'session-started' for
-    // CLI processes that survived. The frontend's sessionStatus stays 'idle'
-    // even though the user is actively chatting with the session. If we have a
-    // stored sessionId AND the websocket is up, treat it as a live session
-    // ('connected') instead of falling through to the waiting menu.
-    if (connectionStatus === 'connected' && sessionStatus === 'idle' && storedSessionId) {
-      return 'connected'
     }
 
     // waiting: No session running
@@ -1057,11 +1007,11 @@ export const AppWithSidebar = () => {
     return 'waiting'
   }
 
-  // Helper: Get ACP session ref for context menu operations
-  const getCopilotRef = (itemId) => {
-    const project = findProjectById(itemId)
-    if (!isAcpSessionTypeOn(project?.session_type, project?.server_id)) return null
-    return projectRefsMap.current[itemId]
+  // The session view of a project, for the context menu; none for an agent
+  // its server does not have.
+  const getSessionRef = (itemId) => {
+    const view = projectRefsMap.current[itemId]
+    return view?.isSessionView ? view : null
   }
 
   // Handle context menu
@@ -1086,15 +1036,8 @@ export const AppWithSidebar = () => {
 
   // Helper: Get project state for context menu target
   // MULTI-SERVER: contextMenuTargetId IS the composite key, use it directly
-  // allProjectStates is keyed by composite key (serverId:projectId), but uses
-  // resolveProjectState to tolerate the buildCompositeKey serverId race.
   const getTargetProjectState = () => {
     return resolveProjectState(contextMenuTargetId)
-  }
-
-  // Helper: Get the real project_id for context menu operations
-  const getTargetProjectId = () => {
-    return getProjectIdFromItemId(contextMenuTargetId)
   }
 
   // Helper: Get the server_id for context menu operations
@@ -1140,32 +1083,10 @@ export const AppWithSidebar = () => {
     setContextMenuOpen(false)
     if (!contextMenuTargetId) return
 
-    // Copilot session: use ref methods
-    const copilotRef = getCopilotRef(contextMenuTargetId)
-    if (copilotRef?.isCopilotSession) {
-      setSelectedItem(contextMenuTargetId)
-      await copilotRef.startNewSession()
-      return
-    }
-
-    const projectState = getTargetProjectState()
-    if (!projectState) return
-
-    const projectId = getTargetProjectId()
-    const serverId = getTargetServerId()
-
-    // Use the project's current working directory
-    const workingDir = projectState.currentWorkingDir
-    if (!workingDir) {
-      logger.error(LOG_CATEGORIES.SESSION_LIFECYCLE, 'session_lifecycle.no_working_dir', 'No working directory available', { project_id: projectId })
-      return
-    }
-
-    // Switch to target project visually (use composite key for UI)
+    const view = getSessionRef(contextMenuTargetId)
+    if (!view) return
     setSelectedItem(contextMenuTargetId)
-
-    // Start session for the target project (use project_id and server_id for hook)
-    await sharedHook.startSession(workingDir, START_NEW_PROMPT, 'fresh', projectId, serverId)
+    await view.startNewSession()
   }
 
   const handleResumeSession = async () => {
@@ -1173,33 +1094,10 @@ export const AppWithSidebar = () => {
     setContextMenuOpen(false)
     if (!contextMenuTargetId) return
 
-    // Copilot session: resume via --continue flag
-    const copilotRef = getCopilotRef(contextMenuTargetId)
-    if (copilotRef?.isCopilotSession) {
-      setSelectedItem(contextMenuTargetId)
-      await copilotRef.resumeSession()
-      return
-    }
-
-    const projectState = getTargetProjectState()
-    if (!projectState) return
-
-    const projectId = getTargetProjectId()
-    const serverId = getTargetServerId()
-    const workingDir = projectState.currentWorkingDir
-    if (!workingDir) {
-      logger.error(LOG_CATEGORIES.SESSION_LIFECYCLE, 'session_lifecycle.no_working_dir_resume', 'No working directory available', { project_id: projectId })
-      return
-    }
-
-    logger.info(LOG_CATEGORIES.SESSION_LIFECYCLE, 'session_lifecycle.resuming', '🔄 Resuming session', { working_dir: workingDir, project_id: projectId })
-
-    // Switch to target project visually (use composite key for UI)
+    const view = getSessionRef(contextMenuTargetId)
+    if (!view) return
     setSelectedItem(contextMenuTargetId)
-
-    // Resume session for the target project (use project_id and server_id for hook)
-    await sharedHook.startSession(workingDir, RESUME_PROMPT, 'resume', projectId, serverId)
-    logger.info(LOG_CATEGORIES.SESSION_LIFECYCLE, 'session_lifecycle.session_resumed', '✅ Session resumed')
+    await view.resumeSession()
   }
 
   const handleStopSession = async () => {
@@ -1207,29 +1105,13 @@ export const AppWithSidebar = () => {
     if (!contextMenuTargetId) return
 
     const serverId = getTargetServerId()
-    const copilotRef = getCopilotRef(contextMenuTargetId)
-    if (copilotRef?.isCopilotSession) {
-      // ACP (Codex, Grok, Copilot): stopped through its own view.
-      skipAutoFocusRef.current = true
-      setSelectedItem(contextMenuTargetId)
-      announce(stopWords(await copilotRef.stopCopilotSession()))
-    } else {
-      const projectState = getTargetProjectState()
-      // Check if session is active (not just if currentSession exists)
-      if (!projectState || projectState.sessionStatus !== 'active') return
-
-      const projectId = getTargetProjectId()
-
-      // Skip auto-focus - context menu will restore focus to tree
-      skipAutoFocusRef.current = true
-
-      // Switch to target project visually (use composite key for UI)
-      setSelectedItem(contextMenuTargetId)
-
-      // Stop session for the target project (use project_id and server_id for hook),
-      // and say what the server answered - never "stopped" for a stop that failed.
-      announce(stopWords(await sharedHook.stopSession(projectId, serverId)))
-    }
+    const view = getSessionRef(contextMenuTargetId)
+    if (!view) return
+    // Stopped through its own view; what the server answered is said -
+    // never "stopped" for a stop that failed.
+    skipAutoFocusRef.current = true
+    setSelectedItem(contextMenuTargetId)
+    announce(stopWords(await view.stopSession()))
 
     // FOCUS FOLLOWS THE SESSION, for every agent (Brett, 2026-11-19: stopping
     // Grok's photo-sorter from its menu lost focus - the ACP branch returned before
@@ -1259,8 +1141,8 @@ export const AppWithSidebar = () => {
    *      agent cannot preserve the conversation — a Copilot session is not
    *      resumable as Grok — and leaving it running would strand a live agent
    *      under a project that no longer claims to be that type.
-   *   3. SAY WHAT HAPPENED. The whole view swaps component (RootSessionUI <->
-   *      CopilotSessionUI) and the session is gone. Silently re-rendering that
+   *   3. SAY WHAT HAPPENED. The view is replaced (a new agent) and the
+   *      session is gone. Silently re-rendering that
    *      is disorienting when you cannot see it, so both halves are spoken —
    *      including "the session was stopped", which is the destructive part.
    *
@@ -1322,12 +1204,6 @@ export const AppWithSidebar = () => {
     //    the new view could ask "what is running here?" while the old session
     //    was still dying, attach to it, and stall. It also did nothing for a
     //    session another machine was holding.
-    //
-    //    Only the Claude family is stopped from the client, because it is not
-    //    an ACP session and the server-side stopper does not own it.
-    if ((!current || current === 'claude') && wasRunning) {
-      await sharedHook.stopSession(project.project_id, project.server_id)
-    }
 
     // 3. Take the new config now rather than waiting on the file watcher, so the
     //    view has already swapped by the time the announcement is read.
@@ -1363,50 +1239,12 @@ export const AppWithSidebar = () => {
       return
     }
 
-    // Copilot session: stop then start new
-    const copilotRef = getCopilotRef(contextMenuTargetId)
-    if (copilotRef?.isCopilotSession) {
-      setSelectedItem(contextMenuTargetId)
-      clearDraft(contextMenuTargetId)
-      copilotRef.stopCopilotSession()
-      await copilotRef.startNewSession()
-      return
-    }
-
-    const projectState = getTargetProjectState()
-    const projectId = getTargetProjectId()
-    const serverId = getTargetServerId()
-    logger.log(LOG_CATEGORIES.SESSION_LIFECYCLE, 'session_lifecycle.restart_new', 'handleRestartNew', {
-      contextMenuTargetId,
-      project_id: projectId,
-      serverId,
-      projectState: !!projectState,
-      sessionStatus: projectState?.sessionStatus,
-      hasSession: !!projectState?.currentSession,
-      session_id: projectState?.currentSession?.session_id
-    })
-
-    // Check session is active AND has currentSession with sessionId
-    if (!projectState || projectState.sessionStatus !== 'active' || !projectState.currentSession) {
-      logger.log(LOG_CATEGORIES.SESSION_LIFECYCLE, 'session_lifecycle.restart_conditions_not_met', 'handleRestartNew: Conditions not met, returning early')
-      return
-    }
-
-    // Switch to target project visually (use composite key for UI)
+    const view = getSessionRef(contextMenuTargetId)
+    if (!view) return
     setSelectedItem(contextMenuTargetId)
-
-    // Clear saved draft when restarting fresh
     clearDraft(contextMenuTargetId)
-
-    // Restart session for the target project (use project_id and server_id for hook)
-    logger.log(LOG_CATEGORIES.SESSION_LIFECYCLE, 'session_lifecycle.calling_restart', 'handleRestartNew: Calling restartSession')
-    await sharedHook.restartSession(
-      projectState.currentSession.session_id,
-      START_NEW_PROMPT,
-      'fresh',
-      projectId,
-      serverId
-    )
+    view.stopSession()
+    await view.startNewSession()
   }
 
   const handleRestartResume = async () => {
@@ -1414,89 +1252,35 @@ export const AppWithSidebar = () => {
     setContextMenuOpen(false)
     if (!contextMenuTargetId) return
 
-    // Copilot session: restart with resume via --continue flag
-    const copilotRef = getCopilotRef(contextMenuTargetId)
-    if (copilotRef?.isCopilotSession) {
-      setSelectedItem(contextMenuTargetId)
-      clearDraft(contextMenuTargetId)
-      copilotRef.stopCopilotSession()
-      await copilotRef.resumeSession()
-      return
-    }
-
-    const projectState = getTargetProjectState()
-    // Check session is active AND has currentSession with sessionId
-    if (!projectState || projectState.sessionStatus !== 'active' || !projectState.currentSession) return
-
-    const projectId = getTargetProjectId()
-    const serverId = getTargetServerId()
-
-    // Switch to target project visually (use composite key for UI)
+    const view = getSessionRef(contextMenuTargetId)
+    if (!view) return
     setSelectedItem(contextMenuTargetId)
-
-    // Clear saved draft when restarting (resume also starts fresh prompt)
     clearDraft(contextMenuTargetId)
-
-    // Restart session for the target project (use project_id and server_id for hook)
-    await sharedHook.restartSession(
-      projectState.currentSession.session_id,
-      RESUME_PROMPT,
-      'resume',
-      projectId,
-      serverId
-    )
+    view.stopSession()
+    await view.resumeSession()
   }
 
   const handleCancelStartup = async () => {
     setContextMenuOpen(false)
     if (!contextMenuTargetId) return
 
-    // Copilot session: cancel = stop
-    const copilotRef = getCopilotRef(contextMenuTargetId)
-    if (copilotRef?.isCopilotSession) {
-      skipAutoFocusRef.current = true
-      setSelectedItem(contextMenuTargetId)
-      copilotRef.stopCopilotSession()
-      return
-    }
-
-    const projectState = getTargetProjectState()
-    // Check if session is starting/active (can be cancelled during startup)
-    if (!projectState || (projectState.sessionStatus !== 'starting' && projectState.sessionStatus !== 'active')) return
-
-    const projectId = getTargetProjectId()
-    const serverId = getTargetServerId()
-
-    // Skip auto-focus - context menu will restore focus to tree
+    // Cancelling a start is a stop.
+    const view = getSessionRef(contextMenuTargetId)
+    if (!view) return
     skipAutoFocusRef.current = true
-
-    // Switch to target project visually (use composite key for UI)
     setSelectedItem(contextMenuTargetId)
-
-    // Stop session for the target project (use project_id and server_id for hook)
-    await sharedHook.stopSession(projectId, serverId)
+    view.stopSession()
   }
 
   const handleDisconnect = async () => {
     setContextMenuOpen(false)
     if (!contextMenuTargetId) return
 
-    const copilotRef = getCopilotRef(contextMenuTargetId)
-    if (copilotRef?.isCopilotSession) {
-      skipAutoFocusRef.current = true
-      setSelectedItem(contextMenuTargetId)
-      copilotRef.disconnectCopilotSession()
-      return
-    }
-
-    // Skip auto-focus - context menu will restore focus to tree
+    const view = getSessionRef(contextMenuTargetId)
+    if (!view) return
     skipAutoFocusRef.current = true
-
-    // Switch to target project visually
     setSelectedItem(contextMenuTargetId)
-
-    // Disconnect this project's UI - contextMenuTargetId IS the composite key
-    sharedHook.disconnectSession(contextMenuTargetId)
+    view.disconnectSession()
   }
 
   const handleReconnect = async () => {
@@ -1509,11 +1293,9 @@ export const AppWithSidebar = () => {
     setSelectedItem(key)
 
     // Rejoin by project, with its history; the outcome is said once, here.
-    const copilotRef = getCopilotRef(key)
-    const result = copilotRef?.isCopilotSession
-      ? await copilotRef.reconnectCopilotSession()
-      : await sharedHook.reconnectSession(getTargetProjectId(), getTargetServerId())
-    announce(reconnectWords(name, result))
+    const view = getSessionRef(key)
+    if (!view) return
+    announce(reconnectWords(name, await view.reconnectSession()))
   }
 
   // Open voice settings panel for the context menu target project
@@ -1644,19 +1426,10 @@ export const AppWithSidebar = () => {
   const agentOp = async (key, op, mode = 'resume') => {
     const p = findProjectById(key)
     if (!p) throw new Error('not found')
-    const ref = getCopilotRef(key)
-    if (ref?.isCopilotSession) {
-      if (op !== 'start') ref.stopCopilotSession()
-      if (op !== 'stop') await (mode === 'new' ? ref.startNewSession() : ref.resumeSession())
-      return
-    }
-    const state = resolveProjectState(key)
-    const prompt = mode === 'new' ? START_NEW_PROMPT : RESUME_PROMPT
-    const how = mode === 'new' ? 'fresh' : 'resume'
-    if (op === 'stop') return sharedHook.stopSession(p.project_id, p.server_id)
-    if (op === 'restart' && state?.currentSession?.session_id) return sharedHook.restartSession(state.currentSession.session_id, prompt, how, p.project_id, p.server_id)
-    if (!state?.currentWorkingDir) throw new Error('no folder')
-    return sharedHook.startSession(state.currentWorkingDir, prompt, how, p.project_id, p.server_id)
+    const view = getSessionRef(key)
+    if (!view) throw new Error('not available')
+    if (op !== 'start') view.stopSession()
+    if (op !== 'stop') await (mode === 'new' ? view.startNewSession() : view.resumeSession())
   }
   const runGroup = async (op, mode = 'resume') => {
     setContextMenuOpen(false)
@@ -1973,12 +1746,10 @@ export const AppWithSidebar = () => {
             // Use composite_key for selection matching (same as tree item ID)
             const itemId = project.composite_key || project.project_id
             const isVisible = selectedItem === itemId
-            const isAcp = isAcpSessionTypeOn(project.session_type, project.server_id)
-            // A plugin's agent its server does not have: never shown as Claude Code.
+            // A plugin's agent its server does not have: never shown as another agent.
             const unavailable = !isKnownSessionTypeOn(project.session_type, project.server_id)
-            // Already known to be an ACP type when isAcp; the fallback only
-            // matters for the branch that does not render CopilotSessionUI.
-            const acpSessionType = isAcp ? project.session_type : DEFAULT_ACP_SESSION_TYPE
+            // No type is Claude Code.
+            const sessionType = project.session_type || 'claude'
 
             return (
               <div
@@ -2002,8 +1773,8 @@ export const AppWithSidebar = () => {
                     sessionName={project.name}
                     project={project}
                   />
-                ) : isAcp ? (
-                  <CopilotSessionUI
+                ) : (
+                  <SessionView
                     ref={el => {
                       if (el) {
                         projectRefsMap.current[itemId] = el
@@ -2022,44 +1793,7 @@ export const AppWithSidebar = () => {
                     serverProjectId={project.project_id}
                     serverConnectionStatus={serverStatuses?.[project.server_url || currentServerUrl]?.status || null}
                     updateProjectState={sharedHook.updateProjectState}
-                    sessionType={acpSessionType}
-                    savedModel={project.model || null}
-                    savedEffort={project.effort || null}
-                    onSaveSettings={(changes) => saveSettingsFor(project, changes)}
-                    onProviderChange={(next, model) => handleProviderChange(itemId, next, model)}
-                  />
-                ) : (
-                  <RootSessionUI
-                    ref={el => {
-                      if (el) {
-                        projectRefsMap.current[itemId] = el
-                      } else {
-                        delete projectRefsMap.current[itemId]
-                      }
-                    }}
-                    projectId={itemId}
-                    sessionName={project.name}
-                    hook={sharedHook}
-                    isVisible={isVisible}
-                    isProjectsLoading={projectsLoading}
-                    hasError={project.has_error}
-                    errorMessage={project.error_message}
-                    // Its server answers and will not take this browser or page: Send
-                    // stays pressable, and a press says why nothing was sent.
-                    serverRefusal={serverRefusal(serverStatuses?.[project.server_url]?.status, serverStatus[project.server_url])}
-                    // Another Clarity server on its machine runs it (rc20): the status and settings say so.
-                    elsewhere={project.elsewhere || null}
-                    serverProjectId={project.project_id}
-                    // The project's OWN server, not the primary one. This drives
-                    // both the model list and which agents the
-                    // menu offers and where a switch is written. Passing the
-                    // primary here meant a Claude Code project on a second box
-                    // was offered the PRIMARY box's agents while the switch was
-                    // written to the second box: it could offer Grok on a
-                    // machine with no Grok, and hide Codex on a machine that has
-                    // it. CopilotSessionUI above always had this right.
-                    serverName={project.server_name}
-                    serverUrl={project.server_url || currentServerUrl}
+                    sessionType={sessionType}
                     savedModel={project.model || null}
                     savedEffort={project.effort || null}
                     onSaveSettings={(changes) => saveSettingsFor(project, changes)}

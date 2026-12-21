@@ -21,7 +21,7 @@ let mockProps = null
 jest.mock('../../src/components/SessionUI', () => ({ SessionUI: (p) => { mockProps = p; return null } }))
 jest.mock('../../src/services/liveRegion', () => ({ resetForNewTurn: () => {}, announce: () => {} }))
 
-const { CopilotSessionUI } = require('../../src/components/CopilotSessionUI.jsx')
+const { SessionView } = require('../../src/components/SessionView.jsx')
 
 const hook = (over = {}) => ({
   session_id: null, messages: [], isStreaming: false, error: null, sessionState: 'ready', viewState: 'active',
@@ -35,7 +35,7 @@ const hook = (over = {}) => ({
 })
 
 const send = async () => {
-  render(<CopilotSessionUI projectId="laptop:lab" serverUrl="http://laptop:3001" sessionType="grok" updateProjectState={() => {}} />)
+  render(<SessionView projectId="laptop:lab" serverUrl="http://laptop:3001" sessionType="grok" updateProjectState={() => {}} />)
   await act(async () => { await mockProps.onSend(true); await new Promise(r => setTimeout(r, 0)) })
 }
 

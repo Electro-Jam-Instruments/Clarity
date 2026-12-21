@@ -3,7 +3,7 @@
  * (docs/research/011 §3.4, migration round 3, 2026-07-15).
  *
  * One machine per server connection:
- *  - useClaudeCodeSession's socket pool — one per pool entry (server URL),
+ *  - useServerConnections' socket pool — one per pool entry (server URL),
  *    the single home for what was the scattered `entry.status = ...` writes
  *  - useUnifiedSession — one for its /unified socket
  *

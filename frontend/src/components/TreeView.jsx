@@ -785,7 +785,7 @@ export const TreeView = forwardRef(({ items = [], selectedId, onSelect, onFocusC
   }
 
   // Helper to render a single leaf item (session or api-chat)
-  const isSessionItem = (type) => type === 'cli-session' || type === 'copilot-session'
+  const isSessionItem = (type) => type === 'session'
 
   // (A search shows a flat list: no rows inside rows there.)
   // `level` is given only for a group peeked outside its section (see
@@ -1314,7 +1314,7 @@ export const TreeView = forwardRef(({ items = [], selectedId, onSelect, onFocusC
         </div>
       )}
       {/* Search announcements use the global #sr-announcements live region
-          (same mechanism as RootSessionUI) so screen readers actually hear them */}
+          (same mechanism as the session view) so screen readers actually hear them */}
     </div>
   )
 })

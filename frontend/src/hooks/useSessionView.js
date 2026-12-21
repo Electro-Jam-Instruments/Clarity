@@ -11,7 +11,7 @@ import ttsManager from '../services/tts/TTSManager.js'
 
 /**
  * useSessionView — the ONE home for every session-wrapper concern that used to
- * be duplicated between RootSessionUI (Claude CLI) and CopilotSessionUI
+ * be duplicated between the old Claude-only view and SessionView
  * (ACP: Copilot + Grok). Research 006 H2: hoists inventory items A1–A16 plus
  * the resolved drifts D1/D2/D4/D6 (see src/reading/announceDecision.js header
  * for the full drift-resolution list).

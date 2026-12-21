@@ -2,9 +2,7 @@
  * sessionViewMachine — THE client session-view lifecycle table
  * (docs/research/011 §3.4, migration round 3, 2026-07-15).
  *
- * ONE definition for BOTH session families:
- *  - ACP (Copilot/Grok) via useUnifiedSession — one machine per ACP session
- *  - Claude via useClaudeCodeSession — one machine per project slot
+ * ONE definition, for every agent: useUnifiedSession, one machine per session
  *
  * States: idle | starting | active | turn | stopping | restarting | error |
  *         disconnected
@@ -195,7 +193,7 @@ export function createSessionViewMachine({ name = 'session-view', onIllegal } = 
 
 /**
  * ONE mapping from machine state → the sidebar's pinned sessionStatus
- * vocabulary for the ACP family (closes BUG-D2: CopilotSessionUI previously
+ * vocabulary for the ACP family (closes BUG-D2: SessionView previously
  * recomputed sessionStatus from sessionState+isStreaming with its own
  * vocabulary). The Claude family's sidebar consumes the machine states
  * verbatim (idle|starting|active|stopping|restarting|error), so it needs no

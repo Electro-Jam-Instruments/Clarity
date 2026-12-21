@@ -2,7 +2,7 @@
  * SHOW THINKING (Brett, 2026-10-31: "I don't want thinking text scrolling by").
  * The toolbar toggle hides thinking from the ear as well as the eye: a hidden
  * thinking message is not read; shown, it is read as before; other messages are
- * untouched. (Streamed thinking is held back by CopilotSessionUI's streaming
+ * untouched. (Streamed thinking is held back by SessionView's streaming
  * announcer; the list drops the rows - UnifiedMessageDisplay.)
  */
 import { describe, it, expect } from '@jest/globals'

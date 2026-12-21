@@ -5,7 +5,7 @@
 // Why this exists
 // ---------------
 // Connection behaviour is a property of the TRANSPORT, but it used to be owned by
-// the SESSION TYPE: useClaudeCodeSession and useUnifiedSession each passed their
+// the SESSION TYPE: useServerConnections and useUnifiedSession each passed their
 // own options to io() and each registered their own manager-level listeners. Two
 // consequences, both live bugs:
 //

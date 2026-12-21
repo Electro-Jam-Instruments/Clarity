@@ -1,6 +1,6 @@
 /**
- * Claude CLI session-complete contract (RootSessionUI) — pure helpers
- * used by CopilotSessionUI for Copilot + Grok ACP sessions.
+ * Session-complete contract — pure helpers
+ * used by SessionView for Copilot + Grok ACP sessions.
  */
 
 import {
@@ -10,7 +10,7 @@ import {
   getSessionCompletePromptBody
 } from '../../src/utils/sessionCompleteUi.js'
 
-describe('sessionCompleteUi (Claude CLI RootSessionUI parity)', () => {
+describe('sessionCompleteUi (every agent)', () => {
   describe('buildSessionCompleteAnnouncement', () => {
     it('speaks short summary + Completed for new content', () => {
       const body =

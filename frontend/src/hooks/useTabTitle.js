@@ -8,7 +8,7 @@
 // never disagree. Never announced: the title is read when the user asks for it.
 import { useEffect } from 'react'
 
-const SESSION_ROWS = new Set(['cli-session', 'copilot-session'])
+const SESSION_ROWS = new Set(['session'])
 
 /** "a - b - Clarity", skipping what is not known. */
 export const titleOf = (...names) => [...names.filter(Boolean), 'Clarity'].join(' - ')

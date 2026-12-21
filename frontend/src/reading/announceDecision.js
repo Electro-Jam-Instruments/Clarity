@@ -8,7 +8,7 @@
  * decision and the assistant_text ↔ session_result dedup bookkeeping.
  *
  * H2 (useSessionView) STATUS: the historical 'root' / 'copilot' variant split
- * is GONE. RootSessionUI (Claude CLI) and CopilotSessionUI (ACP: Copilot +
+ * is GONE. SessionView (every agent:
  * Grok) now share this ONE decision via useSessionView. Each drift documented
  * by the characterization fence (frontend/tests/messageReading/
  * announceDecision.test.js) was resolved DELIBERATELY:

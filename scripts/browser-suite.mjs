@@ -130,9 +130,9 @@ export const MODES_BY_AREA = {
     ['speechmatrix', 'ownecho', 'compacts', 'taskreread', 'song-sketch', 'voicetab', 'slowlink', 'orderedload'],
   'which pages a server takes - auth.js, requestGuard.js, allowedOrigins.js, localhostPeers.js, localTrust.js':
     ['localhostpeers', 'realorigins', 'failclosed', 'servedstrict', 'thisbrowser'],
-  'connections and loading - socketConnection.js, loadQueue.js, useClaudeCodeSession.js, useUnifiedSession.js, peerTransport.js':
+  'connections and loading - socketConnection.js, loadQueue.js, useServerConnections.js, useUnifiedSession.js, peerTransport.js':
     ['slowload', 'orderedload', 'slowlink', 'servedstrict', 'realorigins', 'ownecho', 'speechmatrix'],
-  'messages and the prompt box - components/messages/, PromptEditor.jsx, SessionUI.jsx, RootSessionUI.jsx, CopilotSessionUI.jsx':
+  'messages and the prompt box - components/messages/, PromptEditor.jsx, SessionUI.jsx, SessionView.jsx':
     ['smoke', 'scroll', 'upkey', 'msgkeys', 'msgmouse', 'finalize-focus', 'subagents', 'pastebuilt', 'icons', 'widths', 'actionrow', 'ownecho'],
   'settings, models and look - Settings/, ModelSwitcher.jsx, modelCatalog.js, theme and focus CSS':
     ['settingstabs', 'gearkey', 'settingsesc', 'reducedflash', 'focuscolor', 'focustrace', 'settings', 'voicetab', 'addproject', 'projectstree']

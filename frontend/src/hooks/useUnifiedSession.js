@@ -5,7 +5,7 @@
  * Outputs the same state shape expected by UnifiedMessageDisplay,
  * enabling reuse of all existing accessible UI components.
  *
- * State shape matches useClaudeCodeSession for UI compatibility:
+ * State shape:
  * - messages[]           - Normalized messages array (completed messages)
  * - streamingMessageId   - ID of the message currently being streamed
  * - streamingContent     - Accumulated text content for the streaming message
@@ -33,7 +33,7 @@ import { watchAck, connectionLostWords } from '../utils/socketAck.js';
 // machines are the single writers; the exposed `sessionState` string is a
 // pure PROJECTION into this hook's pinned vocabulary
 // ('disconnected' | 'connected' | 'starting' | 'ready' | 'streaming') so the
-// external contract (CopilotSessionUI + the useUnifiedSession fence) is
+// external contract (SessionView + the useUnifiedSession fence) is
 // unchanged. Transport states without a projection entry (connecting,
 // reconnecting, stopped) write nothing — exactly the sites that never wrote
 // sessionState before.
@@ -75,7 +75,7 @@ const VIEW_PROJECTION = {
 // announcer, so the blind user hears every phrase twice ("the same thing over and
 // over"). This module-level Map lets a remount REUSE the socket a prior mount
 // created instead of opening a duplicate — the ACP-family counterpart to
-// useClaudeCodeSession's globalSocketPool + globalCleanupTimeout hardening,
+// useServerConnections' globalSocketPool + globalCleanupTimeout hardening,
 // adapted to this hook's single-socket-per-project architecture.
 //
 // KEYED ON THE PROJECT, not the session (2026-08-02). The server now names each
@@ -129,7 +129,7 @@ function scheduleUnifiedDispose(key) {
 
 // HMR: when Vite hot-replaces this module, disconnect every registered socket so a
 // reload never strands the old module's live sockets (which would then double the
-// transcript AND the announcements). Mirrors useClaudeCodeSession's HMR dispose.
+// transcript AND the announcements). Mirrors useServerConnections' HMR dispose.
 // `import.meta.hot` is undefined under jest (see babel-plugin-import-meta), so this
 // block is inert in tests.
 if (import.meta.hot) {
@@ -255,7 +255,7 @@ export function useUnifiedSession({
   const streamingAnnouncerRef = useRef(null);   // callback(phrase, typeInfo)
   const announcedLengthRef = useRef(0);          // how much of streamingContentRef has been spoken
 
-  // CopilotSessionUI registers its voice-routed announcer here so the hook can
+  // SessionView registers its voice-routed announcer here so the hook can
   // speak phrases as they stream in, without going through React state.
   const registerStreamingAnnouncer = useCallback((callback) => {
     streamingAnnouncerRef.current = callback;
@@ -473,7 +473,7 @@ export function useUnifiedSession({
       // 2026-10-31: away from a Codex session overnight, Server-C showed it far
       // behind until a page refresh). It was restored only into an EMPTY view,
       // so everything said while this socket was down never arrived. The Claude
-      // family has always replaced on rejoin (useClaudeCodeSession markJoin).
+      // family has always replaced on rejoin (the old Claude hook's markJoin).
       // Only the newest page comes; the answer says where it sits.
       if (response.buffered_events?.length > 0 && (replaceShown || messagesRef.current.length === 0)) {
         showHistory(response.buffered_events, response);
@@ -613,7 +613,7 @@ export function useUnifiedSession({
 
     // BACK UP AFTER A RESTART: the server resumed its sessions, perhaps
     // after this client reconnected and was told nothing was running. Ask
-    // again. (useClaudeCodeSession says it once per server.)
+    // again. (useServerConnections says it once per server.)
     socket.on('sessions-restored', () => askInTurnRef.current());
 
     socket.on('disconnect', (reason) => {
@@ -669,7 +669,7 @@ export function useUnifiedSession({
       // Self-heal stale error: a live message proves the session is alive again,
       // so clear any error left over from a prior transient unified:error. This is
       // a no-op (no re-render) when error is already null. Fixes the sidebar getting
-      // stuck on 'error' (via CopilotSessionUI's error→sessionStatus mapping) after a
+      // stuck on 'error' (via SessionView's error→sessionStatus mapping) after a
       // failed tool/prompt, even when the session keeps working.
       setError(null);
       setTurnError(null);
@@ -1050,7 +1050,7 @@ export function useUnifiedSession({
   // a fresh one (a duplicate /unified socket = doubled announcements). Instead PARK
   // the socket in the module registry and DEFER its teardown one macrotask: a
   // synchronous remount reclaims it (connect() cancels the timer); a real unmount
-  // with no remount lets the timer close it. Mirrors useClaudeCodeSession's deferred
+  // with no remount lets the timer close it. Mirrors useServerConnections' deferred
   // globalCleanupTimeout. A user "Disconnect" does NOT come through here — that is
   // disconnect() above, a real immediate teardown.
   const releaseSocket = useCallback(() => {

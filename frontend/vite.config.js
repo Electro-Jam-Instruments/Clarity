@@ -32,7 +32,7 @@ function forceReloadPlugin() {
         normalizedFile.includes('/shared/') ||
         normalizedFile.includes('/components/messages/') ||
         normalizedFile.includes('AppWithSidebar') ||
-        normalizedFile.includes('RootSessionUI')
+        normalizedFile.includes('SessionView')
       ) {
         console.log('[vite] Force full reload for:', file)
         server.ws.send({ type: 'full-reload' })

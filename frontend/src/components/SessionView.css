@@ -1,7 +1,6 @@
-/* CopilotSessionUI Component Styles */
-/* Mirrors RootSessionUI layout for visual consistency */
+/* SessionView Component Styles */
 
-.copilot-session-container {
+.session-view-container {
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -13,13 +12,13 @@
 }
 
 /* Content wrapper - full width */
-.copilot-session-container > * {
+.session-view-container > * {
   width: 100%;
 }
 
 /* Responsive Design */
 @media (max-width: 480px) {
-  .copilot-session-container {
+  .session-view-container {
     padding: 0.5rem;
   }
 }

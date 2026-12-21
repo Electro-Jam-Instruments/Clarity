@@ -2,7 +2,7 @@
  * EVERY SOCKET TO A SERVER COMES BACK BY ONE PATH (outage and sleep, 2026-11-18).
  *
  * Brett works on laptops and phones that sleep. Once socket.io's retry budget
- * ran out (20 attempts, about ten minutes), only the Claude sockets were ever
+ * ran out (20 attempts, about ten minutes), only the server-wide sockets were ever
  * dialled again - by the browser's 'online' event and by the server menu's
  * Connect. An ACP session's /unified socket stayed closed until a page reload.
  *
@@ -39,12 +39,12 @@ jest.mock('../../src/services/liveRegion', () => ({ announce: jest.fn(), setActi
 
 import { io } from 'socket.io-client'
 import { useUnifiedSession, __resetUnifiedSocketRegistry } from '../../src/hooks/useUnifiedSession.js'
-import { useClaudeCodeSession } from '../../src/hooks/useClaudeCodeSession.js'
+import { useServerConnections } from '../../src/hooks/useServerConnections.js'
 import { loadQueue } from '../../src/services/loadQueue.js'
 
 const flush = () => act(async () => { await new Promise(r => setTimeout(r, 0)) })
 const acpOf = (server) => sockets.filter(s => s.target === `${server}/unified`).pop()
-const claudeOf = (server) => sockets.filter(s => s.target === server).pop()
+const pageOf = (server) => sockets.filter(s => s.target === server).pop()
 
 beforeEach(() => {
   sockets = []
@@ -54,7 +54,6 @@ beforeEach(() => {
     const s = makeSocket(target)
     s.emit.mockImplementation((event, data, ack) => {
       if (event === 'unified:join-project') queueMicrotask(() => ack({ ok: true, running: true, session_id: 'codex-1', buffered_events: [] }))
-      if (event === 'join-project') queueMicrotask(() => ack?.({ success: true, session_id: null }))
     })
     return s
   })
@@ -74,12 +73,10 @@ async function acpView(server, project = 'acp') {
   return hook
 }
 
-async function claudePage(server) {
-  const sid = new URL(server).hostname
-  const key = `${sid}:a`
-  const hook = renderHook(() => useClaudeCodeSession(server, null, null, key))
-  act(() => { hook.result.current.joinProjectRoom(key, sid, '/work/a') })
-  await up(claudeOf(server))
+// The page's own connection to the server (server-wide events).
+async function serverPage(server) {
+  const hook = renderHook(() => useServerConnections(server))
+  await up(pageOf(server))
   return hook
 }
 
@@ -123,38 +120,38 @@ describe('an ACP socket whose retries ran out', () => {
     expect(hook.result.current.viewState).toBe('active')
   })
 
-  it("is dialled again by the server menu's Connect, with the Claude socket", async () => {
+  it("is dialled again by the server menu's Connect, with the page's own socket", async () => {
     const S = 'http://office-server:3001'
-    const claude = await claudePage(S)
+    const page = await serverPage(S)
     await acpView(S)
     gaveUp(acpOf(S))
-    gaveUp(claudeOf(S))
+    gaveUp(pageOf(S))
 
-    act(() => { claude.result.current.connectServer(S) })
+    act(() => { page.result.current.connectServer(S) })
     expect(acpOf(S).connect).toHaveBeenCalledTimes(1)
-    expect(claudeOf(S).connect).toHaveBeenCalledTimes(1)
+    expect(pageOf(S).connect).toHaveBeenCalledTimes(1)
   })
 })
 
 describe('Stop retries, then Connect - both families', () => {
   it('Stop retries holds every socket to the server; coming online does not lift it; Connect does', async () => {
     const S = 'http://server-6:3001'
-    const claude = await claudePage(S)
+    const page = await serverPage(S)
     const acp = await acpView(S)
     gaveUp(acpOf(S))
-    gaveUp(claudeOf(S))
+    gaveUp(pageOf(S))
 
-    act(() => { claude.result.current.disconnectServer(S) })
+    act(() => { page.result.current.disconnectServer(S) })
     expect(acpOf(S).disconnect).toHaveBeenCalled()
-    expect(claudeOf(S).disconnect).toHaveBeenCalled()
+    expect(pageOf(S).disconnect).toHaveBeenCalled()
 
     act(() => { window.dispatchEvent(new Event('online')) })
     expect(acpOf(S).connect).not.toHaveBeenCalled()
-    expect(claudeOf(S).connect).not.toHaveBeenCalled()
+    expect(pageOf(S).connect).not.toHaveBeenCalled()
 
-    act(() => { claude.result.current.connectServer(S) })
+    act(() => { page.result.current.connectServer(S) })
     expect(acpOf(S).connect).toHaveBeenCalledTimes(1)
-    expect(claudeOf(S).connect).toHaveBeenCalledTimes(1)
+    expect(pageOf(S).connect).toHaveBeenCalledTimes(1)
     await up(acpOf(S))
     expect(acp.result.current.viewState).toBe('active')
   })

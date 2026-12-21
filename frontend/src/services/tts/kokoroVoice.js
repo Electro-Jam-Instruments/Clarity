@@ -9,7 +9,7 @@
  *
  * This module knows that server's add-on state, from its socket: each server
  * sends 'kokoro-voice-state' as a page connects and at every change, and
- * useClaudeCodeSession relays it as the window event 'clarity-kokoro-voice-state'.
+ * useServerConnections relays it as the window event 'clarity-kokoro-voice-state'.
  * Nothing polls. Kokoro voices are offered, and used, only while it is installed;
  * otherwise speech uses the Windows voice (TTSManager).
  */

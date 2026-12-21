@@ -7,14 +7,14 @@
  *
  * THE BUG IT FIXES (measured 2026-09-07, live). The key was `itemId` alone.
  * Switching a project between two ACP agents — codex to grok — produced the same
- * key AND the same component type (CopilotSessionUI both times), so React
+ * key AND the same component type (SessionView both times), so React
  * reused the existing instance and only updated its props. But useUnifiedSession
  * is initialised with the agent it mounted for: its socket, its session id and
  * its resume behaviour all belong to the old agent. So the server config
  * changed, the props changed, and the running session carried on being Codex.
  *
  * Crossing the Claude boundary (claude to codex) worked, because that swaps
- * RootSessionUI for CopilotSessionUI and React remounts anyway — which is
+ * one view component for another and React remounts anyway — which is
  * exactly why it looked like agent switching worked when it only half did.
  *
  * @param {object} project - a project from the projects list

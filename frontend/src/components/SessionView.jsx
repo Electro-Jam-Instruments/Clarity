@@ -3,6 +3,7 @@ import { SessionUI } from './SessionUI'
 import { resetForNewTurn } from '../services/liveRegion'
 import { DEFAULT_EFFORT, describeModelEffort } from '../../../shared/config/effort.js'
 import { getModelShortName } from '../services/modelCatalog.js'
+import { answeringModelOf, splitContextSuffix } from '../../../shared/config/modelContext.js'
 import { processContentBlocksForSend, splitContentBlocksBySize } from '../utils/ImageHelper.js'
 import { useUnifiedSession } from '../hooks/useUnifiedSession'
 import { useSessionView } from '../hooks/useSessionView'
@@ -11,17 +12,17 @@ import { toSidebarStatus } from '../../../shared/lifecycle/sessionViewMachine.js
 import { getAgentDisplayName } from '@shared/config/sessionTypes.js'
 import { sessionCapabilities } from '../services/pluginSessionTypes.js'
 import { isShownKind } from '@shared/utils/rowKinds.js'
-import './CopilotSessionUI.css'
+import './SessionView.css'
 import { START_NEW_PROMPT, RESUME_PROMPT } from '../config/sessionPrompts.js'
 
 /**
- * CopilotSessionUI — provider glue for ACP CLI sessions (GitHub Copilot and
- * Grok share this UI via the /unified namespace).
+ * SessionView — the one session view, for every agent (Claude Code, Copilot,
+ * Grok, Codex and plugins), over the /unified namespace.
  *
  * ALL shared session-wrapper behavior (announce/speak/reading path, process-once
  * effect, height observers, toggles, model persistence, Ctrl+Alt keys, focus
  * helpers, TTS queue scoping) lives in useSessionView (research 006 H2). This
- * component keeps ONLY what is ACP-specific:
+ * component keeps what is session-specific:
  *  - useUnifiedSession wiring + sidebar state sync (updateProjectState)
  *  - queue-not-cancel send with ensureSession coalescing + the ready prompt
  *  - imperative session control for the context menu (start/resume/stop/
@@ -34,13 +35,13 @@ import { START_NEW_PROMPT, RESUME_PROMPT } from '../config/sessionPrompts.js'
  * @param {boolean} props.isVisible - Whether this session tab is currently visible
  * @param {boolean} props.hasError - Whether this project has a configuration error
  * @param {string} props.errorMessage - Error message if hasError is true
- * @param {string} props.sessionType - 'copilot' (default), 'grok' or 'codex'
+ * @param {string} props.sessionType - The agent: 'claude', 'copilot', 'grok', 'codex' or a plugin's
  * @param {string|null} props.savedModel - The project's saved model (projects.json on its server)
  * @param {string|null} props.savedEffort - The project's saved effort, null = the model's default
  * @param {Function} props.onSaveSettings - Saves {model} or {effort} on the project's server; resolves {ok, error, effort_cleared}
  * @param {string|null} props.serverConnectionStatus - The live socket status of this session's server (connected, reconnecting, stopped, error...)
  */
-export const CopilotSessionUI = forwardRef(({
+export const SessionView = forwardRef(({
   projectId,
   sessionName = null,
   serverUrl,
@@ -135,7 +136,7 @@ export const CopilotSessionUI = forwardRef(({
     connectionError: showConnectionError ? error : null,
     // The one place an error is said: the session's, or the last turn's.
     sessionError: shownSessionError || turnError || null,
-    // The server's own live status, as RootSessionUI reads it: a drop while a
+    // The server's own live status, for this session's server: a drop while a
     // reply runs is said, and one whose retries ran out (stopped, error) too.
     connectionStatus: serverConnectionStatus || (isConnected ? 'connected' : 'disconnected'),
     isBusy,
@@ -154,6 +155,12 @@ export const CopilotSessionUI = forwardRef(({
     setShouldScrollToTop,
     resetTracking
   } = view
+
+  // THE MODEL REALLY ANSWERING: Claude Code's `default` picks it itself, so a
+  // running session on `default` is named by what its own messages say.
+  const answeringModel = sessionId && splitContextSuffix(currentModel || '').base === 'default'
+    ? answeringModelOf(messages)
+    : null
 
   // A REFUSED MODEL IS SAID, ONCE: the agent would not run the model
   // asked for and runs another - shown in the toolbar, and said as it starts.
@@ -222,7 +229,7 @@ export const CopilotSessionUI = forwardRef(({
       // isDisconnected DERIVED from the shared machine (2026-07-16): a user
       // "Disconnect" now drives the view machine to 'disconnected' (see the hook's
       // disconnect()), so the sidebar's disconnect status/rail-placement flows from
-      // the ONE machine — no foreign write in disconnectCopilotSession.
+      // the ONE machine — no foreign write in disconnectSession.
       isDisconnected: viewState === 'disconnected',
       isWorking: isStreaming,
       // Sub-agents still running while the session is free: the rail row says so.
@@ -300,7 +307,7 @@ export const CopilotSessionUI = forwardRef(({
       try {
         await sendMessage(START_NEW_PROMPT)
       } catch (err) {
-        console.warn('[CopilotSessionUI] start prompt failed:', err.message)
+        console.warn('[SessionView] start prompt failed:', err.message)
       }
     },
     resumeSession: async () => {
@@ -313,18 +320,18 @@ export const CopilotSessionUI = forwardRef(({
       try {
         await sendMessage(RESUME_PROMPT)
       } catch (err) {
-        console.warn('[CopilotSessionUI] resume prompt failed:', err.message)
+        console.warn('[SessionView] resume prompt failed:', err.message)
       }
     },
     // Resolves with the server's answer, for the menu to say.
-    stopCopilotSession: () => stopSession(),
-    disconnectCopilotSession: () => {
+    stopSession: () => stopSession(),
+    disconnectSession: () => {
       // disconnect() drives the view machine to 'disconnected'; the sidebar sync
       // effect derives sessionStatus 'disconnected' + isDisconnected=true from it
       // (2026-07-16 — no foreign write; the machine is the ONE source of truth).
       disconnect()
     },
-    reconnectCopilotSession: () => {
+    reconnectSession: () => {
       // reconnect() opens a fresh socket and ASKS the server what is running
       // for this project, adopting it (name, history, live state: view
       // 'active') or, if it ended while away, settling it as stopped. Resolves
@@ -337,7 +344,7 @@ export const CopilotSessionUI = forwardRef(({
       return reconnect()
     },
     getSessionState: () => sessionState,
-    isCopilotSession: true
+    isSessionView: true
   }), [projectId, sessionId, sessionState, sessionType, stopSession, startSession, sendMessage, clearMessages, reconnect, disconnect, updateProjectState, resetTracking, view.focusInput, view.focusLatestMessage, currentModelRef])
 
   // Handle send — ALWAYS queues while a turn is in flight (never cancels).
@@ -371,7 +378,7 @@ export const CopilotSessionUI = forwardRef(({
 
     // The box empties as Send is pressed - never after the answer. A send that
     // does not go through gives the text back, into an empty box only, so nothing
-    // typed since is lost; the failure is said as it always was (see RootSessionUI).
+    // typed since is lost; the failure is said as it always was.
     const sentContent = shouldClearPrompt ? promptRef.current?.clear() : null
     const notSent = () => { if (sentContent) promptRef.current?.restoreIfEmpty(sentContent) }
 
@@ -391,9 +398,16 @@ export const CopilotSessionUI = forwardRef(({
     // a huge JSON-RPC line that can choke the agent's stdin and kill the session.
     // Split an oversized send into sequential groups — the server queues them so
     // they go one after another as each turn completes. Small sends stay as one.
-    const sendGroups = Array.isArray(rawContent)
+    let sendGroups = Array.isArray(rawContent)
       ? splitContentBlocksBySize(rawContent)
       : [rawContent]
+    // TYPED ALONE, "new" or "fresh", "resume" or "continue" only chooses how a
+    // session that is not running starts: the agent is asked to say it is
+    // ready (config/sessionPrompts.js). Otherwise the words go as they are.
+    const typed = typeof rawContent === 'string' ? rawContent.trim().toLowerCase() : ''
+    const startWord = typed === 'new' || typed === 'fresh' ? 'new'
+      : typed === 'resume' || typed === 'continue' ? 'resume'
+      : null
     if (sendGroups.length > 1) {
       announceToScreenReader(`Large message — sending in ${sendGroups.length} parts`)
     }
@@ -418,6 +432,11 @@ export const CopilotSessionUI = forwardRef(({
         const back = await reconnect()
         if (!back.success) throw new Error(back.error)
         if (back.running) { await joinRunning(); return }
+      }
+      if (startWord) {
+        sendGroups = [startWord === 'new' ? START_NEW_PROMPT : RESUME_PROMPT]
+        await startSession({ resume: startWord === 'resume' })
+        return
       }
       // Coalesce concurrent first-sends into one startSession
       if (!startingSessionRef.current) {
@@ -577,6 +596,7 @@ export const CopilotSessionUI = forwardRef(({
       isVisible={isVisible}
       sessionName={sessionName}
       sessionType={sessionType}
+      answeringModel={answeringModel}
       onProviderChange={onProviderChange}
       serverUrl={serverUrl}
       elsewhere={elsewhere}
@@ -633,6 +653,6 @@ export const CopilotSessionUI = forwardRef(({
   )
 })
 
-CopilotSessionUI.displayName = 'CopilotSessionUI'
+SessionView.displayName = 'SessionView'
 
-export default CopilotSessionUI
+export default SessionView

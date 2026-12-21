@@ -9,8 +9,14 @@ import { describeControlNotice, controlNoticeSpeaker } from '../../src/services/
 
 describe('describeControlNotice', () => {
   it('names the server, the action, the session and the key', () => {
-    expect(describeControlNotice('Server-C', { action: 'stop-session', project_name: 'SampleApp', key_name: 'fleet' }))
+    expect(describeControlNotice('Server-C', { action: 'unified:stop-session', project_name: 'SampleApp', key_name: 'fleet' }))
       .toBe('Server-C: something other than the app stopped SampleApp, with key fleet.')
+  })
+
+  // Brett, 2026-12-21: a cancelled turn is "interrupted", for every agent.
+  it('a cancelled turn is said as interrupted', () => {
+    expect(describeControlNotice('Server-C', { action: 'unified:cancel', project_name: 'SampleApp' }))
+      .toBe('Server-C: something other than the app interrupted SampleApp, with no key.')
   })
 
   it('says so when no key was used at all (an unlocked server)', () => {
@@ -32,10 +38,10 @@ describe('controlNoticeSpeaker', () => {
   it('says a repeat of the last notice once, and a different one again', () => {
     const said = []
     const speak = controlNoticeSpeaker((t) => said.push(t))
-    const typed = { action: 'send-input', project_name: 'SampleApp', key_name: 'fleet' }
+    const typed = { action: 'unified:send-message', project_name: 'SampleApp', key_name: 'fleet' }
     speak('Server-C', typed)
     speak('Server-C', typed)
-    speak('Server-C', { action: 'stop-session', project_name: 'SampleApp', key_name: 'fleet' })
+    speak('Server-C', { action: 'unified:stop-session', project_name: 'SampleApp', key_name: 'fleet' })
     speak('Server-C', typed)
     expect(said).toHaveLength(3)
   })

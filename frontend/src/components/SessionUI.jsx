@@ -36,7 +36,7 @@ import { alreadyRunningMessage, inUseState, changeItThereMessage } from '@shared
 
 /**
  * StatusBanner — small presentational banner (single source; used to be defined
- * verbatim in both RootSessionUI and SessionUI).
+ * verbatim in SessionView and SessionUI).
  *
  * ZOOMED IN, a banner must not push the bottom of the screen off. Fluent's multiline layout wraps the text, and Dismiss is its
  * container action - always in the corner, never pushed off by a long message.
@@ -67,7 +67,7 @@ const StatusBanner = ({ intent, title, children, onDismiss }) => (
  * SessionUI — the shared session VIEW (banners + message list + prompt editor +
  * toolbar), driven entirely by props. It owns NO session logic: the hook, the
  * reading path, the send/stop handlers, model state, and the imperative handle all
- * live in the provider wrapper (RootSessionUI for Claude, CopilotSessionUI for
+ * live in the session wrapper (SessionView, for
  * Copilot/Grok), which threads state + handlers + refs in here. This is the single
  * place the session layout — INCLUDING the toolbar and banners (TODO 014) — lives,
  * so the session types can't drift apart visually or in a11y labels.
@@ -162,7 +162,7 @@ export function SessionUI({
   onScrollComplete,
   onEditorHeightChange,
   // --- Provider-specific overrides (defaults keep Copilot/Grok unchanged) ---
-  containerClassName = 'copilot-session-container',
+  containerClassName = 'session-view-container',
   contentId,
   startingLabel,
   placeholder,

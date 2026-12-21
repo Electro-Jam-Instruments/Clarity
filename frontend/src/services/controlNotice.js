@@ -11,16 +11,10 @@
 // sends one notice per message, and the first one is the news.
 
 const VERBS = {
-  'start-session': 'started',
   'unified:start-session': 'started',
-  'stop-session': 'stopped',
   'unified:stop-session': 'stopped',
-  'restart-session': 'restarted',
-  'interrupt-session': 'interrupted',
-  'unified:cancel': 'cancelled the turn in',
-  'send-input': 'typed into',
+  'unified:cancel': 'interrupted',
   'unified:send-message': 'typed into',
-  'clear-session-history': 'cleared the history of',
   'unified:set-effort': 'changed the effort of',
   'update': 'asked to update',
   'key-retire': 'retired an access key on',

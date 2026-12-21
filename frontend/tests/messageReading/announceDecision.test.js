@@ -1,7 +1,7 @@
 /**
  * CHARACTERIZATION TESTS — announce-path decision (the fence for useSessionView).
  *
- * H2 (useSessionView) LANDED: RootSessionUI (Claude CLI) and CopilotSessionUI
+ * H2 (useSessionView) LANDED: the old Claude view and SessionView
  * (ACP: Copilot + Grok) now share ONE decideAnnouncement — the historical
  * 'root' / 'copilot' variant split is gone. The `variant` label kept in these
  * tests is documentation: both labels exercise the SAME implementation, and

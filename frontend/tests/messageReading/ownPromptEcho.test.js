@@ -22,7 +22,7 @@ const serverCopy = (text, client_message_id) => ({
   ...(client_message_id ? { client_message_id } : {})
 })
 
-// The copy the sending page shows at once (useClaudeCodeSession sendInput).
+// The copy the sending page shows at once (useUnifiedSession sendMessage).
 const shownAtSend = (text, client_message_id) => ({
   id: 'user-optimistic-1',
   role: 'user',

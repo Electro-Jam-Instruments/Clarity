@@ -513,7 +513,7 @@ describe('D6: error announce gating', () => {
     expect(said()).toEqual(['Lost workstation, reconnecting.', 'Connection lost to workstation: stopped — right-click to Connect or Remove.', 'Reconnected to workstation.'])
   })
 
-  // Review M4, the shape CopilotSessionUI hands over: its own socket's error,
+  // Review M4, the shape SessionView hands over: its own socket's error,
   // the server's live status, and busy while a reply streams.
   test('a Copilot or Grok drop mid-reply is said, and one whose retries ran out', () => {
     const view = renderView({ serverUrl: 'http://workstation:3001', connectionStatus: 'connected', isBusy: true })

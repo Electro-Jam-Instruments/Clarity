@@ -117,7 +117,7 @@ export function openSubagentLaunches(list, rowsOf = (entry) => [entry]) {
  * further back than that comes on its own, ahead of the page, and is not counted among the rows still
  * to come (three sub-agents launched ~500 entries back, a newest page all their internals, and
  * nothing shown). Its own older page brings it again, in its place; the page that shows it then
- * takes that copy for it (useClaudeCodeSession loadOlderHistory).
+ * takes that copy for it (useUnifiedSession loadOlder).
  *
  * @param {Array} list - the kept history, oldest first
  * @param {Object} [at]

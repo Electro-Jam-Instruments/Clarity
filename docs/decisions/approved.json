@@ -400,6 +400,94 @@
       "approved_by": "Brett",
       "date": "2026-12-21",
       "note": "Brett 2026-12-20: 'ok for 7' (session_type help text says a plugin may add agent types; new plugins setting)"
+    },
+    {
+      "id": "27c3fc95adc3",
+      "file": "frontend/src/services/controlNotice.js",
+      "summary": "the wording: frontend/src/services/controlNotice.js line 20: removed, was \"'unified:cancel': 'cancelled the turn in',\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-21: 'interrupted' (a cancelled turn says interrupted for every agent)"
+    },
+    {
+      "id": "a643a550c35b",
+      "file": "frontend/src/services/controlNotice.js",
+      "summary": "the wording: frontend/src/services/controlNotice.js line 23: removed, was \"'clear-session-history': 'cleared the history of',\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-21: 'interrupted' (old default-namespace control names removed with it)"
+    },
+    {
+      "id": "1e7070de2477",
+      "file": "frontend/src/components/AppWithSidebar.jsx",
+      "summary": "what is said: frontend/src/components/AppWithSidebar.jsx line 1114: now \"announce(stopWords(await view.stopSession()))\", was \"announce(stopWords(await copilotRef.stopCopilotSession()))\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-21: 'yes, i approve what you note here' (page split: same sentences moved to the new files; 'Restarting Claude ... The conversation continues' dropped)"
+    },
+    {
+      "id": "5bde58189583",
+      "file": "frontend/src/components/AppWithSidebar.jsx",
+      "summary": "what is said: frontend/src/components/AppWithSidebar.jsx line 1298: now \"announce(reconnectWords(name, await view.reconnectSession()))\", was \"announce(reconnectWords(name, result))\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-21: 'yes, i approve what you note here' (page split: same sentences moved to the new files; 'Restarting Claude ... The conversation continues' dropped)"
+    },
+    {
+      "id": "f3fb5e925e8c",
+      "file": "frontend/src/components/CopilotSessionUI.jsx",
+      "summary": "what is said: frontend/src/components/CopilotSessionUI.jsx line 161: removed, was \"announceToScreenReader(`${getAgentDisplayName(sessionType)} would not run ${getModelShortName(mod...\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-21: 'yes, i approve what you note here' (page split: same sentences moved to the new files; 'Restarting Claude ... The conversation continues' dropped)"
+    },
+    {
+      "id": "c9e42dc12064",
+      "file": "frontend/src/components/RootSessionUI.jsx",
+      "summary": "what is said: frontend/src/components/RootSessionUI.jsx line 155: removed, was \"announceToScreenReader(`Restarting Claude ${what}. The conversation continues.`)\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-21: 'yes, i approve what you note here' (page split: same sentences moved to the new files; 'Restarting Claude ... The conversation continues' dropped)"
+    },
+    {
+      "id": "ff6e430c662e",
+      "file": "frontend/src/components/SessionView.jsx",
+      "summary": "what is said: frontend/src/components/SessionView.jsx line 170: now \"announceToScreenReader(`${getAgentDisplayName(sessionType)} would not run ${getModelShortName(mod...\" and 13 more lines",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-21: 'yes, i approve what you note here' (page split: same sentences moved to the new files; 'Restarting Claude ... The conversation continues' dropped)"
+    },
+    {
+      "id": "1a52bb18e3ee",
+      "file": "frontend/src/hooks/useClaudeCodeSession.js",
+      "summary": "what is said: frontend/src/hooks/useClaudeCodeSession.js line 2013: removed, was \"announceToLiveRegion(freeNowMessage(name));\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-21: 'yes, i approve what you note here' (page split: same sentences moved to the new files; 'Restarting Claude ... The conversation continues' dropped)"
+    },
+    {
+      "id": "2f66944160c9",
+      "file": "frontend/src/hooks/useServerConnections.js",
+      "summary": "what is said: frontend/src/hooks/useServerConnections.js line 227: now \"announceToLiveRegion(freeNowMessage(name));\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-21: 'yes, i approve what you note here' (page split: same sentences moved to the new files; 'Restarting Claude ... The conversation continues' dropped)"
+    },
+    {
+      "id": "f64b5164ee68",
+      "file": "frontend/src/hooks/useClaudeCodeSession.js",
+      "summary": "the wording: frontend/src/hooks/useClaudeCodeSession.js line 2761: removed, was \"primary_category: 'USER',\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-21: 'yes, i approve what you note here' (page split: same sentences moved to the new files; 'Restarting Claude ... The conversation continues' dropped)"
+    },
+    {
+      "id": "2e7a7336cd4c",
+      "file": "frontend/src/hooks/useClaudeCodeSession.js",
+      "summary": "what is shown: frontend/src/hooks/useClaudeCodeSession.js line 798: removed, was \"hint: 'Caller must pass projectId when using shared hook (projectId=null)'\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-21: 'yes, i approve what you note here' (page split: same sentences moved to the new files; 'Restarting Claude ... The conversation continues' dropped)"
     }
   ]
 }

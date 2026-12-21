@@ -3,7 +3,7 @@
 // Pure: TreeView draws it, AppWithSidebar feeds it, tests pin it. Moved here
 // unchanged from AppWithSidebar's treeItems.
 import { liveServerStatus, serverRefusal } from '@shared/config/serverState.js'
-import { isAcpSessionTypeOn, isKnownSessionTypeOn, agentUnavailableText } from '../services/pluginSessionTypes.js'
+import { isKnownSessionTypeOn, agentUnavailableText } from '../services/pluginSessionTypes.js'
 import { shortReason } from './sessionStatus.js'
 
 // Tree-row icon per agent. Purely visual — the row's spoken text comes from its
@@ -100,7 +100,6 @@ export function buildRailItems({
     // refuses this page): the server's words, never "Offline" - it is there.
     const refusal = serverRefusal(liveStatus?.status, serverStatus?.[project.server_url])
     const isOffline = !refusal && isEffectivelyOffline(project)
-    const isAcp = isAcpSessionTypeOn(project.session_type, project.server_id)
     // Its agent is a plugin its server does not have: never shown as another agent.
     const unavailable = !isKnownSessionTypeOn(project.session_type, project.server_id)
     // Its server is installing an update (Brett, 2026-11-08): away on purpose, so the
@@ -122,7 +121,7 @@ export function buildRailItems({
         project.elsewhere ? 'elsewhere' :
         loadStates[itemId] || (project._remembered ? 'connecting' : displayStatusOf(itemId)),
       elsewhere: project.elsewhere || null,
-      type: isAcp ? 'copilot-session' : 'cli-session',
+      type: 'session',
       hasError: project.has_error || unavailable,
       // Sub-agents still running while the session itself is free (Claude family).
       background_agents: projectState?.background_agents || 0,

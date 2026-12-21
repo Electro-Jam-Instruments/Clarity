@@ -14,7 +14,7 @@ import { TreeView } from '../../src/components/TreeView.jsx'
 // jsdom has no scrollIntoView; TreeView's filter scrolls its matches into view.
 beforeAll(() => { Element.prototype.scrollIntoView = function () {} })
 
-const row = (id, label, parentId, extra = {}) => ({ id, label, parent_id: parentId, type: 'cli-session', connectionStatus: 'idle', ...extra })
+const row = (id, label, parentId, extra = {}) => ({ id, label, parent_id: parentId, type: 'session', connectionStatus: 'idle', ...extra })
 const SERVER = { id: 'server-workstation', label: 'WORKSTATION', type: 'server-header', status: 'connected', serverUrl: 'http://workstation' }
 // Everything stopped: the group, and Solo on its own, sit in their server's section.
 const ITEMS = [
