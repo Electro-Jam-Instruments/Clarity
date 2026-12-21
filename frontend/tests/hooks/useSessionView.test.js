@@ -636,19 +636,10 @@ describe('Ctrl+Alt shortcuts act only in the visible session', () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// "Read progress while agents work" voice setting (2026-09-27)
-// ---------------------------------------------------------------------------
-//
-// Progress chatter — sub-agent task counts ("List files - 2 tasks"), tool steps
-// and the end-of-turn "Working... N tool operations completed" line — can be
-// switched off. Replies, finished sub-agents and errors are not affected. The
-// setting is read FRESH from storage, so a toggle works mid-run.
-
-describe('"Read progress while agents work"', () => {
-  const setProgress = (on) =>
-    localStorage.setItem('voiceSettings-session-p1', JSON.stringify({ voiceMode: 'screenReader', announceProgress: on }))
-
+// THE TOOL COUNT FOLLOWS "SHOW TOOL CALLS" (Brett, 2026-12-21): there is no
+// separate progress setting; the end-of-turn "Working... N tool operations
+// completed" line is a tool row, read only when tool calls are shown.
+describe('the end-of-turn tool count follows "Show tool calls"', () => {
   const progressSummary = (over = {}) => ({
     id: `prog-${++nextId}`,
     type: 'system',
@@ -659,58 +650,26 @@ describe('"Read progress while agents work"', () => {
     ...over
   })
 
-  test('ON by default: announceProgress speaks when nothing is stored', () => {
-    const view = renderView()
-    act(() => { view.result.current.announceProgress('List files - 2 tasks') })
-    expect(liveRegionAnnounce).toHaveBeenCalledWith('List files - 2 tasks', { assertive: false, session_id: 'p1' })
-  })
-
-  test('OFF: announceProgress is silent', () => {
-    setProgress(false)
-    const view = renderView()
-    act(() => { view.result.current.announceProgress('List files - 2 tasks') })
-    expectSilence()
-  })
-
-  test('the toggle takes effect immediately, without a re-render', () => {
-    setProgress(false)
-    const view = renderView()
-    act(() => { view.result.current.announceProgress('List files - 2 tasks') })
-    expect(liveRegionAnnounce).not.toHaveBeenCalled()
-
-    setProgress(true)
-    act(() => { view.result.current.announceProgress('List files - 3 tasks') })
-    expect(liveRegionAnnounce).toHaveBeenCalledTimes(1)
-    expect(liveRegionAnnounce.mock.calls[0][0]).toBe('List files - 3 tasks')
-  })
-
-  test('OFF: the end-of-turn progress summary is not read', () => {
-    setProgress(false)
+  test('tool calls hidden: not read', () => {
+    localStorage.setItem('showToolCalls', 'false')
     const view = renderView()
     view.setProps({ messages: [progressSummary()] })
     expectSilence()
   })
 
-  test('ON: the end-of-turn progress summary is read', () => {
-    setProgress(true)
+  test('tool calls shown: read', () => {
+    localStorage.setItem('showToolCalls', 'true')
     const view = renderView()
     view.setProps({ messages: [progressSummary()] })
     expect(liveRegionAnnounce).toHaveBeenCalledTimes(1)
     expect(liveRegionAnnounce.mock.calls[0][0]).toContain('tool operations completed')
   })
 
-  test('OFF does not silence replies', () => {
-    setProgress(false)
+  test('tool calls hidden does not silence replies', () => {
+    localStorage.setItem('showToolCalls', 'false')
     const view = renderView()
     view.setProps({ messages: [assistantText({ text_content: 'The keypad board is routed.' })] })
     expect(liveRegionAnnounce).toHaveBeenCalledTimes(1)
     expect(liveRegionAnnounce.mock.calls[0][0]).toContain('The keypad board is routed.')
-  })
-
-  test('the plain announcer (not progress) is never gated by the setting', () => {
-    setProgress(false)
-    const view = renderView()
-    act(() => { view.result.current.announceToScreenReader('copied') })
-    expect(liveRegionAnnounce).toHaveBeenCalledWith('copied', { assertive: false, session_id: 'p1' })
   })
 })

@@ -516,28 +516,6 @@ export const VoiceSettingsPanel = forwardRef(({ projectId, sessionName, isVisibl
             </div>
           </div>
 
-          {/* Read progress while agents work (2026-09-27). The running commentary —
-              sub-agent task counts, tool steps, "Working... N tool operations" — is
-              often more noise than help with fast models, so it can be switched
-              off. Replies, sub-agent finished lines and errors are unaffected. */}
-          <div style={{
-            padding: tokens.spacingVerticalL,
-            marginBottom: tokens.spacingVerticalL,
-            backgroundColor: tokens.colorNeutralBackground2,
-            borderRadius: tokens.borderRadiusMedium,
-            border: `${tokens.strokeWidthThin} solid ${tokens.colorNeutralStroke1}`
-          }}>
-            <Checkbox
-              checked={settings.announceProgress !== false}
-              onChange={(e, data) => updateSetting('announceProgress', null, !!data.checked)}
-              label="Read progress while agents work"
-              aria-describedby="announce-progress-help"
-            />
-            <Text id="announce-progress-help" size={300} style={{ display: 'block', marginTop: tokens.spacingVerticalS, color: tokens.colorNeutralForeground3 }}>
-              Sub-agent task counts, tool steps and the "tool operations completed" line. Replies, finished sub-agents and errors are always read.
-            </Text>
-          </div>
-
           {/* Getting the Kokoro voice: an optional download from the server. */}
           <KokoroVoiceDownload />
 

@@ -249,9 +249,12 @@ These are only said while "Show sub agent" is on.
 
 ### Progress
 
-While an agent works, you hear its sub-agents starting, and how many tasks they've done. While "Show tool calls" is on, you also hear its tool steps.
+While an agent works, what you hear follows the session's show buttons:
 
-If that's too much, you can turn it off. For now the setting is in Voice Settings, opened from the session's menu: turn off "Read progress while agents work". Replies, finished sub-agents and errors are still read.
+- While "Show sub agent" is on, you hear its sub-agents starting, and how many tasks they've done.
+- While "Show tool calls" is on, you hear its tool steps and, at the end of a turn, how many tool operations it did.
+
+Turn a button off and those rows are hidden and not read, for that session only. Replies and errors are always read.
 
 ### Writing in the prompt box
 

@@ -1,16 +1,11 @@
 /**
- * "Read progress while agents work" (2026-09-27).
- *
- * Progress chatter — sub-agent task counts ("List files - 2 tasks") and tool
- * steps — can be switched off in Voice Settings. Two things must hold for that:
- *  1. the setting survives loading saved settings (applyFallbackDefaults
- *     rebuilds the object and used to drop anything it did not list), and
- *  2. the message list sends its progress lines through `announceProgress`
- *     (the gated announcer), not the plain one.
+ * PROGRESS IS READ AS IT IS SHOWN (Brett, 2026-12-21): there is no separate
+ * "read progress" setting. The session's own show buttons decide: sub-agent
+ * task counts follow "Show sub-agents", tool steps follow "Show tool calls".
+ * And only news is said, never a replay.
  */
 import React from 'react'
 import { render, cleanup } from '@testing-library/react'
-import { applyFallbackDefaults, DEFAULT_VOICE_SETTINGS } from '../../src/utils/voiceSettingsDefaults.js'
 
 // The message menu is not under test here (it needs real Fluent menus); see the msgmouse browser check.
 jest.mock('../../src/components/messages/MessageContextMenu', () => ({ MessageContextMenu: () => null }))
@@ -32,24 +27,7 @@ const { normalizeMessage } = require('../../../shared/utils/messageNormalizer.js
 
 afterEach(cleanup)
 
-describe('the setting is kept when saved settings load', () => {
-  it('is ON by default', () => {
-    expect(DEFAULT_VOICE_SETTINGS.announceProgress).toBe(true)
-    expect(applyFallbackDefaults({ voiceMode: 'screenReader' }).announceProgress).toBe(true)
-  })
-
-  it('a saved OFF stays OFF (not silently dropped on load)', () => {
-    expect(applyFallbackDefaults({ voiceMode: 'screenReader', announceProgress: false }).announceProgress).toBe(false)
-  })
-
-  it('a malformed value falls back to the default', () => {
-    expect(applyFallbackDefaults({ voiceMode: 'tts', announceProgress: 'no' }).announceProgress).toBe(true)
-  })
-})
-
-describe('the message list routes progress through the gated announcer', () => {
-  // A sub-agent launch plus one line of its work: the list forms a group and
-  // announces "<description> - Running".
+describe('progress follows the session\'s show buttons', () => {
   const subagentRun = () => [
     ...normalizeMessage({
       type: 'assistant',
@@ -61,29 +39,31 @@ describe('the message list routes progress through the gated announcer', () => {
       message: { role: 'assistant', content: [{ type: 'text', text: 'Reading the directory' }] }
     })
   ]
+  const step = (i) => ({ id: `p-${i}`, type: 'tool_progress', secondary_type: 'tool_progress', primary_category: 'TOOL', message_type: 'TOOL:tool_progress', text_content: `step ${i}`, live: true, metadata: { task_id: 'task-bash', tool_name: 'Bash' } })
+  const renderList = (messages, props) => render(
+    <FluentProvider theme={webLightTheme}>
+      <UnifiedMessageDisplay messages={messages} autoScroll={false} {...props} />
+    </FluentProvider>
+  )
 
-  function renderList(props) {
-    return render(
-      <FluentProvider theme={webLightTheme}>
-        <UnifiedMessageDisplay messages={subagentRun()} autoScroll={false} {...props} />
-      </FluentProvider>
-    )
-  }
-
-  it('sub-agent progress goes to announceProgress, not the plain announcer', () => {
-    const announceToScreenReader = jest.fn()
-    const announceProgress = jest.fn()
-    renderList({ announceToScreenReader, announceProgress })
-
-    expect(announceProgress).toHaveBeenCalled()
-    expect(announceProgress.mock.calls.some(([t]) => /List files/.test(t))).toBe(true)
-    expect(announceToScreenReader.mock.calls.some(([t]) => /List files/.test(t))).toBe(false)
+  it('sub-agent progress is read with "Show sub-agents" on, and not with it off', () => {
+    const on = jest.fn()
+    renderList(subagentRun(), { announceToScreenReader: on, showSubagents: true })
+    expect(on.mock.calls.some(([t]) => /List files/.test(t))).toBe(true)
+    cleanup()
+    const off = jest.fn()
+    renderList(subagentRun(), { announceToScreenReader: off, showSubagents: false })
+    expect(off.mock.calls.some(([t]) => /List files/.test(t))).toBe(false)
   })
 
-  it('without announceProgress (older callers) it still announces through the plain one', () => {
-    const announceToScreenReader = jest.fn()
-    renderList({ announceToScreenReader })
-    expect(announceToScreenReader.mock.calls.some(([t]) => /List files/.test(t))).toBe(true)
+  it('tool steps are read with "Show tool calls" on, and not with it off', () => {
+    const on = jest.fn()
+    renderList([step(1)], { announceToScreenReader: on, showToolCalls: true })
+    expect(on.mock.calls.map(([t]) => t)).toContain('Bash: step 1')
+    cleanup()
+    const off = jest.fn()
+    renderList([step(1)], { announceToScreenReader: off, showToolCalls: false })
+    expect(off.mock.calls.some(([t]) => /^Bash/.test(t))).toBe(false)
   })
 })
 
@@ -107,7 +87,7 @@ describe('a send that trims old messages announces nothing about sub-agents', ()
 
   it('dropping the start, or a task, is silent; a task added live is said', () => {
     const announceProgress = jest.fn()
-    const props = { announceToScreenReader: jest.fn(), announceProgress }
+    const props = { announceToScreenReader: announceProgress }
     const s = start()
     const view = render(list([s, task(1), task(2)], props))
     expect(audioSaid(announceProgress).length).toBeGreaterThan(0)      // it started live
@@ -127,7 +107,7 @@ describe('a send that trims old messages announces nothing about sub-agents', ()
   // a time; each rise was said as if it were a new task.
   it('a history that arrives one event at a time says no task; the next live task is said', () => {
     const announceProgress = jest.fn()
-    const props = { announceToScreenReader: jest.fn(), announceProgress }
+    const props = { announceToScreenReader: announceProgress }
     const old = (m) => ({ ...m, is_history: true })
     const s = old(start())
     const view = render(list([s], props))
@@ -142,7 +122,7 @@ describe('a send that trims old messages announces nothing about sub-agents', ()
 
   it('a rejoin that replays the history over what is shown says nothing again', () => {
     const announceProgress = jest.fn()
-    const props = { announceToScreenReader: jest.fn(), announceProgress }
+    const props = { announceToScreenReader: announceProgress }
     const old = (m) => ({ ...m, is_history: true })
     const s = start()
     const view = render(list([s, task(1), task(2)], props))     // live: said
@@ -163,7 +143,7 @@ describe('a send that trims old messages announces nothing about sub-agents', ()
   // live or not, are not said. Nor are any while sub-agents are hidden.
   it('a sub-agent with no row - its launch not in the list - says nothing, live tasks included', () => {
     const announceProgress = jest.fn()
-    const props = { announceToScreenReader: jest.fn(), announceProgress }
+    const props = { announceToScreenReader: announceProgress }
     const view = render(list([task(1)], props))
     view.rerender(list([task(1), task(2)], props))
     view.rerender(list([task(1), task(2), task(3)], props))
@@ -172,7 +152,7 @@ describe('a send that trims old messages announces nothing about sub-agents', ()
 
   it('hidden sub-agents say nothing; shown again, only the next task is said', () => {
     const announceProgress = jest.fn()
-    const props = { announceToScreenReader: jest.fn(), announceProgress }
+    const props = { announceToScreenReader: announceProgress }
     const s = start()
     const view = render(list([s, task(1)], { ...props, showSubagents: false }))
     view.rerender(list([s, task(1), task(2)], { ...props, showSubagents: false }))
@@ -204,7 +184,7 @@ describe('tool progress replayed after a reconnect says nothing', () => {
 
   it('a replay that brings back more steps is silent; the next live third step is said', () => {
     const announceProgress = jest.fn()
-    const props = { announceToScreenReader: jest.fn(), announceProgress }
+    const props = { announceToScreenReader: announceProgress }
     const view = render(list([1, 2, 3, 4].map(i => step(i)), props))
     announceProgress.mockClear()
     view.rerender(list([1, 2, 3, 4, 5, 6].map(i => step(i, true)), props))   // the replay replaces the list in one go

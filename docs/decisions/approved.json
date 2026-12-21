@@ -664,6 +664,70 @@
       "approved_by": "Brett",
       "date": "2026-12-21",
       "note": "Brett 2026-12-21: \"i'd like all of the check boxes to be in a list so I can down arrow through them and use space/enter to select so that tab does not have to tab through all of them\""
+    },
+    {
+      "id": "2620267dc881",
+      "file": "frontend/src/components/messages/UnifiedMessageDisplay.jsx",
+      "summary": "what is said: frontend/src/components/messages/UnifiedMessageDisplay.jsx line 362: now \"announceToScreenReader(text)\", was \"sayProgress(text)\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-21: \"yes, no new buttons but have it all tied to the session\" - remove Read progress; progress follows the session's Show tool calls and Show sub-agents"
+    },
+    {
+      "id": "5975ac374bce",
+      "file": "frontend/src/components/messages/UnifiedMessageDisplay.jsx",
+      "summary": "what is said: frontend/src/components/messages/UnifiedMessageDisplay.jsx line 516: now \"announceToScreenReader(`${toolLabel}: ${current.latestContent}`)\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-21: \"yes, no new buttons but have it all tied to the session\" - remove Read progress; progress follows the session's Show tool calls and Show sub-agents"
+    },
+    {
+      "id": "8881a740febb",
+      "file": "frontend/src/components/messages/UnifiedMessageDisplay.jsx",
+      "summary": "what is said: frontend/src/components/messages/UnifiedMessageDisplay.jsx line 519: now \"announceToScreenReader(`${toolLabel}: ${current.stepCount} steps - ${current.latestContent}`)\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-21: \"yes, no new buttons but have it all tied to the session\" - remove Read progress; progress follows the session's Show tool calls and Show sub-agents"
+    },
+    {
+      "id": "109dd8544bab",
+      "file": "frontend/src/hooks/useSessionView.js",
+      "summary": "what is said: frontend/src/hooks/useSessionView.js line 226: removed, was \"announceToScreenReader(message, priority)\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-21: \"yes, no new buttons but have it all tied to the session\" - remove Read progress; progress follows the session's Show tool calls and Show sub-agents"
+    },
+    {
+      "id": "9f6728bf7596",
+      "file": "frontend/src/reading/announceDecision.js",
+      "summary": "what is said: frontend/src/reading/announceDecision.js line 196: removed, was \"if (ctx.announceProgress === false && message.metadata?.subtype === 'progress_summary') {\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-21: \"yes, no new buttons but have it all tied to the session\" - remove Read progress; progress follows the session's Show tool calls and Show sub-agents"
+    },
+    {
+      "id": "458fbecd241b",
+      "file": "frontend/src/components/VoiceSettingsPanel.jsx",
+      "summary": "what is shown: frontend/src/components/VoiceSettingsPanel.jsx line 533: removed, was \"label=\"Read progress while agents work\"\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-21: \"yes, no new buttons but have it all tied to the session\" - remove Read progress; progress follows the session's Show tool calls and Show sub-agents"
+    },
+    {
+      "id": "a76e3d091c44",
+      "file": "frontend/src/utils/voiceSettingsDefaults.js",
+      "summary": "defaults: frontend/src/utils/voiceSettingsDefaults.js line 56: removed, was \"announceProgress: true,\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-21: \"yes, no new buttons but have it all tied to the session\" - remove Read progress; progress follows the session's Show tool calls and Show sub-agents"
+    },
+    {
+      "id": "8e1b5d026bf9",
+      "file": "frontend/src/utils/voiceSettingsDefaults.js",
+      "summary": "defaults: frontend/src/utils/voiceSettingsDefaults.js line 244: removed, was \"voiceMode: VOICE_MODES.includes(voiceMode) ? voiceMode : DEFAULT_VOICE_SETTINGS.voiceMode,\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-21: \"yes, no new buttons but have it all tied to the session\" - remove Read progress; progress follows the session's Show tool calls and Show sub-agents"
     }
   ]
 }

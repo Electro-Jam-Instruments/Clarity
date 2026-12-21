@@ -206,28 +206,6 @@ export function useSessionView({
   }, [projectId])
 
   // ---------------------------------------------------------------------------
-  // PROGRESS announcements (sub-agent task counts, tool steps) — the
-  // "Read progress while agents work" voice setting. Read fresh from storage
-  // at announce time, like speak(): a toggle must take effect at once, even
-  // mid-run, not after the next re-render.
-  // ---------------------------------------------------------------------------
-  const isProgressEnabled = useCallback(() => {
-    try {
-      const saved = localStorage.getItem(`voiceSettings-session-${projectId}`)
-      if (saved) {
-        const parsed = JSON.parse(saved)
-        if (typeof parsed?.announceProgress === 'boolean') return parsed.announceProgress
-      }
-    } catch { /* unreadable: fall back to the default */ }
-    return true
-  }, [projectId])
-
-  const announceProgress = useCallback((message, priority) => {
-    if (!isProgressEnabled()) return
-    announceToScreenReader(message, priority)
-  }, [isProgressEnabled, announceToScreenReader])
-
-  // ---------------------------------------------------------------------------
   // A4 + D1: speak() → TTSManager (fresh-settings read, per-session queue)
   // ---------------------------------------------------------------------------
   const speak = useCallback((text, voiceCategory, messageId = null) => {
@@ -378,8 +356,7 @@ export function useSessionView({
       streamingDedupPending: !!getStreamingDedupPendingRef.current?.(),
       isIOS,
       allowedToAppend: allowedToAppendRef.current.has(message.id),
-      shown: isMessageShown(message, messagesRef.current, showRef.current),
-      announceProgress: isProgressEnabled()
+      shown: isMessageShown(message, messagesRef.current, showRef.current)
     })
 
     // Replay the decision's log trace (same events as the old inline path)
@@ -851,7 +828,6 @@ export function useSessionView({
     normalizedMessages,
     // announce paths
     announceToScreenReader,
-    announceProgress,
     speak,
     routeAnnouncement,
     // tracking (for provider session-control resets)

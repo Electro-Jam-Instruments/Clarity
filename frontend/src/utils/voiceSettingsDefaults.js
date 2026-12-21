@@ -47,14 +47,6 @@ export const usesKokoroVoice = (settings) =>
 export const DEFAULT_VOICE_SETTINGS = {
   voiceMode: 'screenReader',  // Default: Voice in Background (smart mode)
 
-  // Read PROGRESS while agents work: sub-agent task counts ("List files - 2
-  // tasks"), tool steps ("Read: 3 steps - ...") and the end-of-turn "Working...
-  // N tool operations completed" line. ON by default (the behaviour before this
-  // setting existed). Replies, sub-agent FINISHED lines and errors are not
-  // affected. Added 2026-09-27: with faster models the running commentary is
-  // often more noise than help, so the listener can switch it off.
-  announceProgress: true,
-
   // Hidden - keep in code but not shown in Settings UI
   text: {
     enabled: false,   // OFF by default
@@ -241,12 +233,7 @@ export const applyFallbackDefaults = (settings) => {
   const voiceMode = settings.voiceMode
 
   const result = {
-    voiceMode: VOICE_MODES.includes(voiceMode) ? voiceMode : DEFAULT_VOICE_SETTINGS.voiceMode,
-    // Top-level switches must be carried explicitly — this function rebuilds the
-    // object, so anything not listed here is silently dropped on load.
-    announceProgress: typeof settings.announceProgress === 'boolean'
-      ? settings.announceProgress
-      : DEFAULT_VOICE_SETTINGS.announceProgress
+    voiceMode: VOICE_MODES.includes(voiceMode) ? voiceMode : DEFAULT_VOICE_SETTINGS.voiceMode
   }
 
   // Apply fallbacks for each message type

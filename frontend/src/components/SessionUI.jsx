@@ -152,7 +152,6 @@ export function SessionUI({
   onProviderChange = null,
   // handlers (from the wrapper)
   announceToScreenReader,
-  announceProgress,
   onSend,
   onStop,
   onToggleToolCalls,
@@ -334,7 +333,6 @@ export function SessionUI({
             scrollToTop={shouldScrollToTop}
             onScrollComplete={onScrollComplete}
             announceToScreenReader={announceToScreenReader}
-            announceProgress={announceProgress}
             showToolCalls={showToolCalls}
             showSubagents={showSubagents}
             showThinking={showThinking}

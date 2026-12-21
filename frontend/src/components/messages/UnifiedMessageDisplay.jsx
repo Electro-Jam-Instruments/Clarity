@@ -83,10 +83,6 @@ export const UnifiedMessageDisplay = forwardRef(({
   scrollToTop = false,
   onScrollComplete = null,
   announceToScreenReader = null,
-  // Progress chatter (sub-agent task counts, tool steps) goes through this one:
-  // it honours the "Read progress while agents work" voice setting. Falls back
-  // to announceToScreenReader when a caller does not supply it.
-  announceProgress = null,
   showToolCalls = true,
   showSubagents = true,
   showThinking = true,
@@ -361,12 +357,11 @@ export const UnifiedMessageDisplay = forwardRef(({
     // Update previous state BEFORE announcing to prevent duplicates
     prevGroupStatusesRef.current = currentStates
 
-    // Announce changes (progress: honours "Read progress while agents work")
-    const sayProgress = announceProgress || announceToScreenReader
+    // Announce changes (only groups shown: "Show sub-agents" decides)
     toAnnounce.forEach(({ text }) => {
-      sayProgress(text)
+      announceToScreenReader(text)
     })
-  }, [subagentGroups, messages, show, announceToScreenReader, announceProgress])
+  }, [subagentGroups, messages, show, announceToScreenReader])
 
   // Compute tool progress groups from messages
   // Groups consecutive tool_progress messages by taskId, showing a single collapsible
@@ -518,15 +513,15 @@ export const UnifiedMessageDisplay = forwardRef(({
 
       if (!prev) {
         // New group — announce first progress
-        ;(announceProgress || announceToScreenReader)(`${toolLabel}: ${current.latestContent}`)
+        announceToScreenReader(`${toolLabel}: ${current.latestContent}`)
       } else if (current.stepCount % 3 === 0) {
         // Batch announce every 3rd step to avoid flooding screen reader
-        ;(announceProgress || announceToScreenReader)(`${toolLabel}: ${current.stepCount} steps - ${current.latestContent}`)
+        announceToScreenReader(`${toolLabel}: ${current.stepCount} steps - ${current.latestContent}`)
       }
     })
 
     prevProgressGroupsRef.current = currentStates
-  }, [toolProgressGroups, messages, show, announceToScreenReader, announceProgress])
+  }, [toolProgressGroups, messages, show, announceToScreenReader])
 
   // THE NEWEST MESSAGE, not the count (2026-10-29: "when I send ... I don't see
   // the list move up"). A view keeps at most MESSAGE_LIMIT messages, so once a

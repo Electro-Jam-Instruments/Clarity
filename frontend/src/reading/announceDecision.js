@@ -175,8 +175,6 @@ function audibleRouteFor(route, voiceCategory, ctx) {
  * @param {boolean} [ctx.streamingDedupPending] - Claude hook's streamingAnnounceState dedupFlag
  * @param {boolean} ctx.isIOS - deviceInfo.isIOS sampled by the caller
  * @param {boolean} ctx.allowedToAppend - allowedToAppendRef.current.has(message.id)
- * @param {boolean} [ctx.announceProgress=true] - the "Read progress while agents
- *   work" voice setting; false silences the end-of-turn progress summary.
  * @param {boolean} [ctx.shown=true] - the message is shown in its list
  *   (components/messages/messageVisibility.js isMessageShown): only what is
  *   shown is read aloud - a hidden kind (thinking, sub-agents, tool calls) and
@@ -188,17 +186,6 @@ export function decideAnnouncement(message, ctx = {}) {
   const trace = d.trace
 
   if (!message || !message.primary_category) {
-    return d
-  }
-
-  // "Read progress while agents work" off: the end-of-turn "Working... N tool
-  // operations completed" line is progress, not an answer.
-  if (ctx.announceProgress === false && message.metadata?.subtype === 'progress_summary') {
-    trace.push({
-      level: 'info', category: 'A11Y_ANNOUNCE', name: 'a11y_announce.progress_off',
-      message: 'Progress reading off - not announcing progress summary',
-      data: { messageId: message.id }
-    })
     return d
   }
 

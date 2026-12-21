@@ -150,7 +150,6 @@ export const SessionView = forwardRef(({
   const {
     promptRef,
     announceToScreenReader,
-    announceProgress,
     routeAnnouncement,
     currentModel,
     currentModelRef,
@@ -652,7 +651,6 @@ export const SessionView = forwardRef(({
       onEffortChange={caps.effort_change || !hasLiveSession ? handleEffortSwitch : null}
       canStop={caps.cancel}
       announceToScreenReader={announceToScreenReader}
-      announceProgress={announceProgress}
       onSend={handleSend}
       onStop={handleStop}
       onToggleToolCalls={view.handleToggleToolCalls}

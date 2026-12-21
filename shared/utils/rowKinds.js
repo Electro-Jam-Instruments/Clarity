@@ -44,6 +44,12 @@ export const isNoiseProgress = (message) =>
 const isToolMessage = (message) =>
   message.type === 'tool' || message.type === 'tool_result' || message.type === 'tool_call'
 
+// Tool steps ("Bash: 3 steps") and the end-of-turn "Working... N tool
+// operations completed" line belong to the tool calls: "Show tool calls" shows
+// and reads them, or neither (Brett, 2026-12-21: the session's show buttons
+// decide what is read; there is no separate progress setting).
+const isToolCount = (message) => message.metadata?.subtype === 'progress_summary'
+
 /** The show options each kind needs, all of them on. */
 export const ROW_KINDS = Object.freeze({
   always: [],
@@ -62,7 +68,7 @@ function needs(message) {
   if (!getMessageTypeConfig(message).visual.show) return null
   const n = []
   // Tool calls follow their toggle; a sub-agent's launch is a sub-agent, not a tool.
-  if (isToolMessage(message) && message.primary_category !== 'SUBAGENT') n.push('showToolCalls')
+  if ((isToolMessage(message) || isToolProgress(message) || isToolCount(message)) && message.primary_category !== 'SUBAGENT') n.push('showToolCalls')
   if (isThinking(message)) n.push('showThinking')
   if (message.primary_category === 'SUBAGENT') n.push('showSubagents')
   return n
