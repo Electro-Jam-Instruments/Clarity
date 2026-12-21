@@ -1,9 +1,7 @@
 // clarity-server/tests/lib/activity.test.js
 //
 // IS IT QUIET? (lib/activity.js, routes/activity.js, 2026-10-28). What this protects:
-//   - "quiet" means no session is mid-turn - a Claude session from its input to
-//     its result, a Codex/Copilot/Grok session while it is prompting;
-//   - a Claude session's turn ends at its 'result' and when its process exits;
+//   - "quiet" means no session is mid-turn: no session is prompting;
 //   - what the sessions started (tests, dev servers) is listed, descendants of
 //     each session's own process only;
 //   - a command or background task a session left running (under a Claude tool
@@ -22,8 +20,9 @@ import { initActivity, listSessionActivity, descendantsOf, readActivity, recentT
 import activityRouter from '../../lib/routes/activity.js';
 import { unlocked, locked } from '../fixtures/accessState.js';
 
-const claude = (over = {}) => ({ project_id: 'song-sketch', isConnectable: true, turnStartedAt: null, process: { pid: 100 }, ...over });
 const acpProvider = (sessions) => ({ sessions: new Map(sessions.map((s, i) => [`s${i}`, s])) });
+// Claude Code sessions, as its plugin's provider holds them.
+const claude = (...sessions) => ({ claude: acpProvider(sessions.map(over => ({ project_id: 'server-a:song-sketch', state: 'ready', turnStartedAt: null, client: { process: { pid: 100 } }, ...over }))) });
 
 // Never this machine's own temp folder: its real Claude task files would decide the answer.
 const EMPTY = fs.mkdtempSync(path.join(os.tmpdir(), 'activity-empty-'));
@@ -31,23 +30,21 @@ beforeEach(() => initActivity({ taskRoot: EMPTY }));
 afterEach(() => initActivity({ taskRoot: EMPTY }));
 
 describe('working or idle', () => {
-    it('a Claude session is working from its input to its result; an ACP session while prompting', () => {
+    it('a session is working while it is prompting', () => {
         const at = new Date('2026-10-28T10:00:00Z');
         initActivity({
-            sessionManager: { sessions: { a: claude({ turnStartedAt: at }), b: claude({ project_id: 'site', process: { pid: 200 } }), gone: claude({ isConnectable: false }) } },
-            acpProviders: { codex: acpProvider([{ project_id: 'server-a:lab', state: 'prompting', turnStartedAt: at, client: { process: { pid: 300 } } }, { project_id: 'x', state: 'ended' }]),
+            acpProviders: { ...claude({ state: 'prompting', turnStartedAt: at }), codex: acpProvider([{ project_id: 'server-a:lab', state: 'prompting', turnStartedAt: at, client: { process: { pid: 300 } } }, { project_id: 'x', state: 'ended' }]),
                 copilot: acpProvider([{ project_id: 'server-a:doc', state: 'ready', turnStartedAt: at }]) }
         });
         expect(listSessionActivity()).toEqual([
-            { project_id: 'song-sketch', agent: 'claude', state: 'working', since: '2026-10-28T10:00:00.000Z', pid: 100 },
-            { project_id: 'site', agent: 'claude', state: 'idle', since: null, pid: 200 },
+            { project_id: 'server-a:song-sketch', agent: 'claude', state: 'working', since: '2026-10-28T10:00:00.000Z', pid: 100 },
             { project_id: 'server-a:lab', agent: 'codex', state: 'working', since: '2026-10-28T10:00:00.000Z', pid: 300 },
             { project_id: 'server-a:doc', agent: 'copilot', state: 'idle', since: null, pid: null }
         ]);
     });
 
     it('quiet only when nothing is working; processes are what the sessions started', async () => {
-        initActivity({ taskRoot: EMPTY, sessionManager: { sessions: { a: claude() } }, acpProviders: {} });
+        initActivity({ taskRoot: EMPTY, acpProviders: claude({}) });
         const table = [
             { pid: 100, ppid: 1, name: 'claude.exe' }, { pid: 101, ppid: 100, name: 'cmd.exe', command: 'npm test' },
             { pid: 102, ppid: 101, name: 'node.exe', command: 'jest' }, { pid: 900, ppid: 1, name: 'other.exe' }
@@ -55,8 +52,8 @@ describe('working or idle', () => {
         const r = await readActivity({ listProcesses: async () => table });
         expect(r.quiet).toBe(true);
         expect(r.sessions[0]).not.toHaveProperty('pid');
-        expect(r.processes.map(p => [p.pid, p.project_id])).toEqual([[101, 'song-sketch'], [102, 'song-sketch']]);
-        initActivity({ taskRoot: EMPTY, sessionManager: { sessions: { a: claude({ turnStartedAt: new Date() }) } } });
+        expect(r.processes.map(p => [p.pid, p.project_id])).toEqual([[101, 'server-a:song-sketch'], [102, 'server-a:song-sketch']]);
+        initActivity({ taskRoot: EMPTY, acpProviders: claude({ state: 'prompting', turnStartedAt: new Date() }) });
         expect((await readActivity({ listProcesses: async () => [] })).quiet).toBe(false);
     });
 
@@ -78,7 +75,7 @@ describe('background tasks are work (Server-C, 2026-10-31)', () => {
     ];
 
     it('a task left running under an idle session is not quiet; an MCP server alone is', async () => {
-        initActivity({ taskRoot: EMPTY, sessionManager: { sessions: { a: claude({ project_id: 'recipebook' }) } } });
+        initActivity({ taskRoot: EMPTY, acpProviders: claude({ project_id: 'server-a:recipebook' }) });
         const r = await readActivity({ listProcesses: async () => table });
         expect(r.sessions[0].state).toBe('idle');
         expect(r.quiet).toBe(false);
@@ -108,16 +105,13 @@ describe('background tasks are work (Server-C, 2026-10-31)', () => {
         const own = new Set(['6ddd3de7-session']);
         expect(recentTaskOutputs({ root, own }).map(t => [t.project, t.task])).toEqual([['C--Projects-RecipeBook', 'b1']]);
         // This server runs that session (its Claude Code session id names the folder).
-        initActivity({ taskRoot: root, sessionManager: { sessions: { s1: { claude_session_id: '6ddd3de7-session' } } } });
+        initActivity({ taskRoot: root, acpProviders: claude({ acp_session_id: '6ddd3de7-session' }) });
         const r = await readActivity({ listProcesses: async () => [] });
         expect(r.quiet).toBe(false);
         expect(r.task_outputs).toEqual([expect.objectContaining({ task: 'b1', bytes: 11 })]);
         expect(recentTaskOutputs({ root: path.join(root, 'missing') })).toEqual([]);
     });
 });
-
-// A Claude turn's start and end are checked against the fake CLI in
-// tests/directcli/DirectCliSessionManager.test.js ('marks a turn from its input to its result').
 
 describe('GET /api/activity', () => {
     let server, base;
@@ -172,7 +166,7 @@ describe('the apps connected (2026-10-28)', () => {
         fs.mkdirSync(loose, { recursive: true });
         fs.writeFileSync(path.join(theirs, 'x.output'), 'busy elsewhere');
         fs.writeFileSync(path.join(loose, 'y.output'), 'not tied to a session');
-        initActivity({ taskRoot: root, sessionManager: { sessions: {} } });
+        initActivity({ taskRoot: root, acpProviders: claude() });
         const r = await readActivity({ listProcesses: async () => [] });
         expect(r.task_outputs).toEqual([]);
         expect(r.quiet).toBe(true);

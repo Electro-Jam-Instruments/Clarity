@@ -22,9 +22,8 @@
 // updater restarted Clarity, and a 30-40 minute KiCad gate run (claude -> bash
 // -> python -> kicad python) was running the whole time.
 //
-// "Working" comes from each manager's own record of a turn: a Claude session from
-// its input until the turn's 'result' (or the process exiting); a Codex, Copilot
-// or Grok session while its state machine says 'prompting'.
+// "Working" comes from each session's own record of a turn: while its state
+// machine says 'prompting' (src/providers/AcpProviderBase.js).
 
 import { execFile } from 'child_process';
 import fs from 'fs';
@@ -39,7 +38,7 @@ const TOOL_SHELL = /shell-snapshots[\\/]snapshot-|CLAUDE_CODE_SHELL_LAUNCHER_SCR
 // A task's output written this recently means the task is still going.
 const TASK_OUTPUT_RECENT_MS = 2 * 60 * 1000;
 
-let source = { sessionManager: null, acpProviders: {}, taskRoot: null };
+let source = { acpProviders: {}, taskRoot: null };
 
 // THE APPS CONNECTED (2026-10-28): each open copy of the app, from its main
 // connection - which device, from which page, whether its window is visible.
@@ -81,8 +80,8 @@ export function listClients() {
 export function __clearClientsForTests() { clients.clear(); }
 
 /** server.js hands over where the sessions live (and tests where task output is). */
-export function initActivity({ sessionManager = null, acpProviders = {}, taskRoot = null } = {}) {
-    source = { sessionManager, acpProviders, taskRoot };
+export function initActivity({ acpProviders = {}, taskRoot = null } = {}) {
+    source = { acpProviders, taskRoot };
 }
 
 const iso = (d) => (d instanceof Date && !Number.isNaN(d.getTime()) ? d.toISOString() : null);
@@ -90,16 +89,6 @@ const iso = (d) => (d instanceof Date && !Number.isNaN(d.getTime()) ? d.toISOStr
 /** Every live session, working or idle, with the process it runs as. */
 export function listSessionActivity() {
     const out = [];
-    for (const s of Object.values(source.sessionManager?.sessions || {})) {
-        if (!s?.isConnectable) continue;
-        out.push({
-            project_id: s.project_id || null,
-            agent: 'claude',
-            state: s.turnStartedAt ? 'working' : 'idle',
-            since: iso(s.turnStartedAt),
-            pid: s.process?.pid || null
-        });
-    }
     for (const [agent, provider] of Object.entries(source.acpProviders || {})) {
         for (const s of provider?.sessions?.values?.() || []) {
             if (!s || s.state === 'ended') continue;
@@ -167,7 +156,7 @@ export function descendantsOf(sessions, processes) {
 
 /** The Claude Code session ids of the Claude sessions THIS server runs. */
 function ownClaudeSessionIds() {
-    return new Set(Object.values(source.sessionManager?.sessions || {}).map(s => s?.claude_session_id).filter(Boolean));
+    return new Set([...(source.acpProviders?.claude?.sessions?.values?.() || [])].map(s => s?.acp_session_id).filter(Boolean));
 }
 
 /**

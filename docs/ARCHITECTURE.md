@@ -15,8 +15,9 @@ A short tour of Clarity for contributors. It says where things live and how they
   - The session types are in `shared/config/sessionTypes.js`.
   - The release site address is in `shared/config/site.json`.
 - **Agents run as CLI processes.** The server starts each agent's own command-line program and talks to it.
-  - Claude Code talks over its stream-json input and output. The code is `src/DirectCliSessionManager.js`.
-  - Copilot, Grok and Codex talk over ACP, the Agent Client Protocol. Their code is in `src/providers/`, and they share `AcpProviderBase.js`.
+  - Each agent is a plugin in `clarity-server/plugins/`. Every session runs through one shared core, `src/providers/AcpProviderBase.js`, and pages reach every agent's sessions on the `/unified` socket.
+  - Copilot, Grok and Codex talk over ACP, the Agent Client Protocol.
+  - Claude Code talks over its stream-json input and output. Its plugin, `plugins/claude/`, starts the `claude` program itself and gives the core the same shape as an ACP agent.
 - **The installer and updater** are PowerShell scripts.
   - `install.ps1` installs.
   - `scripts/update-swap.ps1` updates an install in place.

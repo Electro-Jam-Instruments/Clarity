@@ -20,9 +20,8 @@
  * and the first run passes it with --pair and --key-file: the code is redeemed
  * for a new key named "capture-session", written to --key-file, and used.
  * On a warn-mode server no key is needed to read.
- * Claude sessions are read on the default namespace (join-project ->
- * session-history); Codex, Grok and Copilot on /unified (unified:join-project ->
- * buffered_events). --project is the project id; --server-id is needed for /unified
+ * Every agent's session is read on /unified (unified:join-project ->
+ * buffered_events). --project is the project id; --server-id names it there
  * ("<server_id>:<project_id>"), and is asked from the server when not given.
  */
 import fs from 'fs'
@@ -55,32 +54,18 @@ const projects = await (await fetch(`${server}/api/projects`, { headers })).json
 const project = (projects.projects || []).find(p => p.project_id === projectId)
 if (!project) { console.error(`no project "${projectId}" on ${server}`); process.exit(1) }
 const serverId = args['server-id'] || projects.server_id
-const acp = ['codex', 'grok', 'copilot'].includes(project.session_type)
+const sessionType = project.session_type || 'claude'
 
-const connect = (ns) => new Promise((resolve, reject) => {
-  const s = io(server + ns, { transports: ['websocket'], auth: key ? { token: key } : {} })
-  s.once('connect', () => resolve(s)); s.once('connect_error', reject)
+const s = await new Promise((resolve, reject) => {
+  const c = io(server + '/unified', { transports: ['websocket'], auth: key ? { token: key } : {} })
+  c.once('connect', () => resolve(c)); c.once('connect_error', reject)
 })
-
-let events
-if (acp) {
-  const s = await connect('/unified')
-  const a = await new Promise(r => s.emit('unified:join-project', { project_id: `${serverId}:${projectId}`, session_type: project.session_type, with_history: true }, r))
-  events = a.buffered_events || []
-  s.close()
-} else {
-  const s = await connect('')
-  events = await new Promise((resolve) => {
-    s.once('session-history', (d) => resolve(d.events || []))
-    s.once('history-loaded', (d) => { if (!d.count) resolve([]) })
-    s.emit('join-project', { project_id: projectId, with_history: true }, () => {})
-  })
-  s.emit('leave-project', { project_id: projectId })
-  s.close()
-}
+const a = await new Promise(r => s.emit('unified:join-project', { project_id: `${serverId}:${projectId}`, session_type: sessionType, with_history: true }, r))
+let events = a.buffered_events || []
+s.close()
 if (last) events = events.slice(-last)
 
 const out = args.out || `${projectId}-${new Date().toISOString().replace(/[:.]/g, '-')}.json`
-fs.writeFileSync(out, JSON.stringify({ server, project_id: projectId, session_type: project.session_type || 'claude', captured_at: new Date().toISOString(), events }, null, 2))
-console.log(`saved ${events.length} ${acp ? project.session_type : 'claude'} events from ${project.name} to ${out}`)
+fs.writeFileSync(out, JSON.stringify({ server, project_id: projectId, session_type: sessionType, captured_at: new Date().toISOString(), events }, null, 2))
+console.log(`saved ${events.length} ${sessionType} events from ${project.name} to ${out}`)
 process.exit(0)

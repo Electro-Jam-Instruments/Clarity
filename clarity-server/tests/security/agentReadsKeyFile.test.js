@@ -154,8 +154,8 @@ describe('LOCKED: no value in the access file is a key on this server', () => {
         await start();
         const { socket, refused } = await connect(BRETT_KEY);
         expect(refused).toBeNull();
-        expect(await emit(socket, 'stop-session', { session_id: 'photosorter' })).toEqual({ success: true });
-        expect(ran).toEqual(['stop-session']);
+        expect(await emit(socket, 'unified:stop-session', { session_id: 'photosorter' })).toEqual({ success: true });
+        expect(ran).toEqual(['unified:stop-session']);
         expect((await connect(undefined)).refused).toMatch(/Unauthorized/);
         expect((await fetch(`${base}/api/projects`)).status).toBe(401);
     });

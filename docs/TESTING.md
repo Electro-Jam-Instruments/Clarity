@@ -160,7 +160,7 @@ Most modes test one feature, or one bug that was fixed. Many use fake agents. Th
 
 Some modes start a real agent. They need that agent installed and signed in. They cost money, a few short turns each. They are the `REAL_AGENT_MODES` list near the top of `scripts/headless-devtest.mjs`:
 
-- `repro`, `subagent`, `stop` and `restore` use Claude Code.
+- `subagent`, `stop` and `restore` use Claude Code.
 - `codex-subagent`, `restore-codex` and `codexcompact` use Codex.
 - `copilot-resume` uses Copilot.
 - `grokusage` uses Grok.
@@ -226,12 +226,12 @@ To show that a change fixes something, run the same mode on the old code and the
 git worktree add ..\clarity-before <commit before the change>
 npm ci --prefix ..\clarity-before\clarity-server
 npm ci --prefix ..\clarity-before\frontend
-node scripts/headless-devtest.mjs repro --repo ..\clarity-before --label before
-node scripts/headless-devtest.mjs repro --label after
+node scripts/headless-devtest.mjs <mode> --repo ..\clarity-before --label before
+node scripts/headless-devtest.mjs <mode> --label after
 git worktree remove ..\clarity-before
 ```
 
-- `repro` starts a real Claude Code. Any other mode takes `--repo` and `--label` too.
+- Every mode takes `--repo` and `--label`.
 - Run the two one after another, never at the same time. They use the same ports.
 - Then compare `REPORT-repro-before.md` with `REPORT-repro-after.md`.
 

@@ -144,7 +144,7 @@ function ConvertTo-AccountName {
     return $n.ToLowerInvariant()
 }
 
-# Where Clarity looks for Claude, in its order (DirectCliSessionManager._findClaudeCli).
+# Where Clarity looks for Claude, in its order (findClaudeCli, clarity-server/plugins/claude/cli.js).
 function Get-ClaudeCandidates {
     param([string]$CmdPath, [string]$UserProfile, [string]$LocalAppData, [string]$AppData)
     $list = @()

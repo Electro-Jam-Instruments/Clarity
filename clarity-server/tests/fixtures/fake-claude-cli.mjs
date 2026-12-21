@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
- * Fake Claude CLI for hermetic DirectCliSessionManager tests.
+ * Fake Claude CLI for hermetic tests of the Claude Code plugin (plugins/claude).
  *
- * Speaks the stream-json protocol on stdin/stdout so the manager can be tested
+ * Speaks the stream-json protocol on stdin/stdout so the plugin can be tested
  * end-to-end without the real `claude` binary, a subscription, or the network.
  *
- * Behavior is driven entirely by environment variables (the manager passes the
+ * Behavior is driven entirely by environment variables (the plugin passes the
  * parent env through to the child, minus CLAUDECODE):
  *
  *   FAKE_CLI_SCENARIO   'normal' (default) | 'crash_then_ok'

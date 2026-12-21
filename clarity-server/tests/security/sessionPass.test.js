@@ -37,11 +37,10 @@ import { peer, answerAs, joinPeers } from '../fixtures/peers.js';
 import { createLockedAuthRouter } from '../../lib/routes/authKeys.js';
 import { createSessionControlRouter } from '../../lib/routes/sessionControl.js';
 import { initSessionControl, setSwitch, switchOn, noteWorking, resolvePass, sessionControlState } from '../../lib/sessionControl.js';
-import { issuePass, deliverPass, checkLocalPass, passesSupported, LAUNCH } from '../../lib/sessionPass.js';
+import { issuePass, deliverPass, checkLocalPass, passesSupported } from '../../lib/sessionPass.js';
 import { initControlLog, __resetControlLogForTests } from '../../lib/controlLog.js';
 import { initFleet } from '../../lib/fleet.js';
 import { safeOn } from '../../lib/socket/safeOn.js';
-import DirectCliSessionManager from '../../src/DirectCliSessionManager.js';
 import { spawnAgent } from '../../lib/agentSpawn.js';
 import { unlocked, locked, record } from '../fixtures/accessState.js';
 
@@ -86,10 +85,10 @@ async function start({ session_control = false, members = [] } = {}) {
     ioServer.use(createSocketAuthGuard());
     watchLockedSockets(ioServer);
     ioServer.on('connection', (socket) => {
-        safeOn(socket, 'stop-session', (data, ack) => ack({ success: true }));
-        safeOn(socket, 'start-session', (data, ack) => ack({ success: true }));
+        safeOn(socket, 'unified:stop-session', (data, ack) => ack({ success: true }));
+        safeOn(socket, 'unified:start-session', (data, ack) => ack({ success: true }));
         safeOn(socket, 'open-folder', (data, ack) => ack({ success: true, opened: true }));
-        safeOn(socket, 'clear-session-history', (data, ack) => ack({ success: true }));
+        safeOn(socket, 'unified:set-effort', (data, ack) => ack({ success: true }));
     });
     sessions = [];
     initSessionControl({ io: ioServer, broadcast, server_id: 'workstation', server_name: 'WORKSTATION', address: () => 'http://127.0.0.1:3001',
@@ -206,33 +205,6 @@ describe('a pass is given only through a pipe', () => {
         const without = await run(null);
         expect(without.child.stdio).toHaveLength(3);
     });
-
-    itWin('a Claude session started with the switch on gets the pipe and a cmd.exe in front; with it off, neither', async () => {
-        await start({ session_control: true });
-        const launches = [];
-        const manager = new DirectCliSessionManager({
-            restartWaitMs: 10,
-            spawnFn: (cmd, args, options) => {
-                const p = new EventEmitter();
-                p.exitCode = null; p.signalCode = null; p.pid = 4242;
-                p.stdout = new PassThrough(); p.stderr = new PassThrough();
-                p.stdin = { write: () => true, on: () => {} };
-                const pipe = new PassThrough();
-                p.stdio = [p.stdin, p.stdout, p.stderr, ...(options.stdio.length > 3 ? [pipe] : [])];
-                launches.push({ options, pipe });
-                return p;
-            }
-        });
-        await manager.startSession(os.tmpdir(), '', 'resume', 'gardenapp');
-        expect(launches[0].options.stdio).toHaveLength(4);
-        expect(launches[0].options.forceShell).toBe(LAUNCH.forceShell);
-        expect(String(launches[0].pipe.read())).toMatch(/^CLARITY-PASS1 /);
-        expect(JSON.stringify(launches[0].options.env)).not.toMatch(/cp1\./);
-        setSwitch(false);
-        await manager.startSession(os.tmpdir(), '', 'resume', 'photosorter');
-        expect(launches[1].options.stdio).toHaveLength(3);
-        expect(launches[1].options.forceShell).toBeUndefined();
-    });
 });
 
 describe('what a pass may do', () => {
@@ -263,21 +235,21 @@ describe('what a pass may do', () => {
         await start({ session_control: true });
         const { socket, refused } = await connect(passFor('gardenapp'));
         expect(refused).toBeNull();
-        expect(await ask(socket, 'stop-session', { session_id: 'x', project_id: 'photosorter' })).toEqual({ success: true });
+        expect(await ask(socket, 'unified:stop-session', { session_id: 'x', project_id: 'photosorter' })).toEqual({ success: true });
         expect(heard.filter(h => h.event === 'control-by-session')).toHaveLength(0);   // the batch is still open
         expect(heard.filter(h => h.event === 'control-by-unknown')).toHaveLength(0);
         const logged = fs.readFileSync(path.join(dir, 'control-log-3001.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l));
-        expect(logged.at(-1)).toMatchObject({ action: 'stop-session', caller: { session_pass: { session_name: 'GardenApp', server_id: 'workstation' } } });
+        expect(logged.at(-1)).toMatchObject({ action: 'unified:stop-session', caller: { session_pass: { session_name: 'GardenApp', server_id: 'workstation' } } });
         expect((await ask(socket, 'open-folder', { project_id: 'photosorter' })).error).toBe("A session pass can't do that");
-        expect((await ask(socket, 'clear-session-history', { session_id: 'x' })).error).toBe("A session pass can't do that");
+        expect((await ask(socket, 'unified:set-effort', { session_id: 'x' })).error).toBe("A session pass can't do that");
         expect(sessionControlState().passes[0]).toMatchObject({ session_name: 'GardenApp', last_action: { words: 'stopped PhotoSorter' } });
     });
 
     itWin('pages hear what one connection did ONCE, when it closes - the real batch, no timer (5.9)', async () => {
         await start({ session_control: true });
         const { socket } = await connect(passFor('gardenapp'));
-        await ask(socket, 'stop-session', { session_id: 'x', project_id: 'photosorter' });
-        await ask(socket, 'start-session', { project_id: 'photosorter' });
+        await ask(socket, 'unified:stop-session', { session_id: 'x', project_id: 'photosorter' });
+        await ask(socket, 'unified:start-session', { project_id: 'photosorter' });
         expect(heard.filter(h => h.event === 'control-by-session')).toHaveLength(0);
         const push = heard.push.bind(heard);
         const told = new Promise(r => { heard.push = (h) => { const n = push(h); if (h.event === 'control-by-session') r(); return n; }; });
@@ -286,10 +258,10 @@ describe('what a pass may do', () => {
         const notices = heard.filter(h => h.event === 'control-by-session').map(h => h.payload);
         expect(notices).toHaveLength(1);
         expect(notices[0]).toMatchObject({ server_id: 'workstation', session_name: 'GardenApp', from_server_id: 'workstation', from_server_name: 'WORKSTATION' });
-        expect(notices[0].actions.map(a => [a.action, a.words, a.project_name])).toEqual([['stop-session', 'stopped', 'PhotoSorter'], ['start-session', 'started', 'PhotoSorter']]);
+        expect(notices[0].actions.map(a => [a.action, a.words, a.project_name])).toEqual([['unified:stop-session', 'stopped', 'PhotoSorter'], ['unified:start-session', 'started', 'PhotoSorter']]);
         // Each action is still its own control-log line, written at once.
         const lines = fs.readFileSync(path.join(dir, 'control-log-3001.jsonl'), 'utf8').trim().split(/\r?\n/).map(l => JSON.parse(l));
-        expect(lines.map(e => e.action)).toEqual(['stop-session', 'start-session']);
+        expect(lines.map(e => e.action)).toEqual(['unified:stop-session', 'unified:start-session']);
     });
 
     itWin('a made-up pass, or one whose session ended, is refused', async () => {

@@ -156,8 +156,8 @@ describe('safeOn: who may act is decided at the handshake, not here', () => {
         locked({ access: { keys: [record('k'.repeat(43))] } });
         const keyed = socketWith('Device');
         const handler = jest.fn();
-        safeOn(keyed, 'stop-session', handler);
-        keyed.trigger('stop-session', { session_id: 's' }, jest.fn());
+        safeOn(keyed, 'unified:stop-session', handler);
+        keyed.trigger('unified:stop-session', { session_id: 's' }, jest.fn());
         expect(handler).toHaveBeenCalledTimes(1);
     });
 });

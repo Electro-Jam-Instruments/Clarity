@@ -23,8 +23,6 @@ import { testAckDelayMs } from '../config.js';
 // start, stop, restart, interrupt and send to them. Nothing else - not opening
 // a folder on this machine, clearing a history or changing a session's effort.
 const PASS_EVENTS = new Set([
-    'join-project', 'get-history', 'leave-project', 'join-session', 'validate-session', 'get-sessions-by-workdir',
-    'start-session', 'stop-session', 'restart-session', 'interrupt-session', 'send-input',
     'unified:join-project', 'unified:get-history', 'unified:check-resumable', 'unified:join-session',
     'unified:start-session', 'unified:send-message', 'unified:cancel', 'unified:stop-session',
     'disconnect'

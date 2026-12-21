@@ -1,6 +1,6 @@
 /**
- * Every way an agent session starts - Claude's session manager and the one ACP
- * start (Codex, Grok, Copilot), a page's start and the restore after a restart -
+ * Every way an agent session starts - the one start every agent shares, a
+ * page's start and the restore after a restart -
  * claims its folder machine-wide (lib/folderClaims.js) and is refused, without
  * spawning anything, when another live Clarity server holds it. The folder is
  * free again when the session ends.
@@ -15,8 +15,6 @@ import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { EventEmitter } from 'events';
-import { PassThrough } from 'stream';
 import { spawnSync } from 'child_process';
 
 const { initFolderClaims, releaseAllFolders } = await import('../../lib/folderClaims.js');
@@ -25,7 +23,6 @@ const { sharedStateDir } = await import('../../lib/machineLock.js');
 const { attachUnifiedHandlers, resumeAcpSession } = await import('../../lib/socket/unified-handlers.js');
 const { projectStore } = await import('../../lib/routes/projects.js');
 const { serverIdentity } = await import('../../lib/serverIdentity.js');
-const { default: DirectCliSessionManager } = await import('../../src/DirectCliSessionManager.js');
 const { default: AcpProviderBase } = await import('../../src/providers/AcpProviderBase.js');
 
 const REFUSED = 'RecipeBook is already running on Clarity production, port 3001. Stop it there first, or use it there.';
@@ -40,21 +37,6 @@ function heldBy(pid) {
     fs.writeFileSync(claimPath(), JSON.stringify({ folder: normalizeWorkingDir(dir), project: 'RecipeBook', port: 3001, role: 'prod', pid, nonce: 'prod' }));
 }
 const deadPid = () => Number(spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout);
-
-function fakeProc() {
-    const proc = new EventEmitter();
-    proc.exitCode = null;
-    proc.signalCode = null;
-    proc.stdout = new PassThrough();
-    proc.stderr = new PassThrough();
-    const exit = (code, signal = null) => {
-        if (proc.exitCode !== null || proc.signalCode !== null) return;
-        proc.exitCode = code; proc.signalCode = signal; proc.emit('exit', code, signal);
-    };
-    proc.stdin = { write: () => true, end: () => setImmediate(() => exit(0)), on() {} };
-    proc.kill = () => { setImmediate(() => exit(null, 'SIGTERM')); return true; };
-    return proc;
-}
 
 beforeEach(() => {
     jest.spyOn(console, 'log').mockImplementation(() => {});
@@ -74,36 +56,7 @@ afterEach(() => {
     jest.restoreAllMocks();
 });
 
-describe('Claude', () => {
-    const manager = (spawnFn) => new DirectCliSessionManager({ spawnFn, drainMs: 10, exitWaitMs: 10, sigtermWaitMs: 10, killWaitMs: 10, restartWaitMs: 10 });
-
-    it('refused before anything is spawned when another server runs the folder', async () => {
-        heldBy(process.ppid);
-        const spawnFn = jest.fn();
-        const m = manager(spawnFn);
-        await expect(m.startSession(dir, '', 'resume', 'p-claude')).rejects.toThrow(REFUSED);
-        expect(spawnFn).not.toHaveBeenCalled();
-        expect(Object.keys(m.sessions)).toEqual([]);
-        expect(claim().pid).toBe(process.ppid);   // theirs, untouched
-    });
-
-    it('a start claims the folder; stopping the session frees it', async () => {
-        const m = manager(() => fakeProc());
-        const { session_id } = await m.startSession(dir, '', 'resume', 'p-claude');
-        expect(claim()).toMatchObject({ pid: process.pid, port: 3008, role: 'dev', project: 'RecipeBook' });
-        await m.stopSession(session_id);
-        expect(claim()).toBeNull();
-    });
-
-    it('the restore after a restart re-claims a folder its crashed run left claimed', async () => {
-        heldBy(deadPid());
-        const m = manager(() => fakeProc());
-        await m.startSession(dir, '', 'resume', 'p-claude');
-        expect(claim()).toMatchObject({ pid: process.pid, port: 3008 });
-    });
-});
-
-describe('ACP (Codex, Grok, Copilot)', () => {
+describe('every agent (Claude Code, Codex, Grok, Copilot)', () => {
     const codexWith = (startSession) => ({ providerName: 'codex', on() {}, startSession, hasSession: () => false, getEventBuffer: () => [], findByProject: () => null, sessions: new Map() });
     beforeEach(() => {
         projectStore['p-acp'] = { project_id: 'p-acp', name: 'RecipeBook', working_dir: dir, session_type: 'codex' };

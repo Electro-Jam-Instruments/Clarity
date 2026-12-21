@@ -123,7 +123,7 @@ function uhLog(tag, msg, data = {}) {
  * THE FOLDER COMES FROM THE SERVER. The client names a project and nothing
  * else: a client that could name the folder could start an agent anywhere on
  * this machine, and settings looked up by that folder were whatever matched it.
- * This is the ACP side of resolveLaunchParams (socket/handlers.js): an unknown
+ * An unknown
  * project, one whose launch settings are malformed, or one whose agent is not
  * an ACP agent this server runs is refused - never started some other way.
  *
@@ -144,6 +144,10 @@ function resolveAcpProject(project_id, providers) {
   if (!ACP_SESSION_TYPES.includes(acpType) || !providers?.[acpType]) {
     return { ok: false, error: `Project "${project_id}" runs ${acpType}, which this server does not start here` };
   }
+  // Claude Code projects keep the names they were saved with: skip_permissions,
+  // cli_args and a top-level chrome. Renaming them is an owner decision.
+  const claude = acpType === 'claude';
+  const args = claude ? cfg.cli_args : cfg.agent_args;
   return {
     ok: true,
     working_dir: cfg.working_dir,
@@ -155,10 +159,10 @@ function resolveAcpProject(project_id, providers) {
       effort: cfg.effort || undefined,
       context: cfg.context || undefined,
       agent: cfg.agent || undefined,
-      agentArgs: Array.isArray(cfg.agent_args) ? cfg.agent_args : undefined,
+      agentArgs: Array.isArray(args) ? args : undefined,
       command: cfg.command || undefined,
       // always_approve / sandbox (defaults: always approve, no sandbox), for an agent that takes them
-      alwaysApprove: cfg.always_approve !== false,
+      alwaysApprove: (claude ? cfg.skip_permissions : cfg.always_approve) !== false,
       sandbox: cfg.sandbox === undefined ? null : cfg.sandbox,
       continue: cfg.continue !== false,
       // Per-project prompt idle timeout for long agentic/training runs (minutes).
@@ -176,7 +180,9 @@ function resolveAcpProject(project_id, providers) {
  * own object only. Throws when they do not fit (the project has a launch_error).
  */
 function acpPluginSettings(cfg, acpType) {
-  const own = cfg.plugins?.[acpType];
+  const own = acpType === 'claude' && cfg.chrome !== undefined
+    ? { chrome: cfg.chrome, ...cfg.plugins?.claude }
+    : cfg.plugins?.[acpType];
   const settings = pluginProjectSettings(acpType, own);
   return own === undefined && !Object.keys(settings).length ? undefined : settings;
 }
@@ -210,8 +216,7 @@ async function startAcpSession(providers, { project_id, acpType, working_dir: wo
     project_id, // the session records its project so it can be found by it
     resume: !!resume,
     continue: continueEnabled,
-    // The project's saved model and effort only (2026-10-29) - see
-    // resolveLaunchParams in handlers.js.
+    // The project's saved model and effort only (2026-10-29).
     model: launch.model,
     effort: launch.effort,
     // context/agent go only to an agent whose plugin says it takes them
@@ -322,8 +327,7 @@ function wireProviderEvents(provider, unifiedNs) {
     // token: event-loop pressure during streaming (a stalled loop misses the
     // 20s heartbeat and the server drops healthy clients) and a rotation window
     // measured in hours, which would roll away the very overnight evidence the
-    // file logger exists to capture. Gated to match the Claude namespace
-    // (handlers.js does the same). Runtime-switchable via /api/log-level.
+    // file logger exists to capture. Gated. Runtime-switchable via /api/log-level.
     if (logLevelAtLeast('debug')) {
       uhLog('EMIT', 'session-output→unified:message', {
         session_id: data.session_id,
@@ -744,8 +748,7 @@ export function attachUnifiedHandlers(io, providers = {}) {
       const provider = providerForSession(sessionId, providers);
       const running = Boolean(provider?.hasSession(sessionId));
       // BUG FIX (2026-07-15, reconnect replay re-read): tag the replayed buffer
-      // as history AT THE SOURCE (mirrors the Claude replay paths in
-      // lib/socket/handlers.js). Replayed events must never re-enter the client
+      // as history AT THE SOURCE. Replayed events must never re-enter the client
       // announce path as realtime (005 D12). Tagging is single-homed in
       // tagHistory (011 inv5); only the newest page goes (pageAnswer).
       const { events: bufferedEvents, ...page } = pageAnswer(running ? provider.getHistoryPage(sessionId) : historyPage([]));
@@ -755,7 +758,7 @@ export function attachUnifiedHandlers(io, providers = {}) {
     });
 
     safeOn(socket, 'disconnect', (reason) => {
-      // Same diagnostic as the Claude namespace (handlers.js): socket.io passes
+      // Same diagnostic as the default namespace (serverSocket.js): socket.io passes
       // WHY the connection ended and it was being discarded here too, so an
       // overnight drop on the ACP/Copilot side — the path that misbehaves most —
       // left no evidence at all. 'ping timeout' (nobody answered the heartbeat)

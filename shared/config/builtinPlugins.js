@@ -12,6 +12,7 @@
 // It is the order these agents had when they were built into the core.
 
 export const BUILTIN_PLUGINS = [
+    { id: 'claude', display_name: 'Claude Code', transport: 'acp' },
     { id: 'copilot', display_name: 'Copilot', transport: 'acp' },
     { id: 'grok', display_name: 'Grok', transport: 'acp' },
     { id: 'codex', display_name: 'Codex', transport: 'acp' }

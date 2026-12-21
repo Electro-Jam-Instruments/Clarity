@@ -29,8 +29,6 @@ import { noteAction } from './sessionPass.js';
 
 /** Socket events that act on a session. Everything else (joins, reads) is not control. */
 export const CONTROL_EVENTS = new Set([
-    'start-session', 'stop-session', 'restart-session', 'interrupt-session',
-    'send-input', 'clear-session-history',
     'unified:start-session', 'unified:send-message', 'unified:set-effort',
     'unified:cancel', 'unified:stop-session'
 ]);
@@ -156,8 +154,8 @@ function targetOf(event, data) {
         project_id: typeof d.project_id === 'string' ? d.project_id : null,
         session_id: typeof d.session_id === 'string' ? d.session_id : null
     };
-    if (event === 'send-input' || event === 'unified:send-message') {
-        const text = event === 'send-input' ? d.input : d.prompt;
+    if (event === 'unified:send-message') {
+        const text = d.prompt;
         target.length = typeof text === 'string' ? text.length : Array.isArray(text) ? text.length : 0;
     }
     if (typeof d.mode === 'string') target.mode = d.mode;

@@ -1,7 +1,7 @@
 // clarity-server/lib/socket/launchModel.js
 //
-// THE MODEL A PROJECT IS STARTED ON, for both session sockets (Claude Code in
-// handlers.js, the ACP agents in unified-handlers.js). server.js wires in the
+// THE MODEL A PROJECT IS STARTED ON, for every agent (unified-handlers.js).
+// server.js wires in the
 // model catalog's own rule (lib/modelCatalog offeredModel): the project's saved
 // model when its agent offers it on this machine, else the agent's own default,
 // else nothing - the agent is then started with no model and picks.

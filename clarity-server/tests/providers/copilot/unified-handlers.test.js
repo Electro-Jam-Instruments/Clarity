@@ -364,6 +364,35 @@ describe('unified-handlers', () => {
       expect(copilotOpts.sandbox).toBeUndefined();
     });
 
+    // A RESTRICTED PROJECT STAYS RESTRICTED: a Claude Code project keeps the
+    // names it was saved with (skip_permissions, cli_args, chrome).
+    it("starts a Claude Code project on its own saved settings: skip_permissions, cli_args and chrome", async () => {
+      const { loadPlugins } = await import('../../../lib/plugins.js');
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+      await loadPlugins({ paths: [] });
+      console.log.mockRestore();
+      const localIo = createMockIO();
+      const claude = createMockProvider();
+      const localNs = attachUnifiedHandlers(localIo, { claude });
+      const socket = localNs.simulateConnection();
+
+      projectStore.p1 = { project_id: 'p1', working_dir: '/locked', session_type: 'claude', skip_permissions: false, continue: false, cli_args: ['--add-dir', 'docs'], chrome: true };
+      await socket.trigger('unified:start-session', { project_id: P1 }, jest.fn());
+      await new Promise(r => setTimeout(r, 10));
+      const locked = claude.startSession.mock.calls[0][2];
+      expect(locked.alwaysApprove).toBe(false);
+      expect(locked.continue).toBe(false);
+      expect(locked.agentArgs).toEqual(['--add-dir', 'docs']);
+      expect(locked.plugin).toEqual({ chrome: true });
+
+      projectStore.p1 = { project_id: 'p1', working_dir: '/open', session_type: 'claude', always_approve: false };
+      await socket.trigger('unified:start-session', { project_id: P1 }, jest.fn());
+      await new Promise(r => setTimeout(r, 10));
+      const open = claude.startSession.mock.calls[1][2];
+      expect(open.alwaysApprove).toBe(true);
+      expect(open.agentArgs).toBeUndefined();
+    });
+
     it("refuses a project whose agent is not registered, rather than starting another", async () => {
       // It used to fall back to Copilot: a project set up for one agent, its
       // launch settings and all, started as a different one.

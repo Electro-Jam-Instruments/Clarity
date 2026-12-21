@@ -26,8 +26,7 @@
  *            session opened; Grok: `grok models` - clarity-server/plugins/<id>)
  */
 
-import claudePlugin from '../../plugins/claude/index.js';
-import { pluginDetectors, pluginContext } from '../plugins.js';
+import { pluginDetectors } from '../plugins.js';
 import { MISSING, UNAUTHENTICATED, READY } from './probe.js';
 
 export { MISSING, UNAUTHENTICATED, READY };
@@ -57,11 +56,10 @@ async function detectWithPlugin(id, detect, info) {
 export async function detectAgents(context = {}) {
     const reached = new Set(context.reachable || []);
     const plugins = pluginDetectors();
-    const [claude, ...fromPlugins] = await Promise.all([
-        claudePlugin.detect(pluginContext('claude')),
-        ...plugins.map(({ id, detect }) => detectWithPlugin(id, detect, { reachable: reached.has(id) }))
-    ]);
-    const map = { claude };
+    const fromPlugins = await Promise.all(
+        plugins.map(({ id, detect }) => detectWithPlugin(id, detect, { reachable: reached.has(id) }))
+    );
+    const map = {};
     plugins.forEach(({ id }, i) => { map[id] = fromPlugins[i]; });
     return map;
 }

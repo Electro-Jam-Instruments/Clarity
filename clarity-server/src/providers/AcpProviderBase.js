@@ -648,7 +648,8 @@ class AcpProviderBase extends EventEmitter {
     const session = this.sessions.get(sessionId);
     if (!session) return historyPage([], { before, limit });
     const tail = session.pendingDelta ? { ...session.pendingDelta, text_content: session.pendingDelta.content } : null;
-    return historyPage(session.messageHistory, { dropped: session.history_dropped, before, limit, tail });
+    // The newest page reaches back to every sub-agent still running (lib/historyCap.js).
+    return historyPage(session.messageHistory, { dropped: session.history_dropped, before, limit, tail, keepRunningSubagents: true });
   }
 
   /**

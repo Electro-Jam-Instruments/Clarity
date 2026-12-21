@@ -7,9 +7,6 @@
  * session buffer (005 D12). This was previously enforced by hand at each
  * replay site — and the start-session ack replay was still untagged. All
  * replay entry points now route through here:
- *  - lib/socket/handlers.js  join-project room replay
- *  - lib/socket/handlers.js  start-session ack history
- *  - lib/socket/handlers.js  join-session ack history
  *  - lib/socket/unified-handlers.js  unified:join-session bufferedEvents
  * (each of them sends a page, through pageAnswer below)
  *

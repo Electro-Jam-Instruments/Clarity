@@ -1,6 +1,6 @@
 /**
- * Both ways an agent session starts - Claude's session manager and the one ACP
- * start (Codex, Grok, Copilot) - ask the other servers on this machine first,
+ * The one start every agent shares (Claude Code, Codex, Grok, Copilot) asks
+ * the other servers on this machine first,
  * and refuse through the start's own failure answer without spawning anything
  * when the folder runs on one of them.
  */
@@ -14,7 +14,6 @@ const { setSelfPorts } = await import('../../lib/instances.js');
 const { attachUnifiedHandlers } = await import('../../lib/socket/unified-handlers.js');
 const { projectStore } = await import('../../lib/routes/projects.js');
 const { serverIdentity } = await import('../../lib/serverIdentity.js');
-const { default: DirectCliSessionManager } = await import('../../src/DirectCliSessionManager.js');
 
 // The one sentence (rc20): the project, the Clarity's role and its port - the front door says no role, so production.
 const REFUSED = 'Crash Lab is already running on Clarity production, port 3001. Stop it there first, or use it there.';
@@ -51,16 +50,7 @@ afterEach(() => {
     jest.restoreAllMocks();
 });
 
-it('Claude: refused before anything is spawned', async () => {
-    const spawnFn = jest.fn();
-    const manager = new DirectCliSessionManager({ spawnFn });
-    await expect(manager.startSession(dir, '', 'resume', 'p-claude')).rejects.toThrow(REFUSED);
-    expect(spawnFn).not.toHaveBeenCalled();
-    expect(Object.keys(manager.sessions)).toEqual([]);
-    expect(global.fetch).toHaveBeenCalledTimes(2);   // /health, then the project list
-});
-
-it('ACP: the start answers with the refusal, and the agent is never asked', async () => {
+it('the start answers with the refusal, and the agent is never asked', async () => {
     projectStore['p-acp'] = { project_id: 'p-acp', working_dir: dir, session_type: 'codex' };
     const codex = { providerName: 'codex', on() {}, startSession: jest.fn(), hasSession: () => false, getEventBuffer: () => [], findByProject: () => null, sessions: new Map() };
     const handlers = {};

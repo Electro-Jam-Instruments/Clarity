@@ -11,7 +11,6 @@
 import { execFile } from 'child_process';
 import fs from 'fs';
 import path from 'path';
-import { findClaudeCli } from '../../plugins/claude/cli.js';
 import { settingConflicts } from '../config.js';
 import { onPath } from './commandInstalled.js';
 import { pluginPrograms } from '../plugins.js';
@@ -35,19 +34,17 @@ export function versionIn(text) {
 
 /**
  * Every agent: { name, label, path, version, found_by }. A plugin's programs
- * (lib/plugins.js) follow Claude Code's; one whose plugin gave a version - even
+ * (lib/plugins.js), in their order; one whose plugin gave a version - even
  * null, "not known" - is not asked again.
  */
 export async function agentsInUse() {
-    const claudePath = findClaudeCli();
     // A plugin's program never stands in for one of these, nor for another
     // plugin's: the first name wins, and the updater sees each program once.
-    const taken = new Set(['claude', 'gh', 'az']);
+    const taken = new Set(['gh', 'az']);
     const fromPlugins = new Set((await pluginPrograms())
         .filter(e => !taken.has(e.name) && taken.add(e.name))
         .map(e => ({ ...e })));
     const entries = [
-        { name: 'claude', label: 'Claude Code', path: claudePath, found_by: process.env.CLAUDE_CMD_PATH ? 'CLAUDE_CMD_PATH' : "Claude's install locations" },
         ...fromPlugins,
         { name: 'gh', label: 'GitHub CLI', path: await onPath('gh'), found_by: 'PATH' },
         { name: 'az', label: 'Azure CLI', path: await onPath('az'), found_by: 'PATH' }

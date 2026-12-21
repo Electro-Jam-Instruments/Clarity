@@ -401,19 +401,12 @@ describe('Session type routing logic', () => {
     expect(project.session_type === 'copilot').toBe(true);
   });
 
-  it('should determine correct namespace based on session_type', async () => {
+  it('every shipped agent, Claude Code included, is a session type this Clarity knows (all run on /unified)', async () => {
     // Uses the SHARED predicate rather than a copy of the rule written inline.
-    // The inline copy here was `=== 'copilot' || === 'grok'` — the same two-way
-    // test that existed in a dozen other places, so this test would have kept
-    // passing while the app it describes had stopped matching it.
     const { isAcpSessionType } = await import('../../../../shared/config/sessionTypes.js');
-    const getNamespace = (sessionType) => (isAcpSessionType(sessionType) ? '/unified' : '/');
 
-    expect(getNamespace('claude')).toBe('/');
-    expect(getNamespace('copilot')).toBe('/unified');
-    expect(getNamespace('grok')).toBe('/unified');
-    expect(getNamespace('codex')).toBe('/unified');
-    expect(getNamespace(undefined)).toBe('/');
+    for (const type of ['claude', 'copilot', 'grok', 'codex']) expect(isAcpSessionType(type)).toBe(true);
+    expect(isAcpSessionType(undefined)).toBe(false);
   });
 
   it('mixed project list should route correctly', () => {

@@ -34,18 +34,14 @@ export const ACP_SESSION_TYPES = BUILTIN_PLUGINS.filter(p => p.transport === 'ac
 export const DEFAULT_ACP_SESSION_TYPE = 'copilot'
 
 /**
- * Every session type, including Claude Code ('claude'), which does NOT speak
- * ACP — it runs on the default socket namespace with its own handlers. That is
- * why 'claude' is separated out rather than being one of the four. It is one
- * value everywhere: projects.json, the wire, and the model catalog.
+ * Every session type. Every agent runs on the one session path, Claude Code
+ * included (its plugin's client speaks Claude Code's stream-json), so this is
+ * the same list as ACP_SESSION_TYPES.
  */
-export const SESSION_TYPES = ['claude', ...ACP_SESSION_TYPES]
+export const SESSION_TYPES = ACP_SESSION_TYPES
 
 /**
- * Does this session type run on the /unified (ACP) path?
- *
- * The question every `=== 'copilot' || === 'grok'` in the codebase was really
- * asking. Undefined/null are Claude Code, matching the projects.json default.
+ * Is this a session type this Clarity knows (a built-in agent or a loaded plugin)?
  *
  * @param {string} [sessionType]
  * @returns {boolean}
@@ -65,7 +61,6 @@ export function isAcpSessionType(sessionType) {
  * is a lie told out loud, and harder to catch than a wrong icon.
  */
 const DISPLAY_NAMES = {
-    claude: 'Claude Code',
     ...Object.fromEntries(BUILTIN_PLUGINS.map(p => [p.id, p.display_name]))
 }
 
@@ -93,7 +88,6 @@ export function getAgentDisplayName(sessionType) {
  * the built-in agents are in, so every `isAcpSessionType`, every loop over
  * SESSION_TYPES and every spoken name treats it exactly like one of them.
  *
- * Only ACP agents can be added: the Claude Code path is not open to plugins.
  * Shipped plugins (./builtinPlugins.js) are not added here: they are in the
  * lists from the start, and no plugin added at run time can take their id.
  */
@@ -130,7 +124,6 @@ export function registerSessionType({ id, display_name: displayName, transport =
     if (builtinDisplayNameLike(name)) return false
     if (!PLUGIN_TYPES.has(id)) {
         ACP_SESSION_TYPES.push(id)
-        SESSION_TYPES.push(id)
     }
     PLUGIN_TYPES.set(id, { id, display_name: name, transport })
     DISPLAY_NAMES[id] = name
@@ -149,10 +142,8 @@ export function pluginSessionTypes() {
 export function unregisterSessionType(id) {
     if (!PLUGIN_TYPES.has(id)) return false
     PLUGIN_TYPES.delete(id)
-    for (const list of [ACP_SESSION_TYPES, SESSION_TYPES]) {
-        const at = list.indexOf(id)
-        if (at >= 0) list.splice(at, 1)
-    }
+    const at = ACP_SESSION_TYPES.indexOf(id)
+    if (at >= 0) ACP_SESSION_TYPES.splice(at, 1)
     delete DISPLAY_NAMES[id]
     return true
 }

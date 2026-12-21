@@ -24,9 +24,11 @@ import { queryGrokModels } from '../fixtures/grokPlugin.js';
 import {
     buildCatalog, offeredModel, refreshCatalogSources, whenAgentAsked, whenLiveQueriesSettled, __resetCatalogCachesForTests
 } from '../../lib/modelCatalog/index.js';
-import { resolveLaunchParams } from '../../lib/socket/handlers.js';
 import { setLaunchModelResolver, launchModel, modelsReady } from '../../lib/socket/launchModel.js';
-import DirectCliSessionManager from '../../src/DirectCliSessionManager.js';
+import { claudeArgs } from '../../plugins/claude/cli.js';
+
+/** The model a Claude Code project saved on `saved` is started on (unified-handlers resolveAcpProject). */
+const claudeModel = (saved) => launchModel('claude', saved);
 
 const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'fixtures');
 const ENV = ['COPILOT_HOME', 'FAKE_ACP_CWD_FILE', 'CLAUDE_CMD_PATH', 'FAKE_CLI_NO_CONTEXT_USAGE', 'FAKE_CLI_MODELS_FILE', 'FAKE_CLI_SILENT_INIT', 'FAKE_CLI_PID_FILE', 'FAKE_CLI_ORPHAN_PID_FILE', 'FAKE_CLI_REQUESTS_FILE', 'CLAUDE_CODE_DISABLE_1M_CONTEXT', 'FAKE_ACP_SCRIPT', 'FAKE_GROK_OUTPUT', 'PROJECTS_ROOT'];
@@ -282,10 +284,10 @@ describe('with no Claude Code, the catalog offers no Claude models and says why'
         expect(claude.source).toBe('live-query');
         expect(claude.default_model).toBe('default');
         expect(claude.models.map(m => m.id)).not.toContain('claude-opus-5[1m]');
-        const project = (model) => () => ({ working_dir: dir, model });
-        expect(resolveLaunchParams(project(null), 'p').effectiveModel).toBe('default');
-        expect(resolveLaunchParams(project('sonnet'), 'p').effectiveModel).toBe('default');
-        expect(resolveLaunchParams(project('claude-sonnet-4-6'), 'p').effectiveModel).toBe('claude-sonnet-4-6');
+
+        expect(claudeModel(null)).toBe('default');
+        expect(claudeModel('sonnet')).toBe('default');
+        expect(claudeModel('claude-sonnet-4-6')).toBe('claude-sonnet-4-6');
     });
 
     test('a Claude Code that lists no `default` gives no default; a project with none, or one it does not offer, is started with no model (2026-12-01)', async () => {
@@ -298,10 +300,10 @@ describe('with no Claude Code, the catalog offers no Claude models and says why'
         setLaunchModelResolver(offeredModel);
 
         expect(buildCatalog().agents.claude.default_model).toBeNull();
-        const project = (model) => () => ({ working_dir: dir, model });
-        expect(resolveLaunchParams(project(null), 'p').effectiveModel).toBeNull();
-        expect(resolveLaunchParams(project('sonnet'), 'p').effectiveModel).toBeNull();
-        expect(resolveLaunchParams(project('default'), 'p').effectiveModel).toBeNull();
+        
+        expect(claudeModel(null)).toBeNull();
+        expect(claudeModel('sonnet')).toBeNull();
+        expect(claudeModel('default')).toBeNull();
     });
 
     test('a models.json list stands when Claude Code is not installed at all', async () => {
@@ -314,7 +316,7 @@ describe('with no Claude Code, the catalog offers no Claude models and says why'
 });
 
 describe('the model a project is started on', () => {
-    const project = (model) => () => ({ working_dir: dir, model });
+    
 
     beforeEach(async () => {
         const command = fakeClaude();
@@ -324,53 +326,46 @@ describe('the model a project is started on', () => {
     });
 
     test('a saved model the list has is kept', () => {
-        expect(resolveLaunchParams(project('claude-sonnet-4-6'), 'p').effectiveModel).toBe('claude-sonnet-4-6');
+        expect(claudeModel('claude-sonnet-4-6')).toBe('claude-sonnet-4-6');
     });
 
     test('a saved full id starts on the entry that runs it, at its own size', () => {
-        expect(resolveLaunchParams(project('claude-opus-5-5'), 'p').effectiveModel).toBe('opus');
+        expect(claudeModel('claude-opus-5-5')).toBe('opus');
     });
 
     test('a saved [1m] model keeps its 1M window: the entry Claude Code says is 1M (review H1)', () => {
-        expect(resolveLaunchParams(project('opus[1m]'), 'p').effectiveModel).toBe('opus');
-        expect(resolveLaunchParams(project('claude-opus-5-5[1m]'), 'p').effectiveModel).toBe('opus');
+        expect(claudeModel('opus[1m]')).toBe('opus');
+        expect(claudeModel('claude-opus-5-5[1m]')).toBe('opus');
     });
 
     test('a saved 200K choice is kept; a [1m] Claude Code does not confirm starts on the model at its own size', () => {
-        expect(resolveLaunchParams(project('opus[200k]'), 'p').effectiveModel).toBe('opus[200k]');
-        expect(resolveLaunchParams(project('claude-sonnet-4-6[1m]'), 'p').effectiveModel).toBe('claude-sonnet-4-6');
+        expect(claudeModel('opus[200k]')).toBe('opus[200k]');
+        expect(claudeModel('claude-sonnet-4-6[1m]')).toBe('claude-sonnet-4-6');
     });
 
     test('a 200K choice is started as the model with the 1M window off in its environment; a [1m] id goes as it is', () => {
-        const manager = new DirectCliSessionManager();
-
-        const off = manager._buildCliArgs(dir, 'fresh', 'opus[200k]', false, null);
+        const off = claudeArgs({ model: 'opus[200k]' });
         expect(off.args[off.args.indexOf('--model') + 1]).toBe('opus');
         expect(off.env).toEqual({ CLAUDE_CODE_DISABLE_1M_CONTEXT: '1', CLAUDE_CODE_AUTO_COMPACT_WINDOW: '200000' });
-        const offDefault = manager._buildCliArgs(dir, 'fresh', 'default[200k]', false, null);
+        const offDefault = claudeArgs({ model: 'default[200k]' });
         expect(offDefault.args).not.toContain('--model');
         expect(offDefault.env).toEqual({ CLAUDE_CODE_DISABLE_1M_CONTEXT: '1', CLAUDE_CODE_AUTO_COMPACT_WINDOW: '200000' });
-        const on = manager._buildCliArgs(dir, 'fresh', 'claude-sonnet-4-6[1m]', false, null);
+        const on = claudeArgs({ model: 'claude-sonnet-4-6[1m]' });
         expect(on.args[on.args.indexOf('--model') + 1]).toBe('claude-sonnet-4-6[1m]');
         expect(on.env).toEqual({});
     });
 
     test('a project saved on a model the list does not have starts on the default, and does not fail', () => {
-        const launch = resolveLaunchParams(project('claude-opus-4-1[1m]'), 'p');
-
-        expect(launch.ok).toBe(true);
-        expect(launch.effectiveModel).toBe('default');
+        expect(claudeModel('claude-opus-4-1[1m]')).toBe('default');
     });
 
     test('no saved model starts on the default', () => {
-        expect(resolveLaunchParams(project(null), 'p').effectiveModel).toBe('default');
+        expect(claudeModel(null)).toBe('default');
     });
 
     test('`default` is run by giving Claude Code no --model at all; a named model is passed', () => {
-        const manager = new DirectCliSessionManager();
-
-        expect(manager._buildCliArgs(dir, 'fresh', 'default', false, null).args).not.toContain('--model');
-        const named = manager._buildCliArgs(dir, 'fresh', 'opus', false, null).args;
+        expect(claudeArgs({ model: 'default' }).args).not.toContain('--model');
+        const named = claudeArgs({ model: 'opus' }).args;
         expect(named[named.indexOf('--model') + 1]).toBe('opus');
     });
 

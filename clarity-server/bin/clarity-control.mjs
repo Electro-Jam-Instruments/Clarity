@@ -171,26 +171,21 @@ async function main() {
     const project = list.find(p => String(p.name).toLowerCase() === wanted) || list.find(p => String(p.project_id).toLowerCase() === wanted);
     if (!project) say(`${targetName} has no session called ${sessionArg}.`, 1);
     const name = project.name;
-    const acp = (project.session_type || 'claude') !== 'claude';
-
     try {
-        socket = await connect(base, acp ? '/unified' : '/', own.pass);
+        socket = await connect(base, '/unified', own.pass);
     } catch (e) {
         say(`${targetName} refused: ${e.message}.`, 1);
     }
 
-    const key = acp ? `${target_server_id}:${project.project_id}` : project.project_id;
+    // Every agent's sessions are on /unified, named by "<server_id>:<project_id>".
+    const key = `${target_server_id}:${project.project_id}`;
     async function runningSession() {
-        const a = acp
-            ? await socket.emit('unified:join-project', { project_id: key, session_type: project.session_type })
-            : await socket.emit('join-project', { project_id: key });
+        const a = await socket.emit('unified:join-project', { project_id: key, session_type: project.session_type });
         return a?.session_id || null;
     }
     const ok = (a) => !!a && (a.success === true || a.ok === true) && !a.error;
     const failed = (a, what) => say(`Couldn't ${what} ${name} on ${targetName}: ${a?.error || 'no answer'}.`, 1);
-    const start = () => (acp
-        ? socket.emit('unified:start-session', { project_id: key, resume: mode === 'resume' })
-        : socket.emit('start-session', { project_id: key, mode, prompt: '' }));
+    const start = () => socket.emit('unified:start-session', { project_id: key, resume: mode === 'resume' });
 
     let line;
     if (verb === 'start') {
@@ -201,26 +196,21 @@ async function main() {
         const sid = await runningSession();
         if (!sid) say(`${name} isn't running on ${targetName}.`, 1);
         if (verb === 'stop') {
-            const a = await socket.emit(acp ? 'unified:stop-session' : 'stop-session', { session_id: sid });
+            const a = await socket.emit('unified:stop-session', { session_id: sid });
             if (!ok(a)) failed(a, 'stop');
             line = `Stopped ${name} on ${targetName}.`;
         } else if (verb === 'restart') {
-            if (acp) {
-                const s = await socket.emit('unified:stop-session', { session_id: sid });
-                if (!ok(s)) failed(s, 'restart');
-                const a = await start();
-                if (!ok(a)) failed(a, 'restart');
-            } else {
-                const a = await socket.emit('restart-session', { session_id: sid, mode });
-                if (!ok(a)) failed(a, 'restart');
-            }
+            const s = await socket.emit('unified:stop-session', { session_id: sid });
+            if (!ok(s)) failed(s, 'restart');
+            const a = await start();
+            if (!ok(a)) failed(a, 'restart');
             line = `Restarted ${name} on ${targetName} (${mode}).`;
         } else if (verb === 'interrupt') {
-            const a = await socket.emit(acp ? 'unified:cancel' : 'interrupt-session', { session_id: sid });
+            const a = await socket.emit('unified:cancel', { session_id: sid });
             if (!ok(a)) failed(a, 'interrupt');
             line = `Interrupted ${name} on ${targetName}.`;
         } else {
-            const a = await socket.emit(acp ? 'unified:send-message' : 'send-input', acp ? { session_id: sid, prompt: message } : { session_id: sid, input: message });
+            const a = await socket.emit('unified:send-message', { session_id: sid, prompt: message });
             if (!ok(a)) failed(a, 'send to');
             line = `Sent ${name} on ${targetName} a message.`;
         }

@@ -6,7 +6,7 @@
 // (tests/cli/cli.test.js) spawns the CLI as a SUBPROCESS, so none of
 // startServer/stopServer/stopAllChildSessions/installProcessGuards ran inside
 // the jest VM. This file imports the module and drives the real lifecycle with
-// the session manager + ACP providers mocked at the module boundary, so a
+// the agent providers mocked at the module boundary, so a
 // regression that makes shutdown skip child cleanup — or that lets a post-listen
 // error disarm shutdown (R-4) — now fails green.
 //
@@ -19,7 +19,7 @@ import { jest } from '@jest/globals';
 const TEST_PORT = '3999';
 
 // --- shared spies (referenced by the mock factories below) ---
-const stopSessionMock = jest.fn();
+const claudeStopAll = jest.fn();
 const copilotStopAll = jest.fn();
 const grokStopAll = jest.fn();
 const codexStopAll = jest.fn();
@@ -29,11 +29,8 @@ const setGitCbMock = jest.fn();
 const setSessionStopperMock = jest.fn();
 
 // A fresh fake Socket.IO server per test (assigned in beforeEach). The mocked
-// initializeSocketHandlers returns whatever `fakeIo` currently points at.
+// initializeServerSocket returns whatever `fakeIo` currently points at.
 let fakeIo = null;
-// The fake session manager instance server.js constructs (captured so tests can
-// set its `sessions` map). Rebuilt per test.
-let sessionManagerInstance = null;
 
 function makeFakeIo() {
     return {
@@ -47,21 +44,11 @@ function makeFakeIo() {
 }
 
 // --- module boundary mocks (no real child process, no real socket server) ---
-jest.unstable_mockModule('../../src/DirectCliSessionManager.js', () => ({
-    default: jest.fn().mockImplementation(() => {
-        sessionManagerInstance = {
-            sessions: { s1: {}, s2: {} },
-            stopSession: stopSessionMock,
-            on: jest.fn(),
-        };
-        return sessionManagerInstance;
-    }),
-}));
-
-// Copilot, Codex and Grok are shipped plugins (lib/plugins.js): their providers come from the loader.
+// Every agent is a shipped plugin (lib/plugins.js): their providers come from the loader.
 jest.unstable_mockModule('../../lib/plugins.js', () => ({
-    loadPlugins: jest.fn(async () => ['copilot', 'codex', 'grok']),
+    loadPlugins: jest.fn(async () => ['claude', 'copilot', 'codex', 'grok']),
     createPluginProviders: jest.fn(() => ({
+        claude: { stopAll: claudeStopAll, on: jest.fn() },
         copilot: { stopAll: copilotStopAll, on: jest.fn() },
         codex: { stopAll: codexStopAll, on: jest.fn() },
         grok: { stopAll: grokStopAll, on: jest.fn() },
@@ -72,9 +59,8 @@ jest.unstable_mockModule('../../lib/plugins.js', () => ({
     disposePluginProviders: jest.fn(async () => {}),
 }));
 
-jest.unstable_mockModule('../../lib/socket/handlers.js', () => ({
-    initializeSocketHandlers: jest.fn(() => fakeIo),
-    resumeClaudeSession: jest.fn(),
+jest.unstable_mockModule('../../lib/socket/serverSocket.js', () => ({
+    initializeServerSocket: jest.fn(() => fakeIo),
 }));
 
 jest.unstable_mockModule('../../lib/socket/unified-handlers.js', () => ({
@@ -143,8 +129,8 @@ describe('lib/server.js in-process lifecycle', () => {
 
     beforeEach(() => {
         jest.clearAllMocks();
+        claudeStopAll.mockReset();
         fakeIo = makeFakeIo();
-        sessionManagerInstance = null;
         fetchGitMock.mockResolvedValue([]);
         // Snapshot + clear the env family so the loopback bind path is taken and
         // no watcher spins up (PROJECTS_ROOT unset → setupProjectsWatcher returns).
@@ -179,13 +165,10 @@ describe('lib/server.js in-process lifecycle', () => {
 
         await stopServer();
 
-        // stopAllChildSessions fanned out: every CLI session stopped + EVERY ACP
-        // provider's stopAll() invoked. Codex is asserted alongside the other two
-        // because shutdown now iterates a provider map — the point of which is
-        // that a newly registered agent cannot be forgotten here and leak its
-        // spawned CLI as a zombie.
-        expect(stopSessionMock).toHaveBeenCalledWith('s1');
-        expect(stopSessionMock).toHaveBeenCalledWith('s2');
+        // stopAllChildSessions fanned out: EVERY provider's stopAll() invoked.
+        // Shutdown iterates the provider map, so a newly registered agent cannot
+        // be forgotten here and leak its spawned CLI as a zombie.
+        expect(claudeStopAll).toHaveBeenCalledTimes(1);
         expect(copilotStopAll).toHaveBeenCalledTimes(1);
         expect(grokStopAll).toHaveBeenCalledTimes(1);
         expect(codexStopAll).toHaveBeenCalledTimes(1);
@@ -232,24 +215,20 @@ describe('lib/server.js in-process lifecycle', () => {
         // The decisive assertion: cleanup STILL ran. If the post-listen error had
         // disarmed shutdown (the bug), stopServer would have early-returned and
         // none of these spies would have fired.
-        expect(stopSessionMock).toHaveBeenCalledWith('s1');
-        expect(stopSessionMock).toHaveBeenCalledWith('s2');
+        expect(claudeStopAll).toHaveBeenCalledTimes(1);
         expect(copilotStopAll).toHaveBeenCalledTimes(1);
         expect(grokStopAll).toHaveBeenCalledTimes(1);
         expect(serverMod.isRunning).toBe(false);
     });
 
-    test('a failing stopSession does not abort shutdown (Promise.allSettled)', async () => {
-        stopSessionMock.mockImplementation((id) =>
-            id === 's1' ? Promise.reject(new Error('stuck child')) : Promise.resolve());
+    test('a provider whose stopAll throws does not abort shutdown', async () => {
+        claudeStopAll.mockImplementation(() => { throw new Error('stuck child'); });
 
         await startServer(baseConfig());
-        // Should resolve despite one child rejecting.
         await expect(stopServer()).resolves.toBeUndefined();
 
-        // Both were attempted; the healthy provider stops still ran.
-        expect(stopSessionMock).toHaveBeenCalledWith('s1');
-        expect(stopSessionMock).toHaveBeenCalledWith('s2');
+        // The other providers' stops still ran.
+        expect(claudeStopAll).toHaveBeenCalledTimes(1);
         expect(copilotStopAll).toHaveBeenCalledTimes(1);
         expect(grokStopAll).toHaveBeenCalledTimes(1);
         expect(serverMod.isRunning).toBe(false);
@@ -280,7 +259,7 @@ describe('lib/server.js in-process lifecycle', () => {
         // Not started in this test — stopServer must early-return without touching
         // the child spies.
         await expect(stopServer()).resolves.toBeUndefined();
-        expect(stopSessionMock).not.toHaveBeenCalled();
+        expect(claudeStopAll).not.toHaveBeenCalled();
         expect(copilotStopAll).not.toHaveBeenCalled();
     });
 

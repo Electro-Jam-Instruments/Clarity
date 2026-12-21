@@ -15,12 +15,10 @@
 //
 // Run it from the agent's shell as a BACKGROUND command (Bash run_in_background):
 //   node scripts/headless-devtest.mjs smoke
-//   node scripts/headless-devtest.mjs repro --repo C:\Projects\Clarity-baseline --label before
-//   node scripts/headless-devtest.mjs repro --label after
+//   node scripts/headless-devtest.mjs smoke --repo C:\Projects\Clarity-baseline --label before
+//   node scripts/headless-devtest.mjs smoke --label after
 // Modes:
 //   smoke  start server + frontend, load the UI headless, stop (~15s, no claude)
-//   repro  2026-09-21 crash/duplicate scenario on project 'crash-lab' (real
-//          claude, Haiku, ~3 short turns): crash → resume → reconnect → type
 //   subagent  a sub-agent's finished line is read (aria-live) while sub-agents
 //          are shown and silent when hidden (real claude, Haiku, 2 turns)
 //   escape  Escape backs out of the model menu a level at a time (no claude)
@@ -331,7 +329,7 @@ const SLOW = Math.max(1, Number(process.env.CLARITY_SLOW) || 1)
 // MODES THAT RUN THE REAL AGENTS (paid, signed in): they keep this account's
 // profile, where the agents and their sign-ins live, and the real Claude.
 // Every other mode gets the fake Claude and a scratch profile (below).
-const REAL_AGENT_MODES = ['repro', 'subagent', 'stop', 'codex-subagent', 'restore', 'restore-codex', 'codexcompact', 'copilot-resume', 'grokusage', 'modelswitch']
+const REAL_AGENT_MODES = ['subagent', 'stop', 'codex-subagent', 'restore', 'restore-codex', 'codexcompact', 'copilot-resume', 'grokusage', 'modelswitch']
 const REAL_AGENTS = REAL_AGENT_MODES.includes(mode)
 const LOGS = path.join(ROOT, 'logs', LABEL || mode)
 fs.mkdirSync(LOGS, { recursive: true })
@@ -548,8 +546,9 @@ async function startDevServer({ name = 'server', keepRecord = false, env = {}, g
  * what /unified names a project by. The server takes the folder and the agent
  * from the project; a client names nothing else.
  */
-async function projectKey(project_id, port = 3002) {
-  const { server_id } = await (await fetch(`http://127.0.0.1:${port}/api/projects`)).json()
+async function projectKey(project_id, port = 3002, token = null) {
+  const headers = token ? { Authorization: `Bearer ${token}` } : {}
+  const { server_id } = await (await fetch(`http://127.0.0.1:${port}/api/projects`, { headers })).json()
   return `${server_id}:${project_id}`
 }
 
@@ -646,107 +645,52 @@ function devClaudes(serverPid) {
   }).map(r => ({ pid: r.ProcessId, flag: ((r.CommandLine || '').match(/--(continue|resume \S+)/) || ['(none)'])[0] }))
 }
 
-async function socketClient({ wait = true } = {}) {
+// THE TEST CLIENT: a socket on /unified, where every agent's sessions are
+// (clarity-server/lib/socket/unified-handlers.js). `events` holds the messages of
+// the session it is in, each with that session's id and the plain project id.
+async function socketClient({ wait = true, port = 3002, auth = undefined } = {}) {
   const require = createRequire(path.join(REPO, 'frontend', 'package.json'))
   const { io } = require('socket.io-client')
-  const s = io('http://localhost:3002', { transports: ['websocket'] })
+  const s = io(`http://localhost:${port}/unified`, { transports: ['websocket'], ...(auth ? { auth } : {}) })
+  s.port = port
+  s.token = auth?.token || null
   s.events = []
-  s.on('session-output', e => s.events.push(e))
+  s.on('unified:session-started', d => { s.session_id = d.session_id })
+  s.on('unified:message', e => s.events.push({ ...e, session_id: s.session_id, project_id: s.project_id }))
   if (wait) await new Promise(r => s.on('connect', r))
   return s
 }
 const ack = (s, ev, data) => new Promise(r => s.emit(ev, data, r))
-// join-project has no ack callback — it answers with a 'joined-project' event.
-const joinProject = (s, project_id) => new Promise(r => { s.once('joined-project', r); s.emit('join-project', { project_id }) })
+// A project, by the app's key for it; the client joins its running session, if any.
+async function joinProject(s, project_id) {
+  const r = await ack(s, 'unified:join-project', { project_id: await projectKey(project_id, s.port, s.token) })
+  if (r?.running) { s.session_id = r.session_id; s.project_id = project_id }
+  return r
+}
+// A new session (resume: false) or a Resume, then its first prompt, if any.
+// Answers { session_id } or { error }.
+async function startSession(s, project_id, { prompt = '', resume = false } = {}) {
+  s.project_id = project_id
+  const r = await ack(s, 'unified:start-session', { project_id: await projectKey(project_id, s.port, s.token), resume })
+  if (r?.session_id && !r.error) {
+    s.session_id = r.session_id
+    if (prompt) await sendInput(s, r.session_id, prompt)
+  }
+  return r
+}
+const sendInput = (s, session_id, prompt) => ack(s, 'unified:send-message', { session_id, prompt })
+// What Claude Code was started with, from a server log: the Claude Code plugin's
+// launch lines, "[...] [START] claude <args> {...}", oldest first.
+const launchLines = (text) => text.split(/\r?\n/).filter(l => l.includes('[START] claude '))
+  .map(l => l.replace(/.*\[START\] claude /, '').replace(/ \{"session_id".*$/, ''))
+// A turn's end, and what it says.
+const isTurnEnd = (e) => e?.secondary_type === 'session_result'
+const turnText = (e) => String(e?.text_content || e?.content || '')
 async function waitEvent(s, pred, ms, what) {
   const t = Date.now()
   while (Date.now() - t < ms) { const e = s.events.find(pred); if (e) return e; await sleep(300) }
   throw new Error(`timeout waiting for ${what}`)
 }
-const short = id => (id ? id.slice(0, 8) : String(id))
-
-async function repro() {
-  const PROJECT = 'crash-lab'
-  const { server, ok } = await startStack()
-  if (!ok) throw new Error('stack did not come up')
-  const serverPid = server.pid
-
-  const a = await socketClient()
-  await joinProject(a, PROJECT)
-
-  say('STEP 1 — start session A and run one turn')
-  const A = (await ack(a, 'start-session', { prompt: 'Reply with exactly: ALPHA', mode: 'resume', project_id: PROJECT })).session.session_id
-  await waitEvent(a, e => e.type === 'result' && e.session_id === A, 180000, 'A result')
-  say(`  A=${short(A)}  claude procs: ${JSON.stringify(devClaudes(serverPid))}`)
-
-  say("STEP 2 — force-kill A's claude.exe by exact PID (the 09:37 crash)")
-  for (const c of devClaudes(serverPid)) execFileSync('taskkill', ['/PID', String(c.pid), '/F'], { windowsHide: true, stdio: 'ignore' })
-  const crash = await waitEvent(a, e => e.subtype === 'crash_detected' && e.session_id === A, 30000, 'crash_detected')
-  say(`  crash line: "${crash.content}"`)
-
-  say('STEP 3 — user resumes the project: new session B runs a turn')
-  const B = (await ack(a, 'start-session', { prompt: 'Reply with exactly: BRAVO', mode: 'resume', project_id: PROJECT })).session.session_id
-  await waitEvent(a, e => e.type === 'result' && e.session_id === B, 180000, 'B result')
-  await sleep(1000)
-  say(`  B=${short(B)}  claude procs: ${JSON.stringify(devClaudes(serverPid))}`)
-  a.disconnect()
-
-  say('STEP 4 — reconnect: a fresh client joins, and the headless browser loads the UI')
-  const c = await socketClient()
-  const announced = []
-  c.on('session-started', e => { if (e.project_id === PROJECT) announced.push(e.session_id) })
-  await joinProject(c, PROJECT)
-  await sleep(1500)
-  const shown = announced[0]
-  say(`  reconnect announced: ${shown === A ? 'A — the CRASHED session' : shown === B ? 'B — the live session' : short(shown)}`)
-  const replayed = c.events.filter(e => e.is_history && (e.subtype === 'crash_detected' || e.type === 'error')).map(e => e.content)
-  say(`  crash lines replayed to the reconnecting client: ${JSON.stringify(replayed)}`)
-
-  const page = await startEdge()
-  await page.send('Page.enable')
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(10000)
-  const matches = await page.evaluate(`(() => {
-    const els = [...document.querySelectorAll('*')].filter(e => e.children.length === 0 && e.innerText && e.innerText.trim() === 'Crash Lab')
-    const el = els[0]; if (el) el.click(); return els.length
-  })()`)
-  await sleep(4000)
-  const bodyText = (await page.evaluate('document.body.innerText')) || ''
-  const crashLines = bodyText.split('\n').filter(l => /crash/i.test(l)).slice(0, 6)
-  say(`  headless UI: clicked "Crash Lab" (${matches} match); crash text on screen: ${JSON.stringify(crashLines)}`)
-
-  say('STEP 5 — user types into the session the UI shows')
-  const focused = await page.evaluate(`(() => { const ed = document.querySelector('[contenteditable=true]'); if (!ed) return false; ed.focus(); return true })()`)
-  let via = null
-  if (focused) {
-    await page.send('Input.insertText', { text: 'Reply with exactly: CHARLIE' })
-    await sleep(500)
-    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
-    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
-    await sleep(4000)
-    if (c.events.some(e => e.type === 'user' && /CHARLIE/.test(e.content || ''))) via = 'the headless UI prompt'
-  }
-  if (!via) {
-    const r = await ack(c, 'send-input', { session_id: shown, input: 'Reply with exactly: CHARLIE' })
-    via = `socket send-input to the announced session (UI send not detected) — ack ${JSON.stringify(r)}`
-  }
-  say(`  input sent via ${via}`)
-  await waitEvent(c, e => e.type === 'result', 180000, 'CHARLIE result').catch(err => say('  ' + err.message))
-  await sleep(2000)
-  const procs = devClaudes(serverPid)
-  say(`  claude procs under the dev server now: ${procs.length} ${JSON.stringify(procs)}`)
-  const note = c.events.find(e => e.subtype === 'session_superseded')
-  if (note) say(`  UI told: "${note.content}"`)
-
-  const log = fs.readFileSync(path.join(LOGS, 'server.log'), 'utf8').split('\n')
-    .filter(l => /needs restart|routing input|retiring|recoverable crash|Args:/.test(l)).map(l => '    ' + l.trim().slice(0, 220))
-  say('  server log (relevant):\n' + log.join('\n'))
-
-  say(`RESULT bug 1 (stale crash on reconnect): ${shown === A ? 'REPRODUCED — reconnect pointed the UI at the old crash' : 'FIXED — reconnect pointed the UI at the live session'}`)
-  say(`RESULT bug 2 (duplicate claude): ${procs.length > 1 ? `REPRODUCED — ${procs.length} claude processes` : 'FIXED — one claude process'}`)
-  c.disconnect(); page.close()
-}
-
 // ---------------------------------------------------------------------------
 // subagent — is a sub-agent's FINISHED line read aloud when sub-agents are
 // shown, and silent when they are hidden? (2026-09-21) Records exactly what
@@ -812,9 +756,9 @@ async function subagent() {
     s.events.length = 0
     await page.evaluate('window.__heard.length = 0')
     await send()
-    const done = await waitEvent(s, e => e.subtype === 'task_notification', 240000, `${label}: task_notification`)
-    say(`  ${label}: task_notification reached the browser socket — summary first line: "${String(done.summary || '').split('\n')[0]}"`)
-    await waitEvent(s, e => e.type === 'result' && s.events.indexOf(e) > s.events.indexOf(done), 120000, `${label}: follow-up turn`).catch(() => {})
+    const done = await waitEvent(s, e => e.secondary_type === 'subagent_complete', 240000, `${label}: sub-agent finished`)
+    say(`  ${label}: the sub-agent's finish reached the browser socket — first line: "${turnText(done).split('\n')[0]}"`)
+    await waitEvent(s, e => isTurnEnd(e) && s.events.indexOf(e) > s.events.indexOf(done), 120000, `${label}: follow-up turn`).catch(() => {})
     await sleep(4000)
     const heard = await page.evaluate('window.__heard')
     const finishedLines = heard.flatMap(t => t.split('\n')).filter(t => / (finished|failed): /.test(t))
@@ -828,15 +772,14 @@ async function subagent() {
   say('STEP 1 — sub-agents SHOWN (default): run a turn that launches one sub-agent')
   let sid = null
   const shown = await runTurn('shown', async () => {
-    const r = await ack(s, 'start-session', { prompt: AGENT_PROMPT('List files'), mode: 'fresh', project_id: PROJECT })
-    sid = r.session.session_id
+    sid = (await startSession(s, PROJECT, { prompt: AGENT_PROMPT('List files') })).session_id
   })
 
   say('STEP 2 — click "Hide sub agent", run another sub-agent turn')
   const toggled = await page.evaluate(`(() => { const b = document.querySelector('[aria-label="Hide sub agent"]'); if (b) { b.click(); return true } return false })()`)
   say(`  toggle clicked: ${toggled}`)
   await sleep(1000)
-  const hidden = await runTurn('hidden', () => ack(s, 'send-input', { session_id: sid, input: AGENT_PROMPT('Count files') }))
+  const hidden = await runTurn('hidden', () => sendInput(s, sid, AGENT_PROMPT('Count files')))
 
   say(`RESULT shown: ${shown.length > 0 ? 'READ — ' + shown[0] : 'NOT READ'}`)
   say(`RESULT hidden: ${hidden.length === 0 ? 'silent (correct)' : 'READ (wrong) — ' + hidden[0]}`)
@@ -946,14 +889,13 @@ async function stopCheck() {
   const s = await socketClient()
   await joinProject(s, PROJECT)
   s.ended = []
-  s.on('session-ended', e => s.ended.push(e))
+  s.on('unified:session-ended', e => s.ended.push(e))
 
   say('STEP 1 — start a turn that runs a 60-second command')
-  const sid = (await ack(s, 'start-session', {
-    prompt: 'Use the PowerShell tool to run exactly: Start-Sleep -Seconds 60; "done". Then report what it printed.',
-    mode: 'fresh', project_id: PROJECT
-  })).session.session_id
-  await waitEvent(s, e => e.session_id === sid && Array.isArray(e.message?.content) && e.message.content.some(b => b.type === 'tool_use'), 120000, 'tool start')
+  const sid = (await startSession(s, PROJECT, {
+    prompt: 'Use the PowerShell tool to run exactly: Start-Sleep -Seconds 60; "done". Then report what it printed.'
+  })).session_id
+  await waitEvent(s, e => e.session_id === sid && e.secondary_type === 'tool_call', 120000, 'tool start')
   await sleep(1500)
   say(`  running; claude procs: ${devClaudes(serverPid).length}`)
 
@@ -965,24 +907,24 @@ async function stopCheck() {
   })()`)
   say(`  pressed: ${pressed}`)
   const t0 = Date.now()
-  const res = await waitEvent(s, e => e.type === 'result' && e.session_id === sid, 30000, 'result after stop').catch(err => { say('  ' + err.message); return null })
+  const res = await waitEvent(s, e => isTurnEnd(e) && e.session_id === sid, 30000, 'result after stop').catch(err => { say('  ' + err.message); return null })
   const stopSeconds = ((Date.now() - t0) / 1000).toFixed(1)
   await sleep(2000)
   const procsAfter = devClaudes(serverPid).length
   const heard = (await page.evaluate('window.__heard')).flatMap(t => t.split('\n'))
-  say(`  turn ended after ${stopSeconds}s: ${res ? `subtype=${res.subtype} interrupted=${res.interrupted}` : 'NO RESULT'}`)
+  say(`  turn ended after ${stopSeconds}s: ${res ? `stop_reason=${res.metadata?.stop_reason}` : 'NO RESULT'}`)
   say(`  session-ended events: ${s.ended.length}; claude procs after: ${procsAfter}`)
   say(`  live region: ${JSON.stringify(heard.filter(t => /stop/i.test(t)))}`)
 
   say('STEP 3 — same session answers a follow-up')
   s.events.length = 0
-  const r2 = await ack(s, 'send-input', { session_id: sid, input: 'Reply with exactly: STILL HERE' })
-  const follow = await waitEvent(s, e => e.type === 'result' && e.session_id === sid, 120000, 'follow-up result').catch(err => { say('  ' + err.message); return null })
-  say(`  send ack: ${JSON.stringify(r2)}; follow-up: ${follow ? JSON.stringify(String(follow.result || '').slice(0, 40)) : 'NONE'}; claude procs: ${devClaudes(serverPid).length}`)
+  const r2 = await sendInput(s, sid, 'Reply with exactly: STILL HERE')
+  const follow = await waitEvent(s, e => isTurnEnd(e) && e.session_id === sid, 120000, 'follow-up result').catch(err => { say('  ' + err.message); return null })
+  say(`  send ack: ${JSON.stringify(r2)}; follow-up: ${follow ? JSON.stringify(turnText(follow).slice(0, 40)) : 'NONE'}; claude procs: ${devClaudes(serverPid).length}`)
 
-  const kept = res && res.interrupted === true && s.ended.length === 0 && procsAfter === 1
+  const kept = res && res.metadata?.stop_reason === 'cancelled' && s.ended.length === 0 && procsAfter === 1
   say(`RESULT Stop ended the turn but kept the session: ${kept ? 'YES' : 'NO'}`)
-  say(`RESULT same session answered afterwards: ${follow && /STILL HERE/.test(String(follow.result)) ? 'YES' : 'NO'}`)
+  say(`RESULT same session answered afterwards: ${follow && /STILL HERE/.test(turnText(follow)) ? 'YES' : 'NO'}`)
   s.disconnect(); page.close()
 }
 
@@ -1375,9 +1317,9 @@ async function caret() {
 /**
  * LOCKED LAUNCH, END TO END (2026-10-17).
  *
- * Unit tests prove _buildCliArgs assembles the right array. They cannot prove
- * the REAL path honours it: projects.json -> loader whitelist -> resolveLaunchParams
- * -> startSession -> spawn. A key dropped anywhere along that chain launches the
+ * Unit tests prove claudeArgs (plugins/claude/cli.js) assembles the right array.
+ * They cannot prove the REAL path honours it: projects.json -> loader whitelist ->
+ * resolveAcpProject -> startAcpSession -> the Claude Code plugin -> spawn. A key dropped anywhere along that chain launches the
  * session unrestricted and fails nothing. So: put a restricted project in the
  * scratch root, start it through the real socket, and read the actual command
  * line out of the real server log.
@@ -1410,17 +1352,16 @@ async function lockedLaunch() {
   say('STEP 1 — start the restricted project through the real socket, in RESUME mode')
   // Resume mode is deliberate: it is the mode that would normally add
   // --continue, so it is the one that proves continue:false is honoured.
-  const r = await ack(s, 'start-session', { prompt: 'Reply with exactly: LOCKED', mode: 'resume', project_id: LOCKED })
-  say(`  start ack: ${r?.success ? 'success' : 'FAILED ' + JSON.stringify(r).slice(0, 160)}`)
-  await waitEvent(s, e => e.type === 'result', 120000, 'a reply from the restricted session').catch(e => say(`  ${e.message}`))
-  const replied = s.events.some(e => e.type === 'result' && /LOCKED/.test(String(e.result || '')))
+  const r = await startSession(s, LOCKED, { prompt: 'Reply with exactly: LOCKED', resume: true })
+  say(`  start ack: ${r?.session_id && !r.error ? 'success' : 'FAILED ' + JSON.stringify(r).slice(0, 160)}`)
+  await waitEvent(s, e => isTurnEnd(e), 120000, 'a reply from the restricted session').catch(e => say(`  ${e.message}`))
+  const replied = s.events.some(e => isTurnEnd(e) && /LOCKED/.test(turnText(e)))
   say(`  the restricted session answered: ${replied}`)
 
   say('STEP 2 — read the launch line out of the real server log')
   const log = fs.readFileSync(path.join(LOGS, 'server.log'), 'utf-8')
-  const argLines = log.split(/\r?\n/).filter(l => l.includes('[DirectCli] Args:'))
-  const line = argLines.find(l => /dontAsk/.test(l)) || ''
-  say(`  launch line: ${line.replace(/.*\[DirectCli\] Args: /, '').slice(0, 300)}`)
+  const line = launchLines(log).find(l => /dontAsk/.test(l)) || ''
+  say(`  launch line: ${line.slice(0, 300)}`)
   const noBypass = line && !line.includes('--dangerously-skip-permissions')
   const noContinue = line && !/(^|\s)--continue(\s|$)/.test(line)
   const flagsLast = /--permission-mode dontAsk --strict-mcp-config\s*$/.test(line)
@@ -1429,10 +1370,10 @@ async function lockedLaunch() {
   say(`  cli_args appended last, in order: ${flagsLast}`)
 
   say('STEP 3 — a malformed restriction must REFUSE to start, not launch unrestricted')
-  const bad = await ack(s, 'start-session', { prompt: 'Reply with exactly: SHOULD NOT RUN', mode: 'fresh', project_id: BAD })
-  const refused = bad && bad.success === false
+  const bad = await startSession(s, BAD, { prompt: 'Reply with exactly: SHOULD NOT RUN' })
+  const refused = !!bad?.error
   say(`  refused: ${refused} — ${String(bad?.error || '').slice(0, 200)}`)
-  const badLaunched = log.split(/\r?\n/).some(l => l.includes('[DirectCli] Args:') && l.includes('Program'))
+  const badLaunched = launchLines(fs.readFileSync(path.join(LOGS, 'server.log'), 'utf-8')).some(l => l.includes('Program'))
   say(`  it never reached a launch: ${!badLaunched}`)
 
   s.close()
@@ -1456,19 +1397,20 @@ async function lockedLaunch() {
   say(`  server restarted: ${up2 ? 'OK' : 'NOT UP'}`)
 
   const s2 = await socketClient()
-  const r2 = await ack(s2, 'start-session', {
+  const r2 = await startSession(s2, LOCKED, {
     prompt: 'What exact word did I ask you to reply with earlier in this conversation? Reply with only that word.',
-    mode: 'resume', project_id: LOCKED
+    resume: true
   })
-  say(`  resume ack: ${r2?.success ? 'success' : 'FAILED ' + JSON.stringify(r2).slice(0, 160)}`)
-  await waitEvent(s2, e => e.type === 'result', 120000, 'a reply after resume').catch(e => say(`  ${e.message}`))
-  const answer = String((s2.events.find(e => e.type === 'result') || {}).result || '')
+  const resumed = !!(r2?.session_id && !r2.error)
+  say(`  resume ack: ${resumed ? 'success' : 'FAILED ' + JSON.stringify(r2).slice(0, 160)}`)
+  await waitEvent(s2, e => isTurnEnd(e), 120000, 'a reply after resume').catch(e => say(`  ${e.message}`))
+  const answer = turnText(s2.events.find(e => isTurnEnd(e)))
   const remembered = /LOCKED/i.test(answer)
   say(`  it answered: "${answer.slice(0, 80)}" — remembered the earlier turn: ${remembered}`)
 
   const log2 = fs.readFileSync(path.join(LOGS, 'server-restarted.log'), 'utf-8')
-  const line2 = log2.split(/\r?\n/).find(l => l.includes('[DirectCli] Args:') && /dontAsk/.test(l)) || ''
-  say(`  launch line after restart: ${line2.replace(/.*\[DirectCli\] Args: /, '').slice(0, 300)}`)
+  const line2 = launchLines(log2).find(l => /dontAsk/.test(l)) || ''
+  say(`  launch line after restart: ${line2.slice(0, 300)}`)
   const usedResume = /--resume \S+/.test(line2)
   const stillNoContinue = line2 && !/(^|\s)--continue(\s|$)/.test(line2)
   const stillLocked = line2 && !line2.includes('--dangerously-skip-permissions')
@@ -1476,8 +1418,8 @@ async function lockedLaunch() {
   say(`  still no --continue: ${stillNoContinue}; still no bypass flag: ${stillLocked}`)
   s2.close()
 
-  const pass = r?.success && replied && noBypass && noContinue && flagsLast && refused && !badLaunched &&
-    r2?.success && usedResume && stillNoContinue && stillLocked && remembered
+  const pass = !!(r?.session_id && !r.error) && replied && noBypass && noContinue && flagsLast && refused && !badLaunched &&
+    resumed && usedResume && stillNoContinue && stillLocked && remembered
   say(`LOCKED LAUNCH RESULT: ${pass ? 'PASS' : 'FAIL'}`)
 }
 
@@ -1514,8 +1456,8 @@ async function copilotResume() {
 
   say(`STEP 1 — fresh Copilot session; plant the word ${WORD}`)
   const KEY = await projectKey(PROJECT)
-  const a = await uack('unified:start-session', { project_id: KEY, resume: false })
-  const idA = a?.session?.session_id || a?.session_id
+  const a = await uack('unified:start-session', { project_id: KEY })
+  const idA = a?.session_id || a?.session_id
   let mark = msgs.length
   await uack('unified:send-message', { session_id: idA, prompt: `Remember this exact word for later: ${WORD}. Reply with only: OK` })
   say(`  turn finished: ${await turnDone(mark, 120000)}`)
@@ -1526,7 +1468,7 @@ async function copilotResume() {
 
   say('STEP 3 — Resume, and ask for the word back')
   const b = await uack('unified:start-session', { project_id: KEY, resume: true })
-  const idB = b?.session?.session_id || b?.session_id
+  const idB = b?.session_id || b?.session_id
   mark = msgs.length
   await uack('unified:send-message', { session_id: idB, prompt: 'What exact word did I ask you to remember earlier in this conversation? Reply with only that word.' })
   const done = await turnDone(mark, 120000)
@@ -1875,8 +1817,8 @@ async function restoreCheck() {
   // A word of THIS run's own: an earlier run's conversation is in the folder too.
   const WORD = `PELICAN${100 + Math.floor(Math.random() * 900)}`
   say(`STEP 1 - start a session and run one turn (remember ${WORD})`)
-  const A = (await ack(a, 'start-session', { prompt: `Remember the word ${WORD}. Reply with exactly: OK`, mode: 'fresh', project_id: PROJECT })).session.session_id
-  await waitEvent(a, e => e.type === 'result' && e.session_id === A, 180000, 'first result')
+  const A = (await startSession(a, PROJECT, { prompt: `Remember the word ${WORD}. Reply with exactly: OK` })).session_id
+  await waitEvent(a, e => isTurnEnd(e) && e.session_id === A, 180000, 'first result')
   await sleep(1000)
   const recorded = JSON.parse(fs.readFileSync(RECORD, 'utf8')).sessions.map(e => `${e.project_id} (${e.agent})`)
   say('  recorded as running: ' + JSON.stringify(recorded))
@@ -1913,19 +1855,18 @@ async function restoreCheck() {
   await sleep(5000)
   const b = await socketClient({ wait: false })   // reconnects as soon as it can, like a browser
   const told = []
-  const started = []
   b.on('sessions-restored', d => told.push(d))
-  b.on('session-started', d => { if (d.project_id === PROJECT) started.push(d.session_id) })
   const second = await startDevServer({ name: 'server-2', keepRecord: true })
   if (!second.ok) throw new Error('server did not come back')
   if (!b.connected) await new Promise(r => b.once('connect', r))
-  await joinProject(b, PROJECT)
   for (let i = 0; i < 120 && !told.length; i++) await sleep(500)
   await sleep(2000)
-  const restored = told[0]?.restored?.find(r => r.project_id === PROJECT)
+  // Restored sessions are named by the app's key for the project, "<server_id>:<project_id>".
+  const restored = told[0]?.restored?.find(r => r.project_id.endsWith(`:${PROJECT}`))
+  const joined = await joinProject(b, PROJECT)
   const procs = devClaudes(second.server.pid)
   say('  sessions-restored: ' + JSON.stringify(told))
-  say('  session-started in the project room: ' + JSON.stringify(started.map(short)))
+  say('  the project\'s running session: ' + JSON.stringify(joined?.session_id || null))
   say('  claude under the new server: ' + JSON.stringify(procs))
   let heard = []
   for (let i = 0; i < 60 && !heard.some(t => /is back/.test(t)); i++) { await sleep(1000); heard = JSON.parse(await page.evaluate('JSON.stringify(window.__heard)')) }
@@ -1948,16 +1889,16 @@ async function restoreCheck() {
   say('STEP 4 - ask the resumed session what it was told before the restart')
   let remembers = false
   if (restored) {
-    await ack(b, 'send-input', { session_id: restored.session_id, input: 'What word did I ask you to remember? Reply with that one word only.' })
-    await waitEvent(b, e => e.type === 'result' && e.session_id === restored.session_id, 180000, 'second result').catch(err => say('  ' + err.message))
-    remembers = b.events.some(e => !e.is_history && (e.type === 'assistant' || e.type === 'result') && new RegExp(WORD, 'i').test(JSON.stringify(e)))
+    await sendInput(b, restored.session_id, 'What word did I ask you to remember? Reply with that one word only.')
+    await waitEvent(b, e => isTurnEnd(e) && e.session_id === restored.session_id, 180000, 'second result').catch(err => say('  ' + err.message))
+    remembers = b.events.some(e => !e.is_history && (e.primary_category === 'ASSISTANT' || isTurnEnd(e)) && new RegExp(WORD, 'i').test(JSON.stringify(e)))
   }
   say('  it remembers the word: ' + remembers)
-  if (restored) await ack(b, 'stop-session', { session_id: restored.session_id })
+  if (restored) await ack(b, 'unified:stop-session', { session_id: restored.session_id })
   b.disconnect(); page.close()
   fs.rmSync(RECORD, { force: true })
 
-  const pass = told.length === 1 && !!restored && started.includes(restored.session_id) && procs.length === 1 &&
+  const pass = told.length === 1 && !!restored && joined?.session_id === restored.session_id && procs.length === 1 &&
     /continue|resume/.test(procs[0]?.flag || '') && remembers && saidOnce && historyShown
   say('RESTORE RESULT: ' + (pass ? 'PASS' : 'FAIL'))
 }
@@ -2009,8 +1950,9 @@ async function workingCheck() {
   if (!ok) throw new Error('stack did not come up')
   const a = await socketClient()
   await joinProject(a, PROJECT)
-  const S = (await ack(a, 'start-session', { prompt: 'Turn 1', mode: 'fresh', project_id: PROJECT })).session.session_id
-  await waitEvent(a, e => e.type === 'system' && e.subtype === 'session_title_changed' && e.session_id === S, 20000, 'the late title event')
+  const S = (await startSession(a, PROJECT, { prompt: 'Turn 1' })).session_id
+  await waitEvent(a, e => isTurnEnd(e) && e.session_id === S, 20000, 'the first reply')
+  await sleep(1500)   // the late title event follows the result
   a.disconnect()
 
   const page = await startEdge()
@@ -2053,11 +1995,11 @@ async function zoomCheck() {
   if (!ok) throw new Error('stack did not come up')
   const a = await socketClient()
   await joinProject(a, PROJECT)
-  const S = (await ack(a, 'start-session', { prompt: 'Turn 1', mode: 'fresh', project_id: PROJECT })).session.session_id
-  const replies = () => a.events.filter(x => x.type === 'result').length
+  const S = (await startSession(a, PROJECT, { prompt: 'Turn 1' })).session_id
+  const replies = () => a.events.filter(x => isTurnEnd(x)).length
   for (let t = 2; t <= 8; t++) {
     await waitEvent(a, () => replies() >= t - 1, 20000, `result ${t - 1}`)
-    await ack(a, 'send-input', { session_id: S, input: `Turn ${t}` })
+    await sendInput(a, S, `Turn ${t}`)
   }
   await waitEvent(a, () => replies() >= 8, 20000, 'the last result')
   a.disconnect()
@@ -2182,11 +2124,11 @@ async function statusCheck() {
   if (!ok) throw new Error('stack did not come up')
   const a = await socketClient()
   await joinProject(a, PROJECT)
-  const S = (await ack(a, 'start-session', { prompt: 'Turn 1', mode: 'fresh', project_id: PROJECT })).session.session_id
-  const replies = () => a.events.filter(x => x.type === 'result').length
+  const S = (await startSession(a, PROJECT, { prompt: 'Turn 1' })).session_id
+  const replies = () => a.events.filter(x => isTurnEnd(x)).length
   for (let t = 2; t <= 20; t++) {
     await waitEvent(a, () => replies() >= t - 1, 20000, `result ${t - 1}`)
-    await ack(a, 'send-input', { session_id: S, input: `Turn ${t}` })
+    await sendInput(a, S, `Turn ${t}`)
   }
   await waitEvent(a, () => replies() >= 20, 20000, 'the last result')
   a.disconnect()
@@ -2317,12 +2259,12 @@ async function windowCheck() {
   if (!ok) throw new Error('stack did not come up')
   const a = await socketClient()
   await joinProject(a, PROJECT)
-  const S = (await ack(a, 'start-session', { prompt: 'Turn 1', mode: 'fresh', project_id: PROJECT })).session.session_id
+  const S = (await startSession(a, PROJECT, { prompt: 'Turn 1' })).session_id
   for (let t = 2; t <= 30; t++) {
-    await waitEvent(a, e => e.type === 'result' && e.session_id === S && a.events.filter(x => x.type === 'result').length >= t - 1, 20000, `result ${t - 1}`)
-    await ack(a, 'send-input', { session_id: S, input: `Turn ${t}` })
+    await waitEvent(a, e => isTurnEnd(e) && e.session_id === S && a.events.filter(x => isTurnEnd(x)).length >= t - 1, 20000, `result ${t - 1}`)
+    await sendInput(a, S, `Turn ${t}`)
   }
-  await waitEvent(a, () => a.events.filter(x => x.type === 'result').length >= 30, 20000, 'the last result')
+  await waitEvent(a, () => a.events.filter(x => isTurnEnd(x)).length >= 30, 20000, 'the last result')
 
   const page = await startEdge()
   await page.send('Page.enable')
@@ -2366,9 +2308,9 @@ async function windowCheck() {
     // row out of the list: you stay on it, and the list grows.
     let stayed = true
     if (newTurn) {
-      const replies = () => a.events.filter(x => x.type === 'result').length
+      const replies = () => a.events.filter(x => isTurnEnd(x)).length
       const before = replies()
-      await ack(a, 'send-input', { session_id: S, input: 'One more turn' })
+      await sendInput(a, S, 'One more turn')
       await waitEvent(a, () => replies() > before, 20000, 'the new reply')
       await sleep(1500)
       const afterNew = await state()
@@ -2762,11 +2704,11 @@ async function scrollCheck() {
   if (!ok) throw new Error('stack did not come up')
   const a = await socketClient()
   await joinProject(a, PROJECT)
-  const S = (await ack(a, 'start-session', { prompt: 'Turn 1', mode: 'fresh', project_id: PROJECT })).session.session_id
-  const replies = () => a.events.filter(x => x.type === 'result').length
+  const S = (await startSession(a, PROJECT, { prompt: 'Turn 1' })).session_id
+  const replies = () => a.events.filter(x => isTurnEnd(x)).length
   for (let t = 2; t <= 15; t++) {
     await waitEvent(a, () => replies() >= t - 1, 20000, `result ${t - 1}`)
-    await ack(a, 'send-input', { session_id: S, input: `Turn ${t}` })
+    await sendInput(a, S, `Turn ${t}`)
   }
   await waitEvent(a, () => replies() >= 15, 20000, 'the last result')
 
@@ -2836,7 +2778,13 @@ async function settingsCheck() {
   if (!ok) throw new Error('stack did not come up')
   const patch = async (body) => (await fetch(`http://localhost:3002/api/projects/${PROJECT}`, {
     method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json()
-  const flag = (argv, name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : null }
+  const flag = (line, name) => { const argv = line.split(' '); const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : null }
+  // Each launch's line in the server log, as it comes.
+  const launches = () => launchLines(fs.readFileSync(path.join(LOGS, 'server.log'), 'utf-8'))
+  const nextLaunch = async (n, what) => {
+    for (let i = 0; i < 80; i++) { const l = launches(); if (l.length > n) return l[n]; await sleep(250) }
+    throw new Error(`timeout waiting for ${what}`)
+  }
   const checks = []
 
   // Device A saves the choice.
@@ -2847,20 +2795,24 @@ async function settingsCheck() {
   // Device B starts the session, sending an old choice of its own.
   const b = await socketClient()
   await joinProject(b, PROJECT)
-  const started = await ack(b, 'start-session', { prompt: 'Turn 1', mode: 'fresh', project_id: PROJECT, model: 'opus', effort: 'max' })
-  const S = started?.session?.session_id
-  const init1 = await waitEvent(b, e => e.type === 'fake_init', 20000, 'the first launch')
-  say(`  started from another device: --model ${flag(init1.argv, '--model')} --effort ${flag(init1.argv, '--effort')}`)
-  checks.push(flag(init1.argv, '--model') === 'sonnet' && flag(init1.argv, '--effort') === 'low')
+  // (The page sends no model or effort: a start names the project only.)
+  const before = launches().length
+  const started = await startSession(b, PROJECT, { prompt: 'Turn 1' })
+  const S = started?.session_id
+  const init1 = await nextLaunch(before, 'the first launch')
+  say(`  started from another device: --model ${flag(init1, '--model')} --effort ${flag(init1, '--effort')}`)
+  checks.push(flag(init1, '--model') === 'sonnet' && flag(init1, '--effort') === 'low')
 
   // Device A changes the effort; device B restarts - on the new saved one.
-  await waitEvent(b, e => e.type === 'result', 20000, 'the first reply')
+  await waitEvent(b, e => isTurnEnd(e), 20000, 'the first reply')
   await patch({ effort: 'high' })
   b.events.length = 0
-  await ack(b, 'restart-session', { session_id: S, prompt: 'again', mode: 'resume' })
-  const init2 = await waitEvent(b, e => e.type === 'fake_init', 20000, 'the relaunch')
-  say(`  restarted: --model ${flag(init2.argv, '--model')} --effort ${flag(init2.argv, '--effort')}`)
-  checks.push(flag(init2.argv, '--model') === 'sonnet' && flag(init2.argv, '--effort') === 'high')
+  const relaunched = launches().length
+  await ack(b, 'unified:stop-session', { session_id: S })
+  await startSession(b, PROJECT, { prompt: 'again', resume: true })
+  const init2 = await nextLaunch(relaunched, 'the relaunch')
+  say(`  restarted: --model ${flag(init2, '--model')} --effort ${flag(init2, '--effort')}`)
+  checks.push(flag(init2, '--model') === 'sonnet' && flag(init2, '--effort') === 'high')
 
   // Every device reads the same values from the project list.
   const list = await (await fetch('http://localhost:3002/api/projects')).json()
@@ -3150,8 +3102,8 @@ async function restartCheck() {
   if (!ok) throw new Error('stack did not come up')
   const a = await socketClient()
   await joinProject(a, PROJECT)
-  await ack(a, 'start-session', { prompt: 'Turn 1', mode: 'fresh', project_id: PROJECT })
-  await waitEvent(a, () => a.events.some(x => x.type === 'result'), 20000, 'the first result')
+  await startSession(a, PROJECT, { prompt: 'Turn 1' })
+  await waitEvent(a, () => a.events.some(x => isTurnEnd(x)), 20000, 'the first result')
   a.close()
 
   const page = await startEdge()
@@ -3490,8 +3442,8 @@ async function compactsCheck() {
   if (!pageStarts) {
     const a = await socketClient()
     await joinProject(a, 'crash-lab')
-    await ack(a, 'start-session', { prompt: 'Turn 1', mode: 'fresh', project_id: 'crash-lab' })
-    await waitEvent(a, () => a.events.some(x => x.type === 'result'), 20000, 'the first result')
+    await startSession(a, 'crash-lab', { prompt: 'Turn 1' })
+    await waitEvent(a, () => a.events.some(x => isTurnEnd(x)), 20000, 'the first result')
     a.close()
   }
   const page = await startEdge()
@@ -4052,8 +4004,8 @@ async function railKeysCheck() {
   const { ok } = await startStack({ env: { CLAUDE_CMD_PATH: shim } })
   const a = await socketClient()
   await joinProject(a, 'crash-lab')
-  await ack(a, 'start-session', { prompt: 'Turn 1', mode: 'fresh', project_id: 'crash-lab' })
-  await waitEvent(a, () => a.events.some(x => x.type === 'result'), 20000, 'the first result')
+  await startSession(a, 'crash-lab', { prompt: 'Turn 1' })
+  await waitEvent(a, () => a.events.some(x => isTurnEnd(x)), 20000, 'the first result')
   a.close()
   const page = await startEdge()
   await page.send('Page.enable')
@@ -4191,11 +4143,11 @@ async function iconsCheck() {
   if (!ok) throw new Error('stack did not come up')
   const a = await socketClient()
   await joinProject(a, PROJECT)
-  const S = (await ack(a, 'start-session', { prompt: 'Turn 1', mode: 'fresh', project_id: PROJECT })).session.session_id
-  const replies = () => a.events.filter(x => x.type === 'result').length
+  const S = (await startSession(a, PROJECT, { prompt: 'Turn 1' })).session_id
+  const replies = () => a.events.filter(x => isTurnEnd(x)).length
   for (let t = 2; t <= 3; t++) {
     await waitEvent(a, () => replies() >= t - 1, 20000, `result ${t - 1}`)
-    await ack(a, 'send-input', { session_id: S, input: `Turn ${t}` })
+    await sendInput(a, S, `Turn ${t}`)
   }
   await waitEvent(a, () => replies() >= 3, 20000, 'the last result')
   a.close()
@@ -4482,8 +4434,8 @@ async function groupsCheck() {
     say(`  grouped: ${g1.success} ${g2.success}${g1.message ? ' ' + g1.message : ''}`)
     const a = await socketClient()
     await joinProject(a, 'crash-lab')
-    await ack(a, 'start-session', { prompt: 'Turn 1', mode: 'fresh', project_id: 'crash-lab' })
-    await waitEvent(a, () => a.events.some(x => x.type === 'result'), 20000, 'the first result')
+    await startSession(a, 'crash-lab', { prompt: 'Turn 1' })
+    await waitEvent(a, () => a.events.some(x => isTurnEnd(x)), 20000, 'the first result')
     a.close()
     const page = await startEdge()
     await page.send('Page.enable')
@@ -4603,8 +4555,8 @@ async function groupStopStartCycle(page) {
   const start = async (id) => {
     await joinProject(s, id)
     s.events.length = 0
-    await ack(s, 'start-session', { prompt: 'Turn 1', mode: 'fresh', project_id: id })
-    await waitEvent(s, () => s.events.some(x => x.type === 'result'), 20000, `${id}'s first result`)
+    await startSession(s, id, { prompt: 'Turn 1' })
+    await waitEvent(s, () => s.events.some(x => isTurnEnd(x)), 20000, `${id}'s first result`)
     await sleep(2500)
   }
   const steps = []
@@ -4674,8 +4626,8 @@ async function groupOpsCheck() {
     await put('locked-lab', 'crash-lab'); await put('locked-bad', 'crash-lab')
     const a = await socketClient()
     await joinProject(a, 'crash-lab')
-    await ack(a, 'start-session', { prompt: 'Turn 1', mode: 'fresh', project_id: 'crash-lab' })
-    await waitEvent(a, () => a.events.some(x => x.type === 'result'), 20000, 'the first result')
+    await startSession(a, 'crash-lab', { prompt: 'Turn 1' })
+    await waitEvent(a, () => a.events.some(x => isTurnEnd(x)), 20000, 'the first result')
     a.close()
     const page = await startEdge()
     await page.send('Page.enable')
@@ -4722,8 +4674,8 @@ async function railPeekCheck() {
   const { ok } = await startStack({ env: { CLAUDE_CMD_PATH: shim } })
   const a = await socketClient()
   await joinProject(a, 'crash-lab')
-  await ack(a, 'start-session', { prompt: 'Turn 1', mode: 'fresh', project_id: 'crash-lab' })
-  await waitEvent(a, () => a.events.some(x => x.type === 'result'), 20000, 'the first result')
+  await startSession(a, 'crash-lab', { prompt: 'Turn 1' })
+  await waitEvent(a, () => a.events.some(x => isTurnEnd(x)), 20000, 'the first result')
   a.close()
   const page = await startEdge()
   await page.send('Page.enable')
@@ -4776,9 +4728,9 @@ async function switchSendCheck() {
   const a = await socketClient()
   for (const p of ['crash-lab', 'locked-lab']) {
     await joinProject(a, p)
-    const before = a.events.filter(x => x.type === 'result').length
-    await ack(a, 'start-session', { prompt: `Hello ${p}`, mode: 'fresh', project_id: p })
-    await waitEvent(a, () => a.events.filter(x => x.type === 'result').length > before, 20000, `the first result of ${p}`)
+    const before = a.events.filter(x => isTurnEnd(x)).length
+    await startSession(a, p, { prompt: `Hello ${p}` })
+    await waitEvent(a, () => a.events.filter(x => isTurnEnd(x)).length > before, 20000, `the first result of ${p}`)
   }
   a.close()
   const page = await startEdge()
@@ -4985,8 +4937,8 @@ async function pastePromptCheck({ smoke = false } = {}) {
   // while the plain rich message still pasted).
   const real = process.argv.includes('--real') || smoke
   const TEXT = rich ? ['Paste me please', '', ...(real ? ['## A heading', '', 'See https://example.com for more ✅ done -->', '', '---', ''] : []), 'Second paragraph with **bold** and `code`.', '', '- first item', ...(real ? ['  - nested item'] : []), '- second item', '', ...(real ? ['| a | b |', '|---|---|', '| 1 | 2 |', ''] : []), '```js', 'const x = 1', '```', '', 'Last line.'].join(String.fromCharCode(10)) : 'Paste me please'
-  await ack(a, 'start-session', { prompt: TEXT, mode: 'fresh', project_id: 'crash-lab' })
-  await waitEvent(a, () => a.events.some(x => x.type === 'result'), 20000, 'the first result')
+  await startSession(a, 'crash-lab', { prompt: TEXT })
+  await waitEvent(a, () => a.events.some(x => isTurnEnd(x)), 20000, 'the first result')
   a.close()
   const page = await startEdge()
   await page.send('Page.enable')
@@ -5098,8 +5050,8 @@ async function mdShortcutsCheck() {
   const { ok } = await startStack({ env: { CLAUDE_CMD_PATH: shim } })
   const a = await socketClient()
   await joinProject(a, 'crash-lab')
-  await ack(a, 'start-session', { prompt: 'hello', mode: 'fresh', project_id: 'crash-lab' })
-  await waitEvent(a, () => a.events.some(x => x.type === 'result'), 20000, 'the first result')
+  await startSession(a, 'crash-lab', { prompt: 'hello' })
+  await waitEvent(a, () => a.events.some(x => isTurnEnd(x)), 20000, 'the first result')
   a.close()
   const page = await startEdge()
   await page.send('Page.enable')
@@ -5198,9 +5150,9 @@ async function focusStealCheck() {
   const sid = {}
   for (const p of ['crash-lab', 'locked-lab']) {
     await joinProject(a, p)
-    const before = a.events.filter(x => x.type === 'result').length
-    sid[p] = (await ack(a, 'start-session', { prompt: `Hello ${p}`, mode: 'fresh', project_id: p })).session.session_id
-    await waitEvent(a, () => a.events.filter(x => x.type === 'result').length > before, 20000, `the first result of ${p}`)
+    const before = a.events.filter(x => isTurnEnd(x)).length
+    sid[p] = (await startSession(a, p, { prompt: `Hello ${p}` })).session_id
+    await waitEvent(a, () => a.events.filter(x => isTurnEnd(x)).length > before, 20000, `the first result of ${p}`)
   }
   const page = await startEdge()
   await page.send('Page.enable')
@@ -5233,25 +5185,25 @@ async function focusStealCheck() {
   await typeSome('typing ')
   steps.push(['typed', await where()])
   // 1: a background session replies (and the rail re-sorts by newest reply)
-  const n1 = a.events.filter(x => x.type === 'result').length
-  await ack(a, 'send-input', { session_id: sid['locked-lab'], input: 'Background turn please' })
+  const n1 = a.events.filter(x => isTurnEnd(x)).length
+  await sendInput(a, sid['locked-lab'], 'Background turn please')
   const t1 = Date.now()
-  while (Date.now() - t1 < 8000) { await typeSome('x'); if (a.events.filter(x => x.type === 'result').length > n1) break }
+  while (Date.now() - t1 < 8000) { await typeSome('x'); if (a.events.filter(x => isTurnEnd(x)).length > n1) break }
   await typeSome('yyyy'); await sleep(1500)
   steps.push(['background reply', await where()])
   // 2: the session you are typing in replies
-  const n2 = a.events.filter(x => x.type === 'result').length
-  await ack(a, 'send-input', { session_id: sid['crash-lab'], input: 'Foreground turn please' })
+  const n2 = a.events.filter(x => isTurnEnd(x)).length
+  await sendInput(a, sid['crash-lab'], 'Foreground turn please')
   const t2 = Date.now()
-  while (Date.now() - t2 < 8000) { await typeSome('z'); if (a.events.filter(x => x.type === 'result').length > n2) break }
+  while (Date.now() - t2 < 8000) { await typeSome('z'); if (a.events.filter(x => isTurnEnd(x)).length > n2) break }
   await typeSome('wwww'); await sleep(1500)
   steps.push(['own reply', await where()])
   // 3: focus in the rail (on Crash Lab's row) while Locked Lab replies again.
   await page.evaluate("(() => { const el = [...document.querySelectorAll('[role=treeitem]')].find(e => /(^|, )Crash Lab/.test(e.getAttribute('aria-label') || '')); el.focus() })()")
   await sleep(300)
-  const n3 = a.events.filter(x => x.type === 'result').length
-  await ack(a, 'send-input', { session_id: sid['locked-lab'], input: 'Another background turn' })
-  await waitEvent(a, () => a.events.filter(x => x.type === 'result').length > n3, 15000, 'the background result').catch(() => {})
+  const n3 = a.events.filter(x => isTurnEnd(x)).length
+  await sendInput(a, sid['locked-lab'], 'Another background turn')
+  await waitEvent(a, () => a.events.filter(x => isTurnEnd(x)).length > n3, 15000, 'the background result').catch(() => {})
   await sleep(2000)
   const inRail = await page.evaluate("(() => { const a = document.activeElement; return (a && (a.getAttribute('aria-label') || a.getAttribute('role') || a.tagName) || 'none').slice(0, 60) })()")
   steps.push(['background reply, focus in the rail', /(^|, )Crash Lab/.test(inRail) ? 'PROMPT BOX' : inRail])
@@ -5267,9 +5219,9 @@ async function focusStealCheck() {
     await page.evaluate(`(${find}).focus()`)
     await sleep(300)
     const before = await page.evaluate("(() => { const a = document.activeElement; return (a.getAttribute('aria-label') || a.getAttribute('role') || a.tagName).slice(0, 60) })()")
-    const n = a.events.filter(x => x.type === 'result').length
-    await ack(a, 'send-input', { session_id: sid['crash-lab'], input: 'Own turn while you are elsewhere' })
-    await waitEvent(a, () => a.events.filter(x => x.type === 'result').length > n, 15000, 'the own result').catch(() => {})
+    const n = a.events.filter(x => isTurnEnd(x)).length
+    await sendInput(a, sid['crash-lab'], 'Own turn while you are elsewhere')
+    await waitEvent(a, () => a.events.filter(x => isTurnEnd(x)).length > n, 15000, 'the own result').catch(() => {})
     await sleep(2000)
     const after = await page.evaluate("(() => { const a = document.activeElement; return (a.getAttribute('aria-label') || a.getAttribute('role') || a.tagName).slice(0, 60) })()")
     say(`  focus in ${place} (${before}) after the session's own reply: ${after}`)
@@ -5943,15 +5895,10 @@ async function listenCheck() {
   const running = async () => ((await (await fetch('http://127.0.0.1:3002/api/activity', { headers: auth })).json()).sessions || []).length
 
   // A session, started by a program with its own key (the fake CLI).
-  const require = createRequire(path.join(REPO, 'frontend', 'package.json'))
-  const { io } = require('socket.io-client')
-  const agent = io('http://127.0.0.1:3002', { transports: ['websocket'], auth: { token: agentKey } })
-  agent.events = []
-  agent.on('session-output', e => agent.events.push(e))
-  await new Promise(r => agent.on('connect', r))
+  const agent = await socketClient({ auth: { token: agentKey } })
   await joinProject(agent, 'crash-lab')
-  await ack(agent, 'start-session', { prompt: 'Turn 1', mode: 'fresh', project_id: 'crash-lab' })
-  await waitEvent(agent, e => e.type === 'result', 30000, 'the first reply')
+  await startSession(agent, 'crash-lab', { prompt: 'Turn 1' })
+  await waitEvent(agent, e => isTurnEnd(e), 30000, 'the first reply')
   const pid = srv.proc.pid
   say(`  before: ${remote} answers ${atFirst}; sessions running ${await running()}`)
 
@@ -7281,15 +7228,10 @@ async function pairAskCheck() {
   const opened = await fetch('http://127.0.0.1:3002/api/security/listen', { method: 'PUT', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ listen: 'network' }) })
 
   // A session for the editor (the fake CLI), started by a program with its own key.
-  const require = createRequire(path.join(REPO, 'frontend', 'package.json'))
-  const { io } = require('socket.io-client')
-  const agent = io('http://127.0.0.1:3002', { transports: ['websocket'], auth: { token: agentKey } })
-  agent.events = []
-  agent.on('session-output', e => agent.events.push(e))
-  await new Promise(r => agent.on('connect', r))
+  const agent = await socketClient({ auth: { token: agentKey } })
   await joinProject(agent, 'crash-lab')
-  await ack(agent, 'start-session', { prompt: 'Turn 1', mode: 'fresh', project_id: 'crash-lab' })
-  await waitEvent(agent, e => e.type === 'result', 30000, 'the first reply')
+  await startSession(agent, 'crash-lab', { prompt: 'Turn 1' })
+  await waitEvent(agent, e => isTurnEnd(e), 30000, 'the first reply')
   agent.close()
 
   // A: paired, a session open, half a sentence typed in its editor.
@@ -7472,26 +7414,42 @@ async function c2cCheck() {
   const listed = await api(a, 'POST', '/api/fleet/servers', { address: `http://127.0.0.1:${b.port}` })
   say(`  A lists B: ${listed.status} ${listed.body?.error || ''}`)
 
-  // A harness socket on each server, holding the key: drives the sessions and hears what pages hear.
+  // A harness socket on each server, holding the key: hears what pages hear. Its
+  // sessions are on /unified, one socket per project, so each reply is known to be its own.
   const heard = []
   const replies = []
+  const opts = { transports: ['websocket'], reconnection: false, forceNew: true, auth: { token: KEY, device_id: 'dev-c2charness', device_name: 'Harness' } }
+  const opened = async (c) => { await new Promise((r, j) => { c.once('connect', r); c.once('connect_error', j) }); return c }
   const sock = async (s) => {
-    const c = io(`http://127.0.0.1:${s.port}`, { transports: ['websocket'], reconnection: false, forceNew: true, auth: { token: KEY, device_id: 'dev-c2charness', device_name: 'Harness' } })
-    await new Promise((r, j) => { c.once('connect', r); c.once('connect_error', j) })
+    const c = await opened(io(`http://127.0.0.1:${s.port}`, opts))
     for (const ev of ['session-control-changed', 'session-restarted-for-pass', 'control-by-session']) c.on(ev, (d) => heard.push({ t: Date.now(), server: s.id, ev, d }))
-    c.on('session-output', (e) => { if (e.type === 'result') replies.push({ t: Date.now(), server: s.id, project_id: e.project_id, text: String(e.result || '') }) })
-    c.on('session-working', (d) => heard.push({ t: Date.now(), server: s.id, ev: 'session-working', d }))
+    const server_id = (await api(s, 'GET', '/api/projects')).body?.server_id
+    const projects = {}
+    c.project = async (project_id) => {
+      if (projects[project_id]) return projects[project_id]
+      const u = await opened(io(`http://127.0.0.1:${s.port}/unified`, opts))
+      u.key = `${server_id}:${project_id}`
+      u.on('unified:message', (e) => { if (isTurnEnd(e)) replies.push({ t: Date.now(), server: s.id, project_id, text: turnText(e) }) })
+      u.on('unified:working', (d) => heard.push({ t: Date.now(), server: s.id, ev: 'session-working', d: { ...d, project_id } }))
+      return (projects[project_id] = u)
+    }
+    c.closeAll = () => { for (const u of Object.values(projects)) u.close(); c.close() }
     return c
   }
   const A = await sock(a)
   const B = await sock(b)
   const emit = (c, ev, data) => new Promise(r => c.emit(ev, data, r))
   const started = {}
-  const startSession = async (c, project_id) => { const r = await emit(c, 'start-session', { project_id, mode: 'fresh', prompt: '' }); started[project_id] = r?.session?.session_id; await emit(c, 'join-project', { project_id }); return r }
-  const sid = async (c, project_id) => (await emit(c, 'join-project', { project_id }))?.session_id
+  const startSession = async (c, project_id) => {
+    const u = await c.project(project_id)
+    const r = await emit(u, 'unified:start-session', { project_id: u.key, resume: false })
+    started[project_id] = r?.session_id
+    return r
+  }
+  const sid = async (c, project_id) => { const u = await c.project(project_id); return (await emit(u, 'unified:join-project', { project_id: u.key }))?.session_id }
   const ask = async (c, project_id, text, ms = 90000) => {
     const n = replies.length
-    const r = await emit(c, 'send-input', { session_id: await sid(c, project_id), input: text })
+    const r = await emit(await c.project(project_id), 'unified:send-message', { session_id: await sid(c, project_id), prompt: text })
     const t = Date.now()
     while (Date.now() - t < ms) { const got = replies.slice(n).find(x => x.project_id === project_id); if (got) return got.text; await sleep(250) }
     return `(no reply: ${JSON.stringify(r)})`
@@ -7509,15 +7467,15 @@ async function c2cCheck() {
   for (let i = 0; i < 30 && !/, connected/.test(row || ''); i++) { await sleep(1000); row = await serverRowLabel(page, a.id) }
   say(`  page row: ${row}`)
 
-  for (const p of ['gardenapp', 'photosorter']) say(`  start ${p} on A: ${JSON.stringify((await startSession(A, p))?.success)}`)
-  say(`  start recipebook on B: ${JSON.stringify((await startSession(B, 'recipebook'))?.success)}`)
+  for (const p of ['gardenapp', 'photosorter']) say(`  start ${p} on A: ${JSON.stringify((await startSession(A, p))?.error || 'started')}`)
+  say(`  start recipebook on B: ${JSON.stringify((await startSession(B, 'recipebook'))?.error || 'started')}`)
 
   // 1. Off.
   const off = await run(A, 'gardenapp', `${control} restart PhotoSorter`)
   say(`  1. switch off - GardenApp: ${off}`)
 
   // 2. On, with PhotoSorter mid-turn (the fake's PAUSE turn takes 2.5 s).
-  const pauseSent = emit(A, 'send-input', { session_id: await sid(A, 'photosorter'), input: 'PAUSE' })
+  const pauseSent = emit(await A.project('photosorter'), 'unified:send-message', { session_id: await sid(A, 'photosorter'), prompt: 'PAUSE' })
   await pauseSent
   await sleep(500)
   const tOn = Date.now()
@@ -7539,7 +7497,7 @@ async function c2cCheck() {
   say(`  3. GardenApp: ${restarted}`)
   // The server tells pages once that connection closes: one batch, no timer.
   const noticeA = await waitFor(h => h.ev === 'control-by-session' && h.server === a.id && h.t >= t3)
-  const logA = controlLog(a).filter(e => e.action === 'restart-session' && e.caller?.session_pass)
+  const logA = controlLog(a).filter(e => e.action === 'unified:start-session' && e.caller?.session_pass)
   say(`     A's control log: ${JSON.stringify(logA.map(e => [e.action, e.project_name, e.caller.session_pass.session_name]))}; notice: ${JSON.stringify(noticeA?.d)}`)
 
   // 4. Across servers.
@@ -7551,7 +7509,7 @@ async function c2cCheck() {
   const bSent = await run(A, 'gardenapp', `${control} --server c2c-b send RecipeBook "status?"`)
   say(`     B's switch on (${bOn.status}) - GardenApp: ${bSent}`)
   await sleep(1000)
-  const logB = controlLog(b).filter(e => e.action === 'send-input' && e.caller?.session_pass)
+  const logB = controlLog(b).filter(e => e.action === 'unified:send-message' && e.caller?.session_pass)
   say(`     B's control log: ${JSON.stringify(logB.map(e => [e.action, e.project_name, e.caller.session_pass.session_name, e.caller.session_pass.server_id]))}`)
 
   // 5. What a pass can't do: a probe the session runs reads its pass the way clarity-control does and tries.
@@ -7594,12 +7552,12 @@ async function c2cCheck() {
   let speech = ''
   for (let i = 0; i < 20 && !OFF_SAID.test(speech); i++) { speech = await spoken(page); if (!OFF_SAID.test(speech)) await sleep(250) }
   say(`  page heard: ${JSON.stringify(speech.split(NL).filter(l => /pass|GardenApp|On\.|Off\./.test(l)).slice(-8))}`)
-  A.close(); B.close(); page.close()
+  A.closeAll(); B.closeAll(); page.close()
   const checks = {
     offRefused: /has no session pass/.test(off),
     restartedBetweenTurns: on.status === 200 && on.body?.restarts_waiting?.length === 2 && !!lastRestart && betweenTurns,
     controlled: /^Restarted PhotoSorter on c2c-a \(resume\)\.$/m.test(restarted) && logA.length >= 1 && logA.at(-1).caller.session_pass.session_name === 'GardenApp'
-      && noticeA?.d?.session_name === 'GardenApp' && noticeA?.d?.actions?.length === 1 && noticeA.d.actions[0].action === 'restart-session',
+      && noticeA?.d?.session_name === 'GardenApp' && noticeA?.d?.actions?.map(x => x.action).join() === 'unified:stop-session,unified:start-session',
     memberOffRefused: /c2c-b doesn't allow sessions to control sessions\./.test(bOff),
     memberOn: /^Sent RecipeBook on c2c-b a message\.$/m.test(bSent) && logB.length >= 1 && logB.at(-1).caller.session_pass.server_id === 'c2c-a',
     passCantManage: Object.keys(cantCodes).length === 4 && Object.values(cantCodes).every(s => s === 403),
@@ -8155,9 +8113,9 @@ async function voiceTabCheck() {
   const a = await socketClient()
   for (const p of ['crash-lab', 'locked-lab']) {
     await joinProject(a, p)
-    const before = a.events.filter(x => x.type === 'result').length
-    await ack(a, 'start-session', { prompt: `Hello ${p}`, mode: 'fresh', project_id: p })
-    await waitEvent(a, () => a.events.filter(x => x.type === 'result').length > before, 20000, `the first result of ${p}`)
+    const before = a.events.filter(x => isTurnEnd(x)).length
+    await startSession(a, p, { prompt: `Hello ${p}` })
+    await waitEvent(a, () => a.events.filter(x => isTurnEnd(x)).length > before, 20000, `the first result of ${p}`)
   }
   a.close()
   const page = await startEdge()
@@ -8273,8 +8231,8 @@ async function modelSwitchCheck() {
       const saved = await patch(id, { model })
       if (!saved.success) { results.push({ model, ok: false, why: 'could not save: ' + saved.message }); continue }
       await sleep(400)
-      const r = await uack('unified:start-session', { project_id: await projectKey(id), resume: false })
-      const sid = r?.session_id || r?.session?.session_id
+      const r = await uack('unified:start-session', { project_id: await projectKey(id) })
+      const sid = r?.session_id || r?.session_id
       const err = r?.error || (r?.timeout ? 'no answer in 90 s' : null)
       if (err) {
         if (/not signed in|not installed|could not start|install the|ENOENT|not recognized|Authentication required|-32000/i.test(err)) { skipped = 'not signed in or not installed here (' + err.slice(0, 80) + ')'; break }
@@ -8327,8 +8285,8 @@ async function projectsTreeCheck() {
     await put('locked-lab', 'crash-lab')
     const a = await socketClient()
     await joinProject(a, 'crash-lab')
-    await ack(a, 'start-session', { prompt: 'Hello', mode: 'fresh', project_id: 'crash-lab' })
-    await waitEvent(a, () => a.events.some(x => x.type === 'result'), 20000, 'the first result')
+    await startSession(a, 'crash-lab', { prompt: 'Hello' })
+    await waitEvent(a, () => a.events.some(x => isTurnEnd(x)), 20000, 'the first result')
     a.close()
     const page = await startEdge()
     await page.send('Page.enable')
@@ -8407,8 +8365,8 @@ async function shotsCheck() {
   const { ok } = await startStack({ env: { CLAUDE_CMD_PATH: shim } })
   const a = await socketClient()
   await joinProject(a, 'crash-lab')
-  await ack(a, 'start-session', { prompt: 'Hello with **bold**, a list:\n- one\n- two', mode: 'fresh', project_id: 'crash-lab' })
-  await waitEvent(a, () => a.events.some(x => x.type === 'result'), 20000, 'the first result')
+  await startSession(a, 'crash-lab', { prompt: 'Hello with **bold**, a list:\n- one\n- two' })
+  await waitEvent(a, () => a.events.some(x => isTurnEnd(x)), 20000, 'the first result')
   a.close()
   const page = await startEdge()
   await page.send('Page.enable')
@@ -8480,8 +8438,8 @@ async function readmeShotsCheck() {
   const { ok } = await startStack({ env: { FAKE_CLI_REPLY: reply, FAKE_CLI_QUIET: '1' } })
   const a = await socketClient()
   await joinProject(a, 'recipe-site')
-  await ack(a, 'start-session', { prompt: 'Add a shopping list page that groups the ingredients by aisle.', mode: 'fresh', project_id: 'recipe-site' })
-  await waitEvent(a, () => a.events.some(x => x.type === 'result'), 20000, 'the first result')
+  await startSession(a, 'recipe-site', { prompt: 'Add a shopping list page that groups the ingredients by aisle.' })
+  await waitEvent(a, () => a.events.some(x => isTurnEnd(x)), 20000, 'the first result')
   a.close()
   const page = await startEdge()
   await page.send('Page.enable')
@@ -8560,8 +8518,8 @@ async function readmeZoomCheck() {
   const { ok } = await startStack({ env: { FAKE_CLI_REPLY: reply, FAKE_CLI_QUIET: '1' } })
   const a = await socketClient()
   await joinProject(a, 'recipe-site')
-  await ack(a, 'start-session', { prompt: 'Add a shopping list page that groups the ingredients by aisle.', mode: 'fresh', project_id: 'recipe-site' })
-  await waitEvent(a, () => a.events.some(x => x.type === 'result'), 20000, 'the first result')
+  await startSession(a, 'recipe-site', { prompt: 'Add a shopping list page that groups the ingredients by aisle.' })
+  await waitEvent(a, () => a.events.some(x => isTurnEnd(x)), 20000, 'the first result')
   a.close()
   const W = 1280, H = 800
   const page = await startEdge()
@@ -8781,8 +8739,8 @@ async function msgMouseProbe() {
   const a = await socketClient()
   await joinProject(a, 'crash-lab')
   const LINE = 'Read the notes at [the Clarity notes](https://example.com/notes) before you reply, and also this plain sentence for selecting.'
-  await ack(a, 'start-session', { prompt: LINE, mode: 'fresh', project_id: 'crash-lab' })
-  await waitEvent(a, () => a.events.some(x => x.type === 'result'), 20000, 'the first result')
+  await startSession(a, 'crash-lab', { prompt: LINE })
+  await waitEvent(a, () => a.events.some(x => isTurnEnd(x)), 20000, 'the first result')
   a.close()
   const page = await startEdge()
   await page.send('Page.enable')
@@ -9108,8 +9066,8 @@ async function msgKeysCheck() {
   const { ok } = await startStack({ env: { CLAUDE_CMD_PATH: shim } })
   const a = await socketClient()
   await joinProject(a, 'crash-lab')
-  await ack(a, 'start-session', { prompt: 'Fence me please, with **bold** words.', mode: 'fresh', project_id: 'crash-lab' })
-  await waitEvent(a, () => a.events.some(x => x.type === 'result'), 20000, 'the first result')
+  await startSession(a, 'crash-lab', { prompt: 'Fence me please, with **bold** words.' })
+  await waitEvent(a, () => a.events.some(x => isTurnEnd(x)), 20000, 'the first result')
   a.close()
   const page = await startEdge()
   await page.send('Page.enable')
@@ -9187,8 +9145,8 @@ async function listFlashProbe() {
   const { ok } = await startStack({ env: { CLAUDE_CMD_PATH: shim } })
   const a = await socketClient()
   await joinProject(a, 'crash-lab')
-  const S = (await ack(a, 'start-session', { prompt: 'Turn 1', mode: 'fresh', project_id: 'crash-lab' })).session.session_id
-  const replies = () => a.events.filter(x => x.type === 'result').length
+  const S = (await startSession(a, 'crash-lab', { prompt: 'Turn 1' })).session_id
+  const replies = () => a.events.filter(x => isTurnEnd(x)).length
   await waitEvent(a, () => replies() >= 1, 20000, 'result 1')
   const page = await startEdge()
   await page.send('Page.enable')
@@ -9208,7 +9166,7 @@ async function listFlashProbe() {
     await sleep(500)
     const n0 = replies()
     for (let t = 0; t < 3; t++) {
-      await ack(a, 'send-input', { session_id: S, input: `Round ${round} turn ${t}` })
+      await sendInput(a, S, `Round ${round} turn ${t}`)
       await waitEvent(a, () => replies() >= n0 + t + 1, 20000, `a result in round ${round}`)
     }
     await sleep(1500)
@@ -9276,7 +9234,7 @@ async function railNarrowRun() {
     await put('codex-lab', 'crash-lab'); await put('locked-lab', 'crash-lab')
     // Running sessions, so "Active sessions" has rows (with their long names and status).
     const live = await socketClient()
-    for (const pid of ['crash-lab', 'locked-lab', 'locked-bad']) { await joinProject(live, pid).catch(() => {}); await ack(live, 'start-session', { prompt: 'Hello', mode: 'fresh', project_id: pid }).catch(() => {}) }
+    for (const pid of ['crash-lab', 'locked-lab', 'locked-bad']) { await joinProject(live, pid).catch(() => {}); await startSession(live, pid, { prompt: 'Hello' }).catch(() => {}) }
     await sleep(3000)
     const page = await startEdge()
     await page.send('Page.enable')
@@ -9375,8 +9333,8 @@ async function subAgentsCheck() {
   const { ok } = await startStack({ env: { CLAUDE_CMD_PATH: shim, FAKE_CLI_BG_MS: '20000' } })
   const a = await socketClient()
   await joinProject(a, 'crash-lab')
-  await ack(a, 'start-session', { prompt: 'Start the BG_AGENT turn', mode: 'fresh', project_id: 'crash-lab' })
-  await waitEvent(a, () => a.events.some(x => x.type === 'result'), 20000, 'the first result')
+  await startSession(a, 'crash-lab', { prompt: 'Start the BG_AGENT turn' })
+  await waitEvent(a, () => a.events.some(x => isTurnEnd(x)), 20000, 'the first result')
   const page = await startEdge()
   await page.send('Page.enable')
   await page.send('Page.navigate', { url: 'http://localhost:5174/' })
@@ -9683,8 +9641,8 @@ async function railLoadCheck() {
     ok = (await startStack({ env: { CLAUDE_CMD_PATH: shim } })).ok
     const a = await socketClient()
     await joinProject(a, 'crash-lab')
-    await ack(a, 'start-session', { prompt: 'Turn 1', mode: 'fresh', project_id: 'crash-lab' })
-    await waitEvent(a, () => a.events.some(x => x.type === 'result'), 20000, 'the first result')
+    await startSession(a, 'crash-lab', { prompt: 'Turn 1' })
+    await waitEvent(a, () => a.events.some(x => isTurnEnd(x)), 20000, 'the first result')
     a.close()
   }
   const page = await startEdge()
@@ -10594,14 +10552,11 @@ async function fleetOfTwo({ auth, label, projects = null, warm = [[3002, 'crash-
   const require = createRequire(path.join(REPO, 'frontend', 'package.json'))
   const { io } = require('socket.io-client')
   for (const [port, project] of warm) {
-    const s = io(`http://localhost:${port}`, { transports: ['websocket'], ...(KEY ? { auth: { token: KEY } } : {}) })
-    s.events = []
-    s.on('session-output', e => s.events.push(e))
-    await new Promise(r => s.on('connect', r))
+    const s = await socketClient({ port, auth: KEY ? { token: KEY } : undefined })
     await joinProject(s, project)
-    const started = await ack(s, 'start-session', { prompt: 'Warm up', mode: 'fresh', project_id: project })
-    if (!started?.success) throw new Error(`no Claude session on :${port}: ${JSON.stringify(started)}`)
-    await waitEvent(s, e => e.type === 'result', 20000, `the warm-up reply on :${port}`)
+    const started = await startSession(s, project, { prompt: 'Warm up' })
+    if (!started?.session_id || started.error) throw new Error(`no Claude session on :${port}: ${JSON.stringify(started)}`)
+    await waitEvent(s, e => isTurnEnd(e), 20000, `the warm-up reply on :${port}`)
     s.disconnect()
   }
 
@@ -10718,7 +10673,7 @@ async function orderedLoadCheck() {
     const { io } = require('socket.io-client')
     const s = io('http://localhost:3002/unified', { transports: ['websocket'], auth: { token: fleet.key } })
     await new Promise(r => s.on('connect', r))
-    const started = await new Promise(r => s.emit('unified:start-session', { project_id: 'home-server:ord-a-acp', resume: false }, r))
+    const started = await new Promise(r => s.emit('unified:start-session', { project_id: 'home-server:ord-a-acp' }, r))
     if (!started?.ok) throw new Error(`no ACP session: ${JSON.stringify(started)}`)
     s.disconnect()
   }
@@ -10922,29 +10877,27 @@ async function slowLoadCheck() {
   const { io } = require('socket.io-client')
   const connect = async (url) => {
     const s = io(url, { transports: ['websocket'], auth: { token: fleet.key } })
-    s.events = []
-    s.on('session-output', e => s.events.push(e))
     await new Promise(r => s.on('connect', r))
     return s
   }
   const running = []
   const claudeRun = async (port, project) => {
-    const s = await connect(`http://localhost:${port}`)
+    const s = await socketClient({ port, auth: { token: fleet.key } })
     await joinProject(s, project)
-    const results = () => s.events.filter(e => e.type === 'result').length
-    const started = await ack(s, 'start-session', { prompt: 'Turn 1', mode: 'fresh', project_id: project })
-    if (!started?.success) throw new Error(`no Claude session for ${project}: ${JSON.stringify(started)}`)
-    const id = started.session.session_id
+    const results = () => s.events.filter(e => isTurnEnd(e)).length
+    const started = await startSession(s, project, { prompt: 'Turn 1' })
+    if (!started?.session_id || started.error) throw new Error(`no Claude session for ${project}: ${JSON.stringify(started)}`)
+    const id = started.session_id
     for (let t = 2; t <= TURNS; t++) {
       await waitEvent(s, () => results() >= t - 1, 20000, `${project} result ${t - 1}`)
-      await ack(s, 'send-input', { session_id: id, input: t === TURNS ? `Turn ${t} ${NEWEST}` : `Turn ${t}` })
+      await sendInput(s, id, t === TURNS ? `Turn ${t} ${NEWEST}` : `Turn ${t}`)
     }
     await waitEvent(s, () => results() >= TURNS, 20000, `${project} last result`)
     s.disconnect()
   }
   const acpRun = async (port, project) => {
     const s = await connect(`http://localhost:${port}/unified`)
-    const started = await new Promise(r => s.emit('unified:start-session', { project_id: `${port === 3002 ? 'home-server' : 'laptop'}:${project}`, resume: false }, r))
+    const started = await new Promise(r => s.emit('unified:start-session', { project_id: `${port === 3002 ? 'home-server' : 'laptop'}:${project}` }, r))
     if (!started?.ok) throw new Error(`no ACP session for ${project}: ${JSON.stringify(started)}`)
     for (let t = 1; t <= 3; t++) {
       const done = new Promise(r => { const on = (d) => { if (d.working === false) { s.off('unified:working', on); r() } }; s.on('unified:working', on) })
@@ -12881,9 +12834,7 @@ async function scenario3Check() {
 
 try {
   say(`mode=${mode} repo=${REPO}`)
-  if (mode === 'repro') {
-    await repro()
-  } else if (mode === 'subagent') {
+  if (mode === 'subagent') {
     await subagent()
   } else if (mode === 'escape') {
     await escapeCheck()

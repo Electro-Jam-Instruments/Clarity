@@ -14,9 +14,17 @@ import { HISTORY_PAGE } from '../../../shared/config/historyPage.js';
 
 jest.unstable_mockModule('../../src/providers/copilot/ACPClient.js', () => ({ default: class {}, ACPClient: class {} }));
 const { CopilotProvider } = await import('../fixtures/copilotPlugin.js');
-const { default: DirectCliSessionManager } = await import('../../src/DirectCliSessionManager.js');
-const { rowKind, isShownKind, isSubagentChild, isNoiseProgress, shownOf } = await import('../../../shared/utils/rowKinds.js');
+const { rowKind, isSubagentStart, isShownKind, isSubagentChild, isNoiseProgress, shownOf } = await import('../../../shared/utils/rowKinds.js');
 const { messagesOfEvent } = await import('../../../shared/utils/messageNormalizer.js');
+
+// What an agent's session keeps: one entry per message its events make (Claude
+// Code's plugin, plugins/claude/translate.js), never an event that shows nothing.
+const toRows = (events) => events.flatMap(e => messagesOfEvent(e) || []);
+const providerOf = (rows) => {
+  const provider = new CopilotProvider({ idleTimeout: 60000 });
+  provider.sessions.set('s1', { id: 's1', messageHistory: rows, pendingDelta: null });
+  return provider;
+};
 
 // 400 entries of a real Codex history (SongSketch, 2026-11-18), words replaced.
 const LONG = JSON.parse(readFileSync(new URL('../fixtures/codex-long-history.json', import.meta.url), 'utf8')).events;
@@ -97,17 +105,8 @@ describe('historyPage - newest first, read from the end', () => {
   });
 });
 
-describe('getHistoryPage - both kinds of session read their own buffer from the end', () => {
-  it('Claude (DirectCli): its buffer, places stable through the cap', () => {
-    const manager = new DirectCliSessionManager();
-    manager.sessions.s1 = { buffer: [] };
-    for (const e of LONG) manager.addEventToBuffer('s1', e);
-    expect(manager.getHistoryPage('s1')).toMatchObject({ start: 350, older: 350, total: 400 });
-    expect(manager.getHistoryPage('s1', 350).events).toEqual(LONG.slice(300, 350));
-    expect(() => manager.getHistoryPage('nope')).toThrow('Session not found');
-  });
-
-  it('ACP: its finalized history, with the reply still being built as the newest entry', () => {
+describe('getHistoryPage - a session reads its own history from the end', () => {
+  it('its its finalized history, with the reply still being built as the newest entry', () => {
     const provider = new CopilotProvider({ idleTimeout: 60000 });
     const session = { id: 's1', messageHistory: LONG.slice(), pendingDelta: { id: 'open', content: 'half a repl' } };
     provider.sessions.set('s1', session);
@@ -138,21 +137,17 @@ describe('older_counts - the rows not sent yet, by kind', () => {
     expect(shownOf(page.older_counts, { showToolCalls: false })).toBeLessThan(350);
   });
 
-  it('Claude: ROWS, as the page makes them from each CLI event - not events', () => {
+  it('Claude Code: ROWS, as its plugin makes them from each CLI event - not events', () => {
     const say = (text) => ({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } });
     const todo = { type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'tu1', name: 'TodoWrite', input: { todos: [{ content: 'a', activeForm: 'doing a', status: 'in_progress' }] } }] } };
     const system = { type: 'system', subtype: 'hook_response' };
     const showsNothing = { type: 'system', subtype: 'thinking_tokens', tokens: 12 };   // messagesOfEvent: null
     const events = [say('one'), todo, system, showsNothing, say('two'), ...Array.from({ length: 50 }, (_, i) => say(`n${i}`))];
     expect(messagesOfEvent(showsNothing)).toBeNull();
-    const manager = new DirectCliSessionManager();
-    manager.sessions.s1 = { buffer: [] };
-    for (const e of events) manager.addEventToBuffer('s1', e);
-    const page = manager.getHistoryPage('s1');
-    expect(page.older).toBe(5);
-    const rows = events.slice(0, 5).flatMap(e => messagesOfEvent(e) || []);
+    const rows = toRows(events);
+    const page = providerOf(rows).getHistoryPage('s1');
     const tally = {};
-    for (const m of rows) tally[rowKind(m)] = (tally[rowKind(m)] || 0) + 1;
+    for (const m of rows.slice(0, page.older)) tally[rowKind(m)] = (tally[rowKind(m)] || 0) + 1;
     expect(page.older_counts).toEqual(tally);
     expect(page.older_counts.todo).toBe(1);   // the TodoWrite's summary: a row the event itself is not
   });
@@ -185,15 +180,11 @@ describe('the newest page reaches back to the launch of every sub-agent still ru
   const bgFinish = (id) => ({ type: 'system', subtype: 'task_notification', task_id: `t_${id}`, tool_use_id: id, status: 'completed', summary: 'done' });
   const turnEnd = { type: 'result', subtype: 'success', result: 'x' };
   const before = Array.from({ length: 10 }, (_, i) => say(`before ${i}`));
-  const pageOf = (events) => {
-    const manager = new DirectCliSessionManager();
-    manager.sessions.s1 = { buffer: [] };
-    for (const e of events) manager.addEventToBuffer('s1', e);
-    return manager.getHistoryPage('s1');
-  };
+  // Each of these events makes exactly one row, so a row's place is its event's.
+  const pageOf = (rows) => providerOf(rows).getHistoryPage('s1');
 
   it('the taskreread case: task 17 of a running sub-agent - the page starts at its launch, every task with it', () => {
-    const events = [...before, launch('toolu_a'), ...tasks('toolu_a', 17)];
+    const events = toRows([...before, launch('toolu_a'), ...tasks('toolu_a', 17)]);
     expect(events.length).toBe(62);
     const page = pageOf(events);
     expect(page.events[0]).toBe(events[10]);
@@ -202,53 +193,47 @@ describe('the newest page reaches back to the launch of every sub-agent still ru
   });
 
   it('a finished sub-agent, or one whose turn ended, takes the plain newest page', () => {
-    expect(pageOf([...before, launch('toolu_a'), ...tasks('toolu_a', 17), finish('toolu_a')]).events.length).toBe(HISTORY_PAGE);
-    expect(pageOf([...before, launch('toolu_a'), ...tasks('toolu_a', 17), turnEnd]).events.length).toBe(HISTORY_PAGE);
+    expect(pageOf(toRows([...before, launch('toolu_a'), ...tasks('toolu_a', 17), finish('toolu_a')])).events.length).toBe(HISTORY_PAGE);
+    expect(pageOf(toRows([...before, launch('toolu_a'), ...tasks('toolu_a', 17), turnEnd])).events.length).toBe(HISTORY_PAGE);
   });
 
   it('a background sub-agent outlives its turn, until its own finish', () => {
-    const bg = [...before, launch('toolu_bg', { run_in_background: true }), launched('toolu_bg'), turnEnd, ...tasks('toolu_bg', 17)];
+    const bg = toRows([...before, launch('toolu_bg', { run_in_background: true }), launched('toolu_bg'), turnEnd, ...tasks('toolu_bg', 17)]);
     expect(pageOf(bg).events[0]).toBe(bg[10]);
-    expect(pageOf([...bg, bgFinish('toolu_bg')]).events.length).toBe(HISTORY_PAGE);
+    expect(pageOf([...bg, ...toRows([bgFinish('toolu_bg')])]).events.length).toBe(HISTORY_PAGE);
   });
 
   // M6: the CLI runs an agent in the background by default, with no flag in its
   // input; the only sign is its launch acknowledgement.
   it('a sub-agent acknowledged as launched in the background, with no flag, also outlives its turn', () => {
-    const bg = [...before, launch('toolu_noflag'), launched('toolu_noflag'), turnEnd, ...tasks('toolu_noflag', 17)];
+    const bg = toRows([...before, launch('toolu_noflag'), launched('toolu_noflag'), turnEnd, ...tasks('toolu_noflag', 17)]);
     expect(pageOf(bg).events[0]).toBe(bg[10]);
-    expect(pageOf([...bg, bgFinish('toolu_noflag')]).events.length).toBe(HISTORY_PAGE);
+    expect(pageOf([...bg, ...toRows([bgFinish('toolu_noflag')])]).events.length).toBe(HISTORY_PAGE);
   });
 
   // H2: a background agent whose finish never comes (its CLI restarted) must not
   // make every join reach back to its launch, up to the whole kept history: only
   // its launch comes, ahead of the page.
   it('a launch 1,000 entries back: the page stays bounded, and paging and the counts stay right', () => {
-    const events = [...before, launch('toolu_lost', { run_in_background: true }), launched('toolu_lost'), turnEnd, ...Array.from({ length: 1000 }, (_, i) => say(`after ${i}`))];
-    const manager = new DirectCliSessionManager();
-    manager.sessions.s1 = { buffer: [] };
-    for (const e of events) manager.addEventToBuffer('s1', e);
+    const events = toRows([...before, launch('toolu_lost', { run_in_background: true }), launched('toolu_lost'), turnEnd, ...Array.from({ length: 1000 }, (_, i) => say(`after ${i}`))]);
+    const manager = providerOf(events);
     const page = manager.getHistoryPage('s1');
     expect(page.events).toEqual([events[10], ...events.slice(-HISTORY_PAGE)]);
     expect(page).toMatchObject({ start: events.length - HISTORY_PAGE, older: events.length - HISTORY_PAGE, total: events.length });
     const older = manager.getHistoryPage('s1', page.start);
     expect(older.events).toEqual(events.slice(-2 * HISTORY_PAGE, -HISTORY_PAGE));
-    const rows = (list) => list.reduce((n, e) => n + (messagesOfEvent(e) || []).length, 0);
     const counted = Object.values(page.older_counts).reduce((a, b) => a + b, 0);
-    expect(counted + rows(page.events)).toBe(rows(events));
+    expect(counted + page.events.length).toBe(events.length);
   });
 
-  it("only Claude's buffer asks for it: a plain page is the newest HISTORY_PAGE", () => {
-    const events = [...before, launch('toolu_a'), ...tasks('toolu_a', 17)];
-    expect(historyPage(events, { rowsOf: (e) => messagesOfEvent(e) || [] }).events.length).toBe(HISTORY_PAGE);
+  it('only a page that asks for it reaches back: a plain page is the newest HISTORY_PAGE', () => {
+    const events = toRows([...before, launch('toolu_a'), ...tasks('toolu_a', 17)]);
+    expect(historyPage(events).events.length).toBe(HISTORY_PAGE);
   });
 
   it('an older page asked for is only its own size', () => {
-    const events = [...before, launch('toolu_a'), ...tasks('toolu_a', 40)];
-    const manager = new DirectCliSessionManager();
-    manager.sessions.s1 = { buffer: [] };
-    for (const e of events) manager.addEventToBuffer('s1', e);
-    expect(manager.getHistoryPage('s1', 100).events).toEqual(events.slice(50, 100));
+    const events = toRows([...before, launch('toolu_a'), ...tasks('toolu_a', 40)]);
+    expect(providerOf(events).getHistoryPage('s1', 100).events).toEqual(events.slice(50, 100));
   });
 });
 
@@ -257,25 +242,22 @@ describe('the newest page reaches back to the launch of every sub-agent still ru
 // were still running, the newest page was all their internals, the reach-back
 // (SUBAGENT_REACH_PAGES) stopped short of their launches, and the page showed
 // nothing. The events are that session's, anonymised
-// (tests/fixtures/claude-running-subagents.json); the page was opened when they
-// ended at the prompt at index 1988.
+// (tests/fixtures/claude-running-subagents.json), made into the rows the plugin
+// keeps; the page was opened when they ended at the prompt at event 1988.
 describe('a running sub-agent launched beyond the reach: its launch comes with the newest page', () => {
-  const ALL = JSON.parse(readFileSync(new URL('../fixtures/claude-running-subagents.json', import.meta.url), 'utf8')).events;
-  const OPENED = ALL.slice(0, 1988);
-  const rows = (list) => list.reduce((n, e) => n + (messagesOfEvent(e) || []).length, 0);
+  const EVENTS = JSON.parse(readFileSync(new URL('../fixtures/claude-running-subagents.json', import.meta.url), 'utf8')).events;
+  const ALL = toRows(EVENTS);
+  const OPENED = toRows(EVENTS.slice(0, 1988));
+  const rows = (list) => list.length;
   const counted = (page) => Object.values(page.older_counts).reduce((a, b) => a + b, 0);
-  const launchAt = (list, id) => list.findIndex(e => Array.isArray(e.message?.content) && e.message.content.some(b => b.type === 'tool_use' && b.id === id));
-  const managerOf = (events) => {
-    const manager = new DirectCliSessionManager();
-    manager.sessions.s1 = { buffer: [] };
-    for (const e of events) manager.addEventToBuffer('s1', e);
-    return manager;
-  };
-  const running = [...new Set(OPENED.slice(-HISTORY_PAGE).map(e => e.parent_tool_use_id).filter(Boolean))];
+  const launchAt = (list, id) => list.findIndex(m => isSubagentStart(m) && m.metadata?.tool_id === id);
+  const managerOf = providerOf;
+  const parentOf = (m) => m.metadata?.parent_tool_use_id;
+  const running = [...new Set(OPENED.slice(-HISTORY_PAGE).map(parentOf).filter(Boolean))];
 
-  it('the real shape: the newest page is all the internals of three sub-agents launched ~500 entries back', () => {
-    expect(running.map(id => launchAt(OPENED, id)).sort((a, b) => a - b)).toEqual([1468, 1495, 1524]);
-    expect(OPENED.slice(-HISTORY_PAGE).filter(e => e.parent_tool_use_id).length).toBeGreaterThan(HISTORY_PAGE * 0.7);
+  it('the real shape: the newest page is all the internals of three sub-agents launched ~350 rows back', () => {
+    expect(running.map(id => launchAt(OPENED, id)).sort((a, b) => a - b)).toEqual([1005, 1027, 1051]);
+    expect(OPENED.slice(-HISTORY_PAGE).filter(parentOf).length).toBeGreaterThanOrEqual(HISTORY_PAGE / 2);
   });
 
   it('the newest page: each running launch, once, then the plain newest page - its place, and every row counted once', () => {
@@ -283,14 +265,14 @@ describe('a running sub-agent launched beyond the reach: its launch comes with t
     const launches = running.map(id => OPENED[launchAt(OPENED, id)]);
     expect(page.events.slice(0, 3)).toEqual([...launches].sort((a, b) => OPENED.indexOf(a) - OPENED.indexOf(b)));
     expect(page.events.slice(3)).toEqual(OPENED.slice(-HISTORY_PAGE));
-    expect(page).toMatchObject({ start: 1938, older: 1938, total: 1988 });
+    expect(page).toMatchObject({ start: 1360, older: 1360, total: 1410 });
     expect(counted(page) + rows(page.events)).toBe(rows(OPENED));
   });
 
   it('walking back to the oldest, every page its own plain slice, and the rows shown plus those counted stay exact', () => {
     const manager = managerOf(OPENED);
     let page = manager.getHistoryPage('s1');
-    const loaded = new Set([...running.map(id => launchAt(OPENED, id)), ...Array.from({ length: HISTORY_PAGE }, (_, i) => 1938 + i)]);
+    const loaded = new Set([...running.map(id => launchAt(OPENED, id)), ...Array.from({ length: HISTORY_PAGE }, (_, i) => 1360 + i)]);
     while (page.older > 0) {
       const older = manager.getHistoryPage('s1', page.start);
       expect(older.events).toEqual(OPENED.slice(older.start, page.start));
@@ -309,7 +291,7 @@ describe('a running sub-agent launched beyond the reach: its launch comes with t
 
   it('a sub-agent that finishes is no longer sent ahead of its page', () => {
     const done = { type: 'system', subtype: 'task_notification', task_id: 't1', tool_use_id: running[0], status: 'completed', summary: 'Done.' };
-    const page = managerOf([...OPENED, done]).getHistoryPage('s1');
+    const page = managerOf([...OPENED, ...toRows([done])]).getHistoryPage('s1');
     expect(page.events.length).toBe(HISTORY_PAGE + 2);
     expect(page.events).not.toContain(OPENED[launchAt(OPENED, running[0])]);
   });

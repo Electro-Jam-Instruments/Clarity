@@ -149,7 +149,6 @@ export const NOT_IN_GATE = {
   scenario: ONE_PORT,
   scenario2: ONE_PORT,
   scenario3: ONE_PORT,
-  repro: `${PAID}; ${NO_VERDICT}`,
   subagent: `${PAID}; ${NO_VERDICT}`,
   stop: `${PAID}; ${NO_VERDICT}`,
   escape: NO_VERDICT,

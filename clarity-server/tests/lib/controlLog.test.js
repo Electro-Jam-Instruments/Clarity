@@ -69,11 +69,11 @@ describe('who is calling', () => {
 describe('what is recorded', () => {
     it('every session action, with the project it acted on and who did it', () => {
         addSessionLookup((id) => (id === 'sess-1' ? 'sample-app' : null));
-        noteSocketControl(scriptSocket(), 'stop-session', { session_id: 'sess-1' });
+        noteSocketControl(scriptSocket(), 'unified:stop-session', { session_id: 'sess-1' });
 
         const [entry] = lines();
         expect(entry).toMatchObject({
-            action: 'stop-session', session_id: 'sess-1', project_id: 'sample-app', project_name: 'SampleApp',
+            action: 'unified:stop-session', session_id: 'sess-1', project_id: 'sample-app', project_name: 'SampleApp',
             caller: { app: false, key_name: 'fleet', address: '127.0.0.1' }
         });
         expect(Date.parse(entry.at)).not.toBeNaN();
@@ -85,7 +85,7 @@ describe('what is recorded', () => {
     });
 
     it('never what was typed - only how long it was', () => {
-        noteSocketControl(scriptSocket(), 'send-input', { session_id: 's', input: 'the secret plan' });
+        noteSocketControl(scriptSocket(), 'unified:send-message', { session_id: 's', prompt: 'the secret plan' });
         noteSocketControl(scriptSocket(), 'unified:send-message', { session_id: 's', prompt: 'more secrets' });
         const raw = fs.readFileSync(file, 'utf8');
         expect(raw).not.toMatch(/secret/);
@@ -93,7 +93,7 @@ describe('what is recorded', () => {
     });
 
     it('joins and reads are not control, and are not recorded', () => {
-        for (const e of ['join-project', 'join-session', 'unified:join-session', 'get-sessions-by-workdir']) {
+        for (const e of ['unified:join-project', 'unified:join-session', 'unified:get-history', 'open-folder']) {
             expect(CONTROL_EVENTS.has(e)).toBe(false);
             expect(noteSocketControl(scriptSocket(), e, {})).toBeNull();
         }
@@ -101,7 +101,7 @@ describe('what is recorded', () => {
     });
 
     it('the actions the admin agent used are all control', () => {
-        for (const e of ['stop-session', 'start-session', 'restart-session', 'send-input', 'interrupt-session', 'unified:cancel']) {
+        for (const e of ['unified:stop-session', 'unified:start-session', 'unified:send-message', 'unified:cancel']) {
             expect(CONTROL_EVENTS.has(e)).toBe(true);
         }
     });
@@ -116,9 +116,9 @@ describe('what is recorded', () => {
 describe('who is told', () => {
     it('every page hears of an action the app did not make', () => {
         addSessionLookup(() => 'sample-app');
-        noteSocketControl(scriptSocket(), 'restart-session', { session_id: 'x', mode: 'resume' });
+        noteSocketControl(scriptSocket(), 'unified:start-session', { session_id: 'x' });
         expect(broadcast).toHaveBeenCalledWith('control-by-unknown', expect.objectContaining({
-            action: 'restart-session', project_name: 'SampleApp', key_name: 'fleet', address: '127.0.0.1'
+            action: 'unified:start-session', project_name: 'SampleApp', key_name: 'fleet', address: '127.0.0.1'
         }));
     });
 
@@ -129,7 +129,7 @@ describe('who is told', () => {
     });
 
     it('the app\'s own actions are recorded but not announced', () => {
-        noteSocketControl(appSocket(), 'stop-session', { session_id: 'x' });
+        noteSocketControl(appSocket(), 'unified:stop-session', { session_id: 'x' });
         expect(lines()).toHaveLength(1);
         expect(broadcast).not.toHaveBeenCalled();
     });
@@ -145,8 +145,8 @@ describe('safeOn records before the handler runs (one wrapper: nothing unrecorde
         const order = [];
         const socket = fakeSocket(scriptSocket());
         broadcast.mockImplementation(() => order.push('recorded'));
-        safeOn(socket, 'stop-session', () => order.push('handled'));
-        socket.fire('stop-session', { session_id: 'x' });
+        safeOn(socket, 'unified:stop-session', () => order.push('handled'));
+        socket.fire('unified:stop-session', { session_id: 'x' });
         expect(order).toEqual(['recorded', 'handled']);
     });
 
@@ -154,8 +154,8 @@ describe('safeOn records before the handler runs (one wrapper: nothing unrecorde
         const socket = fakeSocket(scriptSocket());
         broadcast.mockImplementation(() => { throw new Error('no pages'); });
         const handler = jest.fn();
-        safeOn(socket, 'stop-session', handler);
-        socket.fire('stop-session', { session_id: 'x' });
+        safeOn(socket, 'unified:stop-session', handler);
+        socket.fire('unified:stop-session', { session_id: 'x' });
         expect(handler).toHaveBeenCalled();
     });
 });

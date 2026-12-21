@@ -449,7 +449,7 @@ function loadProjectsFromConfig() {
       }
 
       // Load project immediately WITHOUT git info (will be fetched async)
-      // session_type: 'claude' (Claude Code via the direct CLI manager) or 'copilot' (GitHub Copilot via ACP)
+      // session_type: the agent that runs it (shared/config/builtinPlugins.js, or an installed plugin); none saved is Claude Code
       const sessionType = projectDef.session_type || 'claude';
 
       projectStore[projectId] = {

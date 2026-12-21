@@ -40,7 +40,7 @@ import { initActivity, trackClient } from './activity.js';
 import { checkCurrentLink, installLayout, codeDir, oldLayoutLine } from './installLayout.js';
 import { ExitCode } from './exitCodes.js';
 import { writeAgentsInUse } from './agents/inUse.js';
-import { buildCatalog, describeModel, offeredModel, onCatalogAsked, refreshCatalogSources, reportSavedModelsNotOffered, whenAgentAsked, whenLiveQueriesSettled } from './modelCatalog/index.js';
+import { buildCatalog, offeredModel, onCatalogAsked, refreshCatalogSources, reportSavedModelsNotOffered, whenAgentAsked, whenLiveQueriesSettled } from './modelCatalog/index.js';
 import { initFleet, requestSync, syncOnClientConnect, standAlone, sendToPeer, listChanged, linkApproved } from './fleet.js';
 import { initAllowedOrigins, refreshAllowedOrigins, corsOptions, allowedOriginsNow } from './allowedOrigins.js';
 import { requestDiscovery, stopLooking } from './tailnetDiscovery.js';
@@ -50,10 +50,10 @@ import modelsRouter from './routes/models.js';
 import agentsRouter from './routes/agents.js';
 
 // Socket handlers
-import { initializeSocketHandlers, resumeClaudeSession } from './socket/handlers.js';
+import { initializeServerSocket } from './socket/serverSocket.js';
 import { setLaunchModelResolver } from './socket/launchModel.js';
 import { attachUnifiedHandlers, resumeAcpSession } from './socket/unified-handlers.js';
-import { initSessionRecord, takeRecordedSessions, recordSessionStarted, recordSessionEnded, recordSessionWorking, recordSessionHistory, freezeSessionRecord, resumeRecordedSessions } from './sessionRecord.js';
+import { initSessionRecord, takeRecordedSessions, recordSessionStarted, recordSessionEnded, recordSessionWorking, freezeSessionRecord, resumeRecordedSessions } from './sessionRecord.js';
 
 // Who can use this server: locked (paired keys, lib/authKeys.js) or unlocked
 // (open); lib/access.js decides at every start.
@@ -73,7 +73,6 @@ import { initServerIdentity, serverIdentity, machineAddresses } from './serverId
 import { getServerRole, isProduction } from '../src/serverRole.js';
 
 // Session manager — Node spawns the Claude CLI directly (no Python bridge or SDK involved)
-import DirectCliSessionManager from '../src/DirectCliSessionManager.js';
 
 // ACP providers are plugins (GitHub Copilot, OpenAI Codex, Grok and any installed ones): lib/plugins.js
 import { loadPlugins, createPluginProviders, disposePluginProviders } from './plugins.js';
@@ -95,7 +94,6 @@ let server = null;      // HTTP server
 let httpsServer = null; // HTTPS server (optional)
 let io = null;
 let stopWatchingFolders = null;
-let sessionManager = null;
 // sessionType -> ACP provider. Held at module scope so stopServer and the
 // process guards can stop their child processes. A MAP rather than one variable
 // per agent: shutdown iterates it, so an agent added below cannot be forgotten
@@ -341,8 +339,7 @@ export async function startServer(config = {}) {
     // WHAT WAS RUNNING BEFORE THIS START (lib/sessionRecord.js): taken now,
     // before anything can start, and resumed once the server is listening.
     initSessionRecord({
-        file: writesNothing ? null : path.join(getConfigDir(), `running-sessions-${finalConfig.serverPort}.json`),
-        history: writesNothing ? null : path.join(getConfigDir(), `running-history-${finalConfig.serverPort}`)
+        file: writesNothing ? null : path.join(getConfigDir(), `running-sessions-${finalConfig.serverPort}.json`)
     });
     const sessionsToResume = takeRecordedSessions();
     noteResumesSessions(sessionsToResume.length > 0);   // /health: this boot says its own return
@@ -354,12 +351,6 @@ export async function startServer(config = {}) {
 
     // Always create HTTP server (for localhost access)
     server = http.createServer(app);
-
-    // Initialize the session manager — Node spawns the Claude CLI directly.
-    // (The direct subprocess manager is the only session manager.)
-    sessionManager = new DirectCliSessionManager();
-    // Model ids in the words the app shows - from the model catalog.
-    sessionManager.describeModel = describeModel;
 
     // Create HTTPS server if enabled and certs exist
     if (finalConfig.https !== false) {  // 'auto' or true
@@ -390,7 +381,7 @@ export async function startServer(config = {}) {
     }
 
     // Initialize Socket.IO on HTTP server (always available for localhost)
-    io = initializeSocketHandlers(server, sessionManager, getProjectConfig);
+    io = initializeServerSocket(server, getProjectConfig);
 
     // Update progress and "going offline" reach EVERY connected client.
     setUpdateBroadcaster((event, payload) => io.to('global-broadcast').emit(event, payload));
@@ -451,7 +442,7 @@ export async function startServer(config = {}) {
         ...(await createPluginProviders()),
     };
     attachUnifiedHandlers(io, acpProviders);
-    initActivity({ sessionManager, acpProviders });
+    initActivity({ acpProviders });
 
     // Changing a project's agent must END that project's session, and only the
     // server can guarantee it — the browser that asked may be closed, offline,
@@ -470,17 +461,8 @@ export async function startServer(config = {}) {
     });
     console.log(`🤖 ACP providers initialized (${Object.keys(acpProviders).join(', ')}), /unified namespace ready`);
 
-    // THE RUNNING-SESSIONS RECORD: every start and end, from Claude and
-    // each ACP agent, so a restart can resume what was running.
-    sessionManager.on('session-started', (d) => recordSessionStarted({ ...d, agent: 'claude' }));
-    sessionManager.on('session-ended', recordSessionEnded);
-    sessionManager.on('session-working', recordSessionWorking);
-    // ...and what each Claude session shows, saved at the end of every turn.
-    sessionManager.on('session-output', ({ session_id: sessionId, event }) => {
-        if (event?.type !== 'result') return;
-        const s = sessionManager.sessions[sessionId];
-        if (s) recordSessionHistory(s.project_id, sessionManager.getSessionHistory(sessionId));
-    });
+    // THE RUNNING-SESSIONS RECORD: every start and end, from each agent, so a
+    // restart can resume what was running.
     for (const [agent, provider] of Object.entries(acpProviders)) {
         provider.on('session-started', (d) => recordSessionStarted({ ...d, agent }));
         provider.on('session-ended', recordSessionEnded);
@@ -497,20 +479,13 @@ export async function startServer(config = {}) {
         server_name: serverIdentity().server_name,
         address: () => `http://127.0.0.1:${finalConfig.serverPort}`,
         nameOf: (project_id) => projectNameFor({ project_id }),
-        sessions: () => [
-            ...sessionManager.getActiveSessions().filter(s => s.status === 'running').map(s => ({
-                session_id: s.id, project_id: s.project_id, session_name: projectNameFor({ project_id: s.project_id }),
-                working: sessionManager.isWorking(s.id),
-                restart: () => sessionManager.restartSession(s.id, '', 'resume', null)
-            })),
-            ...Object.values(acpProviders).flatMap(provider => [...provider.sessions.values()].map(s => ({
-                session_id: s.id, project_id: s.project_id, session_name: projectNameFor({ project_id: String(s.project_id || '').split(':').slice(1).join(':'), workingDir: s.working_dir }),
-                working: s.state === 'prompting',
-                restart: async () => { provider.stopSession(s.id); await resumeAcpSession(acpProviders, { project_id: s.project_id }); }
-            })))
-        ]
+        sessions: () => Object.values(acpProviders).flatMap(provider => [...provider.sessions.values()].map(s => ({
+            session_id: s.id, project_id: s.project_id, session_name: projectNameFor({ project_id: String(s.project_id || '').split(':').slice(1).join(':'), workingDir: s.working_dir }),
+            working: s.state === 'prompting',
+            restart: async () => { provider.stopSession(s.id); await resumeAcpSession(acpProviders, { project_id: s.project_id }); }
+        })))
     });
-    for (const emitter of [sessionManager, ...Object.values(acpProviders)]) {
+    for (const emitter of Object.values(acpProviders)) {
         emitter.on('session-working', notePassWorking);
         emitter.on('session-ended', notePassEnded);
     }
@@ -667,9 +642,7 @@ export async function startServer(config = {}) {
             // said what they offer there is no list to check it against. The
             // check's own end is the signal.
             whenLiveQueriesSettled().catch(() => {}).then(() => resumeRecordedSessions(sessionsToResume, {
-                resume: (e) => (e.agent === 'claude'
-                    ? resumeClaudeSession(sessionManager, getProjectConfig, e)
-                    : resumeAcpSession(acpProviders, e)),
+                resume: (e) => resumeAcpSession(acpProviders, e),
                 nameOf: projectNameFor,
                 broadcast: (result) => {
                     restoreNotice = { ...result, server_name: serverIdentity().server_name, server_started_at: startedAt };
@@ -691,9 +664,8 @@ export async function startServer(config = {}) {
 }
 
 /**
- * A project's name for the restore message: by id (Claude sessions carry the
- * plain project id) or by folder (ACP sessions carry the composite key their
- * client sent).
+ * A project's name for the restore message: by its plain id, else by folder
+ * (sessions carry the composite key their client sent).
  */
 function projectNameFor({ project_id, workingDir }) {
     const norm = (p) => String(p || '').replace(/[\\/]+$/, '').replace(/\\/g, '/').toLowerCase();
@@ -703,24 +675,11 @@ function projectNameFor({ project_id, workingDir }) {
 }
 
 /**
- * Stop every child process the server has spawned: Claude CLI sessions
- * (DirectCliSessionManager) and Copilot/Grok ACP children. Failures are logged
- * per-session and never thrown — shutdown must always proceed. Report is honest:
- * logs how many stopped cleanly vs failed.
+ * Stop every child process the server has spawned: each agent provider's
+ * stopAll() kills its children. Failures are logged and never thrown —
+ * shutdown must always proceed.
  */
 async function stopAllChildSessions() {
-    // Claude CLI sessions — graceful ladder (/exit → SIGTERM → tree-kill) per session.
-    if (sessionManager && sessionManager.sessions) {
-        const ids = Object.keys(sessionManager.sessions);
-        if (ids.length > 0) {
-            console.log(`[SHUTDOWN] Stopping ${ids.length} Claude CLI session(s)...`);
-            const results = await Promise.allSettled(ids.map(id => sessionManager.stopSession(id)));
-            const failed = results.filter(r => r.status === 'rejected');
-            failed.forEach((r, i) => console.error(`[SHUTDOWN] Failed to stop a CLI session: ${r.reason?.message || r.reason}`));
-            console.log(`[SHUTDOWN] CLI sessions: ${results.length - failed.length} stopped, ${failed.length} failed`);
-        }
-    }
-    // ACP providers — synchronous stopAll() kills their children.
     for (const [name, provider] of Object.entries(acpProviders)) {
         if (provider && typeof provider.stopAll === 'function') {
             try {
@@ -837,7 +796,6 @@ export async function stopServer() {
                 server = null;
                 httpsServer = null;
                 io = null;
-                sessionManager = null;
                 acpProviders = {};
                 resolve();
             }
@@ -990,4 +948,4 @@ if (isMainModule) {
 // `stopAllChildSessions` are exported so the in-process lifecycle tests can
 // assert the running-flag transitions, the process-guard install (idempotent +
 // jest-skip), and the child-cleanup fan-out without spawning a real subprocess.
-export { app, server, io, sessionManager, projectStore, getProjectConfig, loadProjectsFromConfig, isRunning, installProcessGuards, stopAllChildSessions, createApp };
+export { app, server, io, projectStore, getProjectConfig, loadProjectsFromConfig, isRunning, installProcessGuards, stopAllChildSessions, createApp };

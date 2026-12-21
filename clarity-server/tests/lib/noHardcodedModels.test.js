@@ -4,8 +4,8 @@
  *
  * WHAT THIS PROTECTS. A model id in the code is a lie with a long fuse: it is
  * right the day it is typed and wrong from the next release on, and nothing
- * fails - the session simply runs a model nobody chose. DirectCliSessionManager
- * fell back to 'claude-opus-5[1m]' when no model was given, so a session ran
+ * fails - the session simply runs a model nobody chose. Claude Code's session
+ * manager fell back to 'claude-opus-5[1m]' when no model was given, so a session ran
  * Opus 5 while the app showed this server's default, Opus 5.5 1M (2026-10-30).
  *
  * WHERE MODELS MAY BE NAMED:
@@ -23,7 +23,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
-const SCAN = ['clarity-server/lib', 'clarity-server/src', 'frontend/src', 'shared'];
+const SCAN = ['clarity-server/lib', 'clarity-server/src', 'clarity-server/plugins', 'frontend/src', 'shared'];
 const ALLOWED = ['shared/config/projectSchema.js'];
 
 // An id names a family and a version: claude-opus-5, gpt-6-astra, grok-4.6.
@@ -63,7 +63,7 @@ describe('no model id is written into the code', () => {
   it('is looking at the code it means to', () => {
     // Without this, an empty scan would pass while checking nothing.
     expect(files.length).toBeGreaterThan(100);
-    expect(files.some(f => f.rel === 'clarity-server/src/DirectCliSessionManager.js')).toBe(true);
+    expect(files.some(f => f.rel === 'clarity-server/plugins/claude/cli.js')).toBe(true);
     expect(files.some(f => f.rel === 'frontend/src/hooks/useSessionView.js')).toBe(true);
   });
 

@@ -346,9 +346,9 @@ describe('shipped plugins (clarity-server/plugins, shared/config/builtinPlugins.
         expect(pluginSessionTypes().map(t => t.id)).not.toContain(id);
     });
 
-    test('Copilot is still the default agent, and the first ACP agent the router checks', () => {
+    test('Copilot is still the default agent; Claude Code is the first in the list', () => {
         expect(DEFAULT_ACP_SESSION_TYPE).toBe('copilot');
-        expect(ACP_SESSION_TYPES[0]).toBe('copilot');
+        expect(ACP_SESSION_TYPES[0]).toBe('claude');
     });
 
     test("only a plugin that names a launch option is given it: Copilot's context and agent, Grok's always-approve and sandbox", async () => {

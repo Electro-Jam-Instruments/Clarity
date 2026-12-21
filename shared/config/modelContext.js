@@ -10,7 +10,7 @@
  *                   which Claude Code reads as "the 200K window"
  *
  * Only Claude Code reads these (lib/modelCatalog/liveQuery.js offers them, and
- * DirectCliSessionManager launches them). For any other agent an id is passed
+ * the Claude Code plugin launches them, plugins/claude/cli.js). For any other agent an id is passed
  * through untouched.
  */
 

@@ -6,27 +6,23 @@
  *   - stopping the server FREEZES the record: the sessions it stops stay in it;
  *   - the next start reads the previous run's sessions, which STAY recorded until
  *     each is back (or cannot come back) - a restart before then keeps them;
- *   - each is resumed through the normal Resume start (Claude: mode 'resume', no
- *     prompt; ACP: resume:true), a session a client already resumed is left
- *     alone, and every client is told once - failures named, not retried.
+ *   - each is resumed through the normal Resume start (resume:true, the same
+ *     path for every agent), a session a client already resumed is left alone,
+ *     and every client is told once - failures named, not retried.
  */
 import { jest } from '@jest/globals';
 import { EventEmitter } from 'events';
-import { PassThrough } from 'stream';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import {
-    initSessionRecord, takeRecordedSessions, recordSessionStarted, recordSessionEnded, recordSessionHistory,
+    initSessionRecord, takeRecordedSessions, recordSessionStarted, recordSessionEnded,
     freezeSessionRecord, resumeRecordedSessions, __sessionRecordForTests
 } from '../../lib/sessionRecord.js';
-import { resumeClaudeSession } from '../../lib/socket/handlers.js';
 import { setLaunchModelResolver } from '../../lib/socket/launchModel.js';
 import { resumeAcpSession } from '../../lib/socket/unified-handlers.js';
 import { projectStore } from '../../lib/routes/projects.js';
 import { serverIdentity } from '../../lib/serverIdentity.js';
-import DirectCliSessionManager from '../../src/DirectCliSessionManager.js';
-import { HISTORY_LIMIT } from '../../lib/historyCap.js';
 
 let dir, file;
 const onDisk = () => JSON.parse(fs.readFileSync(file, 'utf8')).sessions;
@@ -49,19 +45,19 @@ afterEach(() => {
 
 describe('the record', () => {
     it('is written at every start and end, one entry per project, newest wins', () => {
-        recordSessionStarted({ project_id: 'song-sketch', agent: 'claude', working_dir: 'C:/p/song-sketch', session_id: 'c1' });
+        recordSessionStarted({ project_id: 'server-a:song-sketch', agent: 'claude', working_dir: 'C:/p/song-sketch', session_id: 'c1' });
         recordSessionStarted({ project_id: 'server-a:site', agent: 'codex', working_dir: 'C:/p/site', session_id: 'x1' });
-        expect(onDisk().map(e => e.project_id)).toEqual(['song-sketch', 'server-a:site']);
-        recordSessionStarted({ project_id: 'song-sketch', agent: 'claude', working_dir: 'C:/p/song-sketch', session_id: 'c2' });
-        expect(onDisk().filter(e => e.project_id === 'song-sketch').map(e => e.sessionId)).toEqual(['c2']);
+        expect(onDisk().map(e => e.project_id)).toEqual(['server-a:song-sketch', 'server-a:site']);
+        recordSessionStarted({ project_id: 'server-a:song-sketch', agent: 'claude', working_dir: 'C:/p/song-sketch', session_id: 'c2' });
+        expect(onDisk().filter(e => e.project_id === 'server-a:song-sketch').map(e => e.sessionId)).toEqual(['c2']);
         recordSessionEnded({ session_id: 'x1', project_id: 'server-a:site' });
-        expect(onDisk().map(e => e.project_id)).toEqual(['song-sketch']);
+        expect(onDisk().map(e => e.project_id)).toEqual(['server-a:song-sketch']);
     });
 
     it('an older session ending does not erase the project\'s newer one', () => {
-        recordSessionStarted({ project_id: 'song-sketch', agent: 'claude', session_id: 'old' });
-        recordSessionStarted({ project_id: 'song-sketch', agent: 'claude', session_id: 'new' });
-        recordSessionEnded({ session_id: 'old', project_id: 'song-sketch' });
+        recordSessionStarted({ project_id: 'server-a:song-sketch', agent: 'claude', session_id: 'old' });
+        recordSessionStarted({ project_id: 'server-a:song-sketch', agent: 'claude', session_id: 'new' });
+        recordSessionEnded({ session_id: 'old', project_id: 'server-a:song-sketch' });
         expect(onDisk().map(e => e.sessionId)).toEqual(['new']);
     });
 
@@ -71,26 +67,26 @@ describe('the record', () => {
     });
 
     it('stopping the server freezes it: the sessions being stopped stay recorded', () => {
-        recordSessionStarted({ project_id: 'song-sketch', agent: 'claude', session_id: 'c1' });
+        recordSessionStarted({ project_id: 'server-a:song-sketch', agent: 'claude', session_id: 'c1' });
         freezeSessionRecord();
-        recordSessionEnded({ session_id: 'c1', project_id: 'song-sketch' });
-        expect(onDisk().map(e => e.project_id)).toEqual(['song-sketch']);
+        recordSessionEnded({ session_id: 'c1', project_id: 'server-a:song-sketch' });
+        expect(onDisk().map(e => e.project_id)).toEqual(['server-a:song-sketch']);
     });
 
     it('the next start reads the previous run\'s sessions, and they stay recorded until they are back', () => {
-        recordSessionStarted({ project_id: 'song-sketch', agent: 'claude', session_id: 'c1' });
+        recordSessionStarted({ project_id: 'server-a:song-sketch', agent: 'claude', session_id: 'c1' });
         freezeSessionRecord();
         initSessionRecord({ file });   // the next process
-        expect(takeRecordedSessions().map(e => e.project_id)).toEqual(['song-sketch']);
-        expect(onDisk().map(e => e.project_id)).toEqual(['song-sketch']);
+        expect(takeRecordedSessions().map(e => e.project_id)).toEqual(['server-a:song-sketch']);
+        expect(onDisk().map(e => e.project_id)).toEqual(['server-a:song-sketch']);
         // Its resumed session takes its place.
-        recordSessionStarted({ project_id: 'song-sketch', agent: 'claude', session_id: 'c2' });
+        recordSessionStarted({ project_id: 'server-a:song-sketch', agent: 'claude', session_id: 'c2' });
         expect(onDisk().map(e => e.sessionId)).toEqual(['c2']);
     });
 
     it('keeps nothing without a file (tests, temporary runs) and survives a bad file', () => {
         initSessionRecord({ file: null });
-        recordSessionStarted({ project_id: 'song-sketch', agent: 'claude', session_id: 'c1' });
+        recordSessionStarted({ project_id: 'server-a:song-sketch', agent: 'claude', session_id: 'c1' });
         expect(takeRecordedSessions()).toEqual([]);
         fs.writeFileSync(file, '{ not json');
         initSessionRecord({ file });
@@ -123,39 +119,7 @@ describe('resuming what was running', () => {
     });
 });
 
-describe('Claude: the normal Resume start', () => {
-    const projects = { 'song-sketch': { name: 'SongSketch', working_dir: 'C:/p/song-sketch', model: 'sonnet', effort: 'low', continue: true } };
-    const sm = () => {
-        const m = new EventEmitter();
-        m.sessions = {};
-        m.getActiveSessions = jest.fn(() => Object.values(m.sessions));
-        m.startSession = jest.fn(async () => ({ session_id: 'c-new' }));
-        return m;
-    };
-
-    // The project's SAVED model and effort (2026-10-29), as any start uses.
-    it('starts in resume mode with no prompt and the project\'s launch settings', async () => {
-        const m = sm();
-        expect(await resumeClaudeSession(m, (id) => projects[id], { project_id: 'song-sketch' }))
-            .toEqual({ session_id: 'c-new' });
-        expect(m.startSession).toHaveBeenCalledWith('C:/p/song-sketch', '', 'resume', 'song-sketch', 'sonnet', false, 'low',
-            { skipPermissions: true, allowContinue: true, cliArgs: [] });
-    });
-
-    it('leaves a session a client already resumed alone', async () => {
-        const m = sm();
-        m.sessions.c1 = { id: 'c1', project_id: 'song-sketch', status: 'running' };
-        expect(await resumeClaudeSession(m, (id) => projects[id], { project_id: 'song-sketch' }))
-            .toEqual({ session_id: 'c1', already_running: true });
-        expect(m.startSession).not.toHaveBeenCalled();
-    });
-
-    it('refuses a project that no longer exists', async () => {
-        await expect(resumeClaudeSession(sm(), () => undefined, { project_id: 'gone' })).rejects.toThrow('Unknown project: gone');
-    });
-});
-
-describe('ACP: the normal Resume start', () => {
+describe('the normal Resume start', () => {
     const provider = () => {
         const p = new EventEmitter();
         p.startSession = jest.fn(async () => ({ acp_session_id: 'acp-1' }));
@@ -198,194 +162,102 @@ describe('ACP: the normal Resume start', () => {
 // lib/server.js wires it: the session manager's start/end feed the record, and a
 // shutdown freezes the record, then stops every session (stopServer's order).
 describe('a restart during or just after a restore keeps the sessions (2026-11-30)', () => {
-    const projects = {
-        'garden-app': { name: 'Garden App', working_dir: os.tmpdir(), continue: true },
-        'photo-sorter': { name: 'photo-sorter', working_dir: os.tmpdir(), continue: true }
-    };
-    const getProjectConfig = (id) => projects[id];
+    const key = (id) => `${serverIdentity().server_id}:${id}`;
+    const GARDEN = key('garden-app');
+    const PHOTOS = key('photo-sorter');
+    beforeEach(() => {
+        projectStore['garden-app'] = { project_id: 'garden-app', name: 'Garden App', working_dir: path.join(dir, 'garden-app'), session_type: 'claude' };
+        projectStore['photo-sorter'] = { project_id: 'photo-sorter', name: 'photo-sorter', working_dir: path.join(dir, 'photo-sorter'), session_type: 'claude' };
+    });
+    afterEach(() => { delete projectStore['garden-app']; delete projectStore['photo-sorter']; });
 
-    // A CLI that exits with code 1 however it is stopped - as both did on WORKSTATION.
-    function fakeCli() {
-        const proc = new EventEmitter();
-        proc.pid = undefined;   // never a real pid
-        proc.exitCode = null;
-        proc.signalCode = null;
-        proc.stdout = new PassThrough();
-        proc.stderr = new PassThrough();
-        const exit = (code, signal = null) => {
-            if (proc.exitCode !== null || proc.signalCode !== null) return;
-            proc.exitCode = code; proc.signalCode = signal;
-            proc.emit('exit', code, signal);
+    // Claude Code's provider as the record sees it: a start says
+    // 'session-started', a stop 'session-ended' (src/providers/AcpProviderBase.js).
+    function fakeProvider() {
+        const p = new EventEmitter();
+        p.sessions = new Map();
+        p.findByProject = (project_id) => [...p.sessions.values()].find(s => s.project_id === project_id) || null;
+        p.startSession = jest.fn(async (id, working_dir, { project_id }) => {
+            p.sessions.set(id, { id, project_id });
+            p.emit('session-started', { session_id: id, project_id, working_dir });
+            return { acp_session_id: `conv-${id}` };
+        });
+        p.stopSession = (id) => {
+            const s = p.sessions.get(id);
+            if (!s) return;
+            p.sessions.delete(id);
+            p.emit('session-ended', { session_id: id, project_id: s.project_id });
         };
-        proc.stdin = {
-            write: (d) => { try { JSON.parse(String(d)); } catch { setImmediate(() => exit(1)); } return true; },
-            end: () => setImmediate(() => exit(1)),
-            on: () => {}
-        };
-        proc.kill = () => { setImmediate(() => exit(null, 'SIGTERM')); return true; };
-        return proc;
+        return p;
     }
 
+    // One server process, wired as lib/server.js wires it: each provider's
+    // start/end feed the record, and a shutdown freezes the record, then stops
+    // every session (stopServer's order).
     function serverRun() {
-        initSessionRecord({ file, history: path.join(dir, 'running-history-3002') });
-        const manager = new DirectCliSessionManager({
-            drainMs: 20, exitWaitMs: 50, sigtermWaitMs: 50, killWaitMs: 50, restartWaitMs: 50,
-            spawnFn: () => fakeCli()
-        });
-        manager.on('session-started', (d) => recordSessionStarted({ ...d, agent: 'claude' }));
-        manager.on('session-ended', recordSessionEnded);
+        initSessionRecord({ file });
+        const claude = fakeProvider();
+        claude.on('session-started', (d) => recordSessionStarted({ ...d, agent: 'claude' }));
+        claude.on('session-ended', recordSessionEnded);
+        const providers = { claude };
         const recorded = takeRecordedSessions();
         return {
-            manager,
+            claude,
             recorded,
+            start: (project_id) => resumeAcpSession(providers, { project_id }),
             restore: () => resumeRecordedSessions(recorded, {
-                resume: (e) => resumeClaudeSession(manager, getProjectConfig, e),
+                resume: (e) => resumeAcpSession(providers, e),
                 nameOf: (e) => e.project_id,
                 broadcast: () => {}
             }),
-            shutdown: async () => {
+            shutdown: () => {
                 freezeSessionRecord();
-                await Promise.allSettled(Object.keys(manager.sessions).map(id => manager.stopSession(id)));
+                for (const id of [...claude.sessions.keys()]) claude.stopSession(id);
             }
         };
     }
     const recordedIds = () => onDisk().map(e => e.project_id).sort();
-    const BOTH = ['garden-app', 'photo-sorter'];
+    const BOTH = [GARDEN, PHOTOS].sort();
 
     it('a shutdown after a restore, and one before the next restore ran, still bring both back', async () => {
         // Before 07:00: two sessions running.
         const run0 = serverRun();
-        await run0.manager.startSession(os.tmpdir(), '', 'resume', 'garden-app');
-        await run0.manager.startSession(os.tmpdir(), '', 'resume', 'photo-sorter');
-        await run0.shutdown();                                              // 07:00:19
+        await run0.start(GARDEN);
+        await run0.start(PHOTOS);
+        run0.shutdown();                                                    // 07:00:19
         expect(recordedIds()).toEqual(BOTH);
 
         const run1 = serverRun();                                           // 07:01:37
-        expect((await run1.restore()).restored.map(r => r.project_id)).toEqual(BOTH);
-        await run1.shutdown();                                              // 07:01:52, CLIs exit code=1
+        expect((await run1.restore()).restored.map(r => r.project_id).sort()).toEqual(BOTH);
+        run1.shutdown();                                                    // 07:01:52
         expect(recordedIds()).toEqual(BOTH);
 
         const run2 = serverRun();                                           // 07:02:37
-        await run2.shutdown();                                              // 07:02:41, restore not yet run
+        run2.shutdown();                                                    // 07:02:41, restore not yet run
         expect(recordedIds()).toEqual(BOTH);
 
         const run3 = serverRun();                                           // 07:03:18
         expect(run3.recorded.map(e => e.project_id).sort()).toEqual(BOTH);
-        expect((await run3.restore()).restored.map(r => r.project_id)).toEqual(BOTH);
-        expect(Object.values(run3.manager.sessions).map(s => s.project_id).sort()).toEqual(BOTH);
-        await run3.shutdown();
+        expect((await run3.restore()).restored.map(r => r.project_id).sort()).toEqual(BOTH);
+        expect([...run3.claude.sessions.values()].map(s => s.project_id).sort()).toEqual(BOTH);
+        expect(run3.claude.startSession).toHaveBeenCalledWith(expect.any(String), path.join(dir, 'garden-app'), expect.objectContaining({ resume: true }));
+        run3.shutdown();
     });
 
     it('a person stopping a session - a restored one too - still takes it off the list', async () => {
         const run0 = serverRun();
-        const { session_id: c1 } = await run0.manager.startSession(os.tmpdir(), '', 'resume', 'garden-app');
-        await run0.manager.startSession(os.tmpdir(), '', 'resume', 'photo-sorter');
-        await run0.manager.stopSession(c1);                                 // a person's Stop (its CLI exits code=1)
-        expect(recordedIds()).toEqual(['photo-sorter']);
-        await run0.shutdown();
+        const { session_id: c1 } = await run0.start(GARDEN);
+        await run0.start(PHOTOS);
+        run0.claude.stopSession(c1);                                        // a person's Stop
+        expect(recordedIds()).toEqual([PHOTOS]);
+        run0.shutdown();
 
         const run1 = serverRun();
         const { restored } = await run1.restore();
-        expect(restored.map(r => r.project_id)).toEqual(['photo-sorter']);
-        await run1.manager.stopSession(restored[0].session_id);             // a person stops the restored one
+        expect(restored.map(r => r.project_id)).toEqual([PHOTOS]);
+        run1.claude.stopSession(restored[0].session_id);                    // a person stops the restored one
         expect(recordedIds()).toEqual([]);
-        await run1.shutdown();
+        run1.shutdown();
         expect(serverRun().recorded).toEqual([]);
     });
 });
-
-describe('what a Claude session was showing comes back with it (2026-10-24)', () => {
-    const historyDir = () => path.join(dir, 'running-history-3002')
-    const events = [{ type: 'user', text: 'Remember PELICAN' }, { type: 'assistant', message: { content: 'OK' } }, { type: 'result' }]
-
-    it('is saved per project and returned with the record after a restart; a left-over one is cleared', () => {
-        initSessionRecord({ file, history: historyDir() })
-        recordSessionStarted({ project_id: 'song-sketch', agent: 'claude', session_id: 'c1' })
-        recordSessionHistory('song-sketch', events)
-        recordSessionHistory('not-running', events)   // e.g. left by a crash
-        freezeSessionRecord()
-        initSessionRecord({ file, history: historyDir() })   // the next process
-        const [entry] = takeRecordedSessions()
-        expect(entry.history).toEqual(events)
-        expect(fs.readdirSync(historyDir())).toEqual(['song-sketch.json'])
-    })
-
-    // Brett, 2026-11-12: a session came back after a restart with an empty list. The
-    // history was read and its folder deleted at startup, and the resumed session kept it in
-    // memory only until a turn ended - so a second restart before that lost it.
-    it('a SECOND restart, before the resumed session has finished a turn, still has the history', async () => {
-        initSessionRecord({ file, history: historyDir() })
-        recordSessionStarted({ project_id: 'song-sketch', agent: 'claude', session_id: 'c1' })
-        recordSessionHistory('song-sketch', events)
-        freezeSessionRecord()
-
-        // Restart 1: the session is resumed (it records itself as started again); no turn ends.
-        initSessionRecord({ file, history: historyDir() })
-        const first = takeRecordedSessions()
-        expect(first[0].history).toEqual(events)
-        await resumeRecordedSessions(first, {
-            resume: async (e) => { recordSessionStarted({ project_id: e.project_id, agent: e.agent, session_id: 'c2' }); return { session_id: 'c2' } },
-            nameOf: (e) => e.project_id,
-            broadcast: () => {}
-        })
-        freezeSessionRecord()
-
-        // Restart 2, straight after: the history must still be there.
-        initSessionRecord({ file, history: historyDir() })
-        const second = takeRecordedSessions()
-        expect(second).toHaveLength(1)
-        expect(second[0].history).toEqual(events)
-    })
-
-    it('a session that could not be resumed leaves no history behind', async () => {
-        initSessionRecord({ file, history: historyDir() })
-        recordSessionStarted({ project_id: 'song-sketch', agent: 'claude', session_id: 'c1' })
-        recordSessionHistory('song-sketch', events)
-        freezeSessionRecord()
-        initSessionRecord({ file, history: historyDir() })
-        const first = takeRecordedSessions()
-        await resumeRecordedSessions(first, { resume: async () => { throw new Error('no such conversation') }, nameOf: (e) => e.project_id, broadcast: () => {} })
-        expect(fs.existsSync(path.join(historyDir(), 'song-sketch.json'))).toBe(false)
-        expect(onDisk()).toEqual([])   // named in the message, not retried
-    })
-
-    it('a restart keeps as much as the session kept - not just the last 100', () => {
-        initSessionRecord({ file, history: historyDir() })
-        recordSessionStarted({ project_id: 'song-sketch', agent: 'claude', session_id: 'c1' })
-        const many = Array.from({ length: 1500 }, (_, i) => ({ type: 'assistant', i }))
-        recordSessionHistory('song-sketch', many)
-        const saved = JSON.parse(fs.readFileSync(path.join(historyDir(), 'song-sketch.json'), 'utf8'))
-        expect(saved).toHaveLength(1500)
-        expect(saved[0].i).toBe(0)
-    })
-
-    it('goes when the session is stopped, and a long text is cut in the saved copy only', () => {
-        initSessionRecord({ file, history: historyDir() })
-        recordSessionStarted({ project_id: 'song-sketch', agent: 'claude', session_id: 'c1' })
-        recordSessionHistory('song-sketch', [{ type: 'tool_result', content: 'x'.repeat(50000) }])
-        const saved = JSON.parse(fs.readFileSync(path.join(historyDir(), 'song-sketch.json'), 'utf8'))
-        expect(saved[0].content.length).toBeLessThan(20100)
-        recordSessionEnded({ session_id: 'c1', project_id: 'song-sketch' })
-        expect(fs.existsSync(path.join(historyDir(), 'song-sketch.json'))).toBe(false)
-    })
-
-    it('is put back into the resumed session, so a rejoining client is sent it', async () => {
-        const m = new EventEmitter()
-        m.sessions = {}
-        m.getActiveSessions = jest.fn(() => [])
-        m.startSession = jest.fn(async () => ({ session_id: 'c-new' }))
-        m.seedHistory = jest.fn()
-        await resumeClaudeSession(m, () => ({ working_dir: 'C:/p/song-sketch' }), { project_id: 'song-sketch', history: events })
-        expect(m.seedHistory).toHaveBeenCalledWith('c-new', events)
-    })
-
-    it('the session puts it at the front of its buffer, within the buffer size', () => {
-        const mgr = new DirectCliSessionManager()
-        mgr.sessions.s1 = { id: 's1', buffer: [{ type: 'system', subtype: 'init' }] }
-        mgr.seedHistory('s1', events)
-        expect(mgr.getSessionHistory('s1').map(e => e.type)).toEqual(['user', 'assistant', 'result', 'system'])
-        // Within the one history limit (lib/historyCap.js).
-        mgr.seedHistory('s1', Array.from({ length: HISTORY_LIMIT + 50 }, (_, i) => ({ type: 'x', i })))
-        expect(mgr.getSessionHistory('s1')).toHaveLength(HISTORY_LIMIT)
-    })
-})

@@ -6,10 +6,6 @@
  * ctx.ACPClient (ClaudeClient.js). Its output becomes the messages Claude Code
  * sessions have always shown (translate.js), and a resumed session's history
  * comes from Claude Code's own transcripts (transcripts.js).
- *
- * Not in shared/config/builtinPlugins.js yet: the old Claude session manager
- * (src/DirectCliSessionManager.js) still runs Claude sessions until the server
- * moves over to this plugin.
  */
 
 import fs from 'fs';

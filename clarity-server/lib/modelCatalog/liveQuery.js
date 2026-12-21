@@ -532,10 +532,7 @@ export function reachableAgents() {
 }
 
 /**
- * Every agent that can be asked, keyed by session type. Adding one is adding an
- * entry here; nothing else in the catalog changes. A plugin adds its own
- * (queryModels, lib/plugins.js) when it loads.
+ * Every agent that can be asked, keyed by session type. Each plugin adds its own
+ * (queryModels, lib/plugins.js) when it loads; nothing else in the catalog changes.
  */
-export const LIVE_QUERIES = {
-    claude: queryClaudeModels
-};
+export const LIVE_QUERIES = {};
