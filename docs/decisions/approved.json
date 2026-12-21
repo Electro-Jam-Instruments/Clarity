@@ -496,6 +496,38 @@
       "approved_by": "Brett",
       "date": "2026-12-21",
       "note": "Brett 2026-12-21, for all agents: \"Not sent: <server> is reconnecting. Your text is still there to send again.\""
+    },
+    {
+      "id": "1cf6c73fb297",
+      "file": "frontend/src/components/SessionUI.jsx",
+      "summary": "what is said: frontend/src/components/SessionUI.jsx line 212: now \"announceToScreenReader(`Not sent: ${host} ${serverRefusal.said}. Your text is still there to send...\", was \"announceToScreenReader(`Not sent: ${host} ${serverRefusal.said}. Your message is still in the box.`)\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-21: yes, the refused sentence ends 'Your text is still there to send again.' to match"
+    },
+    {
+      "id": "aa16621f6c81",
+      "file": "shared/config/messageTypeConfig.js",
+      "summary": "defaults: shared/config/messageTypeConfig.js line 451: now \"announce: false,\", was \"announce: true,\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-21: yes, keep the shared 'sent' and silence the extra one Claude Code adds"
+    },
+    {
+      "id": "ebd3eb72024c",
+      "file": "shared/config/messageTypeConfig.js",
+      "summary": "defaults: shared/config/messageTypeConfig.js line 453: now \"readingMode: 'all'\", was \"readingMode: 'all',\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-21: yes, keep the shared 'sent' and silence the extra one Claude Code adds"
+    },
+    {
+      "id": "7aa90f1772d6",
+      "file": "shared/config/messageTypeConfig.js",
+      "summary": "defaults: shared/config/messageTypeConfig.js line 456: now \"autoRead: false,\" and 1 more lines, was \"autoRead: true,\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-21: yes, keep the shared 'sent' and silence the extra one Claude Code adds"
     }
   ]
 }

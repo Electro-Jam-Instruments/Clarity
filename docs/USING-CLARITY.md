@@ -272,7 +272,7 @@ If the connection to a server drops, your screen reader hears about it, for the 
 - **If it drops while the session is idle,** nothing is said, since nothing was missed.
 - **When it's back,** you hear "Reconnected to home-server."
 - **If Clarity gives up trying,** you hear "home-server can't be reached. Connect from its menu to try again." [Troubleshooting](TROUBLESHOOTING.md) has what to check.
-- **If you send a message while it's reconnecting,** in a Claude Code session, you hear "Not sent: home-server is reconnecting. Your message is still in the box." Send it again once it's back.
+- **If you send a message while it's reconnecting,** you hear "Not sent: home-server is reconnecting. Your text is still there to send again." The text stays in the prompt box. Send it again once it's back.
 
 ## Settings
 

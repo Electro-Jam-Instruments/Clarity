@@ -304,16 +304,15 @@ describe('root ↔ copilot parity (same behavior today)', () => {
     expect(d.appendToPrompt).toBe(false)
   })
 
-  test.each(['root', 'copilot'])('%s: history session_init announces nothing (getReadText → null)', (variant) => {
+  test.each(['root', 'copilot'])('%s: history session_init announces nothing', (variant) => {
     const d = decideAnnouncement(FIXTURES.session_init_history, ctx(variant, { allowedToAppend: true }))
     expect(d.route).toBe(ROUTE_NONE)
     expect(d.appendToPrompt).toBe(false)
   })
 
-  test.each(['root', 'copilot'])('%s: realtime session_init announces "sent"', (variant) => {
+  test.each(['root', 'copilot'])('%s: realtime session_init is not read ("sent" comes from the shared path)', (variant) => {
     const d = decideAnnouncement(FIXTURES.session_init_realtime, ctx(variant))
-    expect(d.route).toBe(ROUTE_LIVE_REGION)
-    expect(d.announcement).toBe('sent')
+    expect(d.route).toBe(ROUTE_NONE)
   })
 
   test.each(['root', 'copilot'])('%s: subagent results are silent on this path (UnifiedMessageDisplay announces groups)', (variant) => {

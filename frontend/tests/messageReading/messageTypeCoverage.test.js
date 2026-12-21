@@ -215,7 +215,7 @@ describe('Message Type Coverage - SUBAGENT Messages', () => {
 
 describe('Message Type Coverage - SYSTEM Messages', () => {
   // Phase 4: SYSTEM:session_init (NEW SESSION) (lines 378-385)
-  it('SYSTEM:session_init (new) - short summary, expandable, announces "sent"', () => {
+  it('SYSTEM:session_init (new) - short summary, expandable, not read', () => {
     const message = {
       primary_category: 'SYSTEM',
       secondary_type: 'session_init',
@@ -235,15 +235,9 @@ describe('Message Type Coverage - SYSTEM Messages', () => {
     // Default: collapsed
     expect(config.visual.defaultExpanded).toBe(false);
 
-    // DOES announce "sent" (NOT full content)
-    expect(config.aria.getAnnouncementText).toBeDefined();
-    const announcement = config.aria.getAnnouncementText(message, 'Session initialized...');
-    expect(announcement).toBe('sent');
-
-    // DOES auto-read "sent"
-    expect(config.tts.getReadText).toBeDefined();
-    const ttsText = config.tts.getReadText(message, 'Session initialized...');
-    expect(ttsText).toBe('sent');
+    // Not read: the shared path says "sent" once for every agent
+    expect(config.aria.announce).toBe(false);
+    expect(config.tts.autoRead).toBe(false);
   });
 
   // Phase 4: SYSTEM:session_init (HISTORY) (lines 387-393)
@@ -258,13 +252,8 @@ describe('Message Type Coverage - SYSTEM Messages', () => {
     expect(config.visual.expandable).toBe(true);
     expect(config.visual.defaultExpanded).toBe(false);
 
-    // Does NOT announce (history message)
-    const announcement = config.aria.getAnnouncementText(message, 'Session initialized...');
-    expect(announcement).toBeNull();
-
-    // Does NOT auto-read (history message)
-    const ttsText = config.tts.getReadText(message, 'Session initialized...');
-    expect(ttsText).toBeNull();
+    expect(config.aria.announce).toBe(false);
+    expect(config.tts.autoRead).toBe(false);
   });
 
   // Phase 4: SYSTEM:error (lines 395-399)

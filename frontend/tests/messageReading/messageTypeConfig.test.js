@@ -304,48 +304,13 @@ describe('messageTypeConfig - Short Summary Generators', () => {
   });
 });
 
-describe('messageTypeConfig - Custom Announcement Handlers', () => {
-  it('should have custom handler for session_init', () => {
+describe('messageTypeConfig - session_init', () => {
+  it('is shown, not read: the shared path says "sent" once (Brett, 2026-12-21)', () => {
     const config = MESSAGE_TYPE_CONFIG['SYSTEM:session_init'];
-
-    expect(config.aria.getAnnouncementText).toBeDefined();
-    expect(config.tts.getReadText).toBeDefined();
-  });
-
-  it('should return "sent" for new session_init', () => {
-    const config = MESSAGE_TYPE_CONFIG['SYSTEM:session_init'];
-    const message = { is_history: false };
-    const textContent = 'Session initialized with 45 tools...';
-
-    const announcement = config.aria.getAnnouncementText(message, textContent);
-    expect(announcement).toBe('sent');
-  });
-
-  it('should return null for history session_init', () => {
-    const config = MESSAGE_TYPE_CONFIG['SYSTEM:session_init'];
-    const message = { is_history: true };
-    const textContent = 'Session initialized with 45 tools...';
-
-    const announcement = config.aria.getAnnouncementText(message, textContent);
-    expect(announcement).toBeNull();
-  });
-
-  it('should return "sent" for TTS on new session_init', () => {
-    const config = MESSAGE_TYPE_CONFIG['SYSTEM:session_init'];
-    const message = { is_history: false };
-    const textContent = 'Session initialized with 45 tools...';
-
-    const ttsText = config.tts.getReadText(message, textContent);
-    expect(ttsText).toBe('sent');
-  });
-
-  it('should return null for TTS on history session_init', () => {
-    const config = MESSAGE_TYPE_CONFIG['SYSTEM:session_init'];
-    const message = { is_history: true };
-    const textContent = 'Session initialized with 45 tools...';
-
-    const ttsText = config.tts.getReadText(message, textContent);
-    expect(ttsText).toBeNull();
+    expect(config.aria.announce).toBe(false);
+    expect(config.tts.autoRead).toBe(false);
+    expect(config.aria.getAnnouncementText).toBeUndefined();
+    expect(config.tts.getReadText).toBeUndefined();
   });
 });
 

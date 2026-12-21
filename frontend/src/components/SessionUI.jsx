@@ -209,7 +209,7 @@ export function SessionUI({
   const send = async (shouldClearPrompt) => {
     if (refusedHere) {
       const host = (() => { try { return new URL(serverUrl).hostname } catch { return serverUrl || 'This server' } })()
-      announceToScreenReader(`Not sent: ${host} ${serverRefusal.said}. Your message is still in the box.`)
+      announceToScreenReader(`Not sent: ${host} ${serverRefusal.said}. Your text is still there to send again.`)
       return
     }
     // A SEND THAT WOULD START A SESSION ASKS FIRST (rc20): in use on another

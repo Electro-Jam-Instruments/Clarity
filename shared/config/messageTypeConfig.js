@@ -445,28 +445,19 @@ export const MESSAGE_TYPE_CONFIG = {
       expandable: true,
       defaultExpanded: false  // Collapsed - verbose details
     },
+    // NOT READ (Brett, 2026-12-21): "sent" is said once, by the shared path
+    // every agent uses, when the agent has the prompt. This row is shown only.
     aria: {
-      announce: true,
+      announce: false,
       politeness: 'polite',
-      readingMode: 'all',
-      // Custom announcement for ARIA live region
-      getAnnouncementText: (msg, textContent) => {
-        if (msg.is_history === true) return null;  // Skip history
-        return 'sent';  // Just announce "sent" for new sessions
-      }
+      readingMode: 'all'
     },
     tts: {
-      autoRead: true,
-      readingMode: 'all',
-      // Custom text for TTS
-      getReadText: (msg, textContent) => {
-        if (msg.is_history === true) return null;
-        return 'sent';
-      }
+      autoRead: false,
+      readingMode: 'all'
     },
     // The row's label: the model by its own name, at its effort - "Opus 5.5 1M
-    // at high" (Brett, 2026-10-29). Live it still says only "sent" (above):
-    // this event comes at the start of every turn.
+    // at high" (Brett, 2026-10-29). This event comes at the start of every turn.
     getShortSummary: (msg, emoji) => {
       const fullModel = msg.metadata?.model || 'unknown';
       let modelName = msg.metadata?.model_name || null;

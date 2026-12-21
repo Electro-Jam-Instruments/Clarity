@@ -443,7 +443,7 @@ export function useSessionView({
     // whole transcript to be read aloud on resume or on a fresh session open.
     //
     // A batch of exactly ONE still announces: that is the genuine first live
-    // message (e.g. session_init → "sent") on a project with no history, and
+    // message (e.g. a first reply) on a project with no history, and
     // silence there would be worse than a repeat (the codebase's own rule —
     // see announceDecision: "repeating is recoverable, silence is not").
     if (pendingHydrationRef.current) {

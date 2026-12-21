@@ -20,9 +20,9 @@ test('no effort set: the model alone; no name: the id', () => {
   expect(summary(init({}))).toBe('claude-opus-5-5[1m] • 2 tools')
 })
 
-test('the row reads the model at its effort; live it still says only "sent"', () => {
+test('the row reads the model at its effort, and is not read live', () => {
   const msg = [normalizeMessage(init({ clarity_model_name: 'Opus 5.5 1M', clarity_effort: 'high' }))].flat().find(Boolean)
   const cfg = MESSAGE_TYPE_CONFIG['SYSTEM:session_init']
   expect(cfg.getShortSummary(msg, '⚙️')).toBe('⚙️ Opus 5.5 1M at high')
-  expect(cfg.aria.getAnnouncementText(msg, 'x')).toBe('sent')
+  expect(cfg.aria.announce).toBe(false)
 })

@@ -172,7 +172,7 @@ describe('the rail and the session view', () => {
     expect(screen.queryByText(/Connection lost/)).toBeNull()
     fireEvent.click(send)
     expect(onSend).not.toHaveBeenCalled()
-    expect(said).toHaveBeenCalledWith('Not sent: office-server refuses this page. Your message is still in the box.')
+    expect(said).toHaveBeenCalledWith('Not sent: office-server refuses this page. Your text is still there to send again.')
     // A server that is down: greyed out, as before.
     rerender(view(null))
     expect(screen.getByRole('button', { name: 'Send' }).disabled).toBe(true)
