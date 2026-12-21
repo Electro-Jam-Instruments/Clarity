@@ -17,6 +17,9 @@
 
 import { jest } from '@jest/globals';
 import { formatCodexStartupError, codexModelId, plainCodexModel } from '../../../plugins/codex/CodexProvider.js';
+import { mkdtempSync, mkdirSync, symlinkSync, rmdirSync, rmSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
 import { pickResumableSession, applyModel } from '../../../src/providers/AcpProviderBase.js';
 
 const CWD = 'C:/Projects/alpha';
@@ -52,7 +55,24 @@ describe('pickResumableSession', () => {
     expect(result).toBe('mine');
   });
 
-  test('matches a directory regardless of slash direction, trailing slash or case', () => {
+  test('matches a folder reached through a link to the folder the agent saved', () => {
+    // A project folder can be a junction to the real one. The agent saves the
+    // real path; comparing the text started a new conversation instead.
+    const root = mkdtempSync(join(tmpdir(), 'clarity-pick-'));
+    try {
+      const real = join(root, 'real');
+      const link = join(root, 'link');
+      mkdirSync(real);
+      symlinkSync(real, link, 'junction');
+      expect(pickResumableSession({ sessions: [session({ cwd: real })] }, link)).toBe('s1');
+      expect(pickResumableSession({ sessions: [session({ cwd: link })] }, real)).toBe('s1');
+    } finally {
+      rmdirSync(join(root, 'link')); // removes the link only, never what it points at
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+    test('matches a directory regardless of slash direction, trailing slash or case', () => {
     // Windows. The bridge is free to echo the cwd in any of these forms, and a
     // miss here is invisible: it just quietly starts fresh.
     for (const cwd of [

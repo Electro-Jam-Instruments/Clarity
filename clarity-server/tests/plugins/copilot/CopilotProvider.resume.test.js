@@ -48,8 +48,10 @@ jest.unstable_mockModule('../../../src/providers/copilot/ACPClient.js', () => ({
         clientBehavior.createSessionError
           ? Promise.reject(clientBehavior.createSessionError)
           : Promise.resolve({ sessionId: 'acp-new', availableCommands: [] }));
-      this.listSessions = jest.fn(() =>
-        clientBehavior.listError ? Promise.reject(clientBehavior.listError) : Promise.resolve(clientBehavior.listResult));
+      // listResult may be a function of the request, to answer page by page.
+      this.listSessions = jest.fn((params) =>
+        clientBehavior.listError ? Promise.reject(clientBehavior.listError)
+          : Promise.resolve(typeof clientBehavior.listResult === 'function' ? clientBehavior.listResult(params) : clientBehavior.listResult));
       // Like the real ACPClient: 'replaying' is true while session/load runs, and
       // the agent replays the prior conversation as session/update notifications.
       this.loadSession = jest.fn(async (id) => {
@@ -113,6 +115,30 @@ describe('resume asks Copilot, and loads the folder\'s previous session', () => 
     // Newest in THIS folder — not the newer one in another folder.
     expect(mockClientInstance.loadSession).toHaveBeenCalledWith('newest', WORKING_DIR);
     expect(mockClientInstance.createSession).not.toHaveBeenCalled();
+  });
+
+  it('asks for this folder\'s sessions only', async () => {
+    await provider.startSession('s1', WORKING_DIR, { resume: true });
+    expect(mockClientInstance.listSessions).toHaveBeenCalledWith({ cwd: WORKING_DIR });
+  });
+
+  it('reads the next page when the first has nothing for this folder', async () => {
+    // The agent lists a page at a time, newest first. A folder not used lately
+    // is on a later page; stopping at the first started a new conversation.
+    clientBehavior.listResult = (params) => (params.cursor === 'page-2'
+      ? { sessions: [{ sessionId: 'mine', cwd: WORKING_DIR }], nextCursor: null }
+      : { sessions: [{ sessionId: 'x', cwd: 'C:\\Proj\\Beta' }], nextCursor: 'page-2' });
+    await provider.startSession('s1', WORKING_DIR, { resume: true });
+    expect(mockClientInstance.listSessions).toHaveBeenCalledTimes(2);
+    expect(mockClientInstance.listSessions).toHaveBeenLastCalledWith({ cwd: WORKING_DIR, cursor: 'page-2' });
+    expect(mockClientInstance.loadSession).toHaveBeenCalledWith('mine', WORKING_DIR);
+  });
+
+  it('stops paging when the agent repeats a cursor', async () => {
+    clientBehavior.listResult = () => ({ sessions: [], nextCursor: 'same' });
+    await provider.startSession('s1', WORKING_DIR, { resume: true });
+    expect(mockClientInstance.listSessions).toHaveBeenCalledTimes(2);
+    expect(mockClientInstance.createSession).toHaveBeenCalledTimes(1);
   });
 
   it('starts fresh when no session belongs to this folder', async () => {

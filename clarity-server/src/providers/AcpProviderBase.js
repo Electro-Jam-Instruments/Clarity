@@ -42,6 +42,7 @@
  */
 
 import { EventEmitter } from 'events';
+import { realpathSync } from 'fs';
 import { randomUUID } from 'crypto';
 import { createMachine } from '../../../shared/lifecycle/machine.js';
 import { capKept, historyPage } from '../../lib/historyCap.js';
@@ -145,11 +146,22 @@ export async function applyModel(client, result, requestedModel, { session_id: s
   }
 }
 
+/**
+ * A folder's real location, through any junction or symlink. Two paths are the
+ * same folder when they lead to the same place: a project reached through a
+ * link must find the conversations the agent saved under the real path. A path
+ * that does not resolve (a deleted folder in an old conversation) stays as given.
+ */
+export function realFolder(p) {
+  if (!p) return '';
+  try { return realpathSync.native(String(p)); } catch { return String(p); }
+}
+
 export function pickResumableSession(listResult, workingDir) {
   const sessions = listResult?.sessions;
   if (!Array.isArray(sessions) || sessions.length === 0) return null;
 
-  const norm = p => String(p || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  const norm = p => realFolder(p).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
   const target = norm(workingDir);
 
   const here = sessions.filter(s => norm(s?.cwd) === target);
@@ -790,9 +802,18 @@ class AcpProviderBase extends EventEmitter {
         this._log('RESUME', 'agent cannot load/list sessions — starting fresh', { session_id: sessionId, canLoad, canList });
       } else {
         try {
-          const listed = await client.listSessions();
-          const count = Array.isArray(listed?.sessions) ? listed.sessions.length : 0;
-          const prior = pickResumableSession(listed, workingDir);
+          // Ask for this folder's conversations, newest first, a page at a
+          // time: the agent may list only part of them per answer.
+          const folder = realFolder(workingDir);
+          let count = 0, prior = null, cursor = null;
+          const asked = new Set();
+          do {
+            asked.add(cursor);
+            const listed = await client.listSessions(cursor ? { cwd: folder, cursor } : { cwd: folder });
+            count += Array.isArray(listed?.sessions) ? listed.sessions.length : 0;
+            prior = pickResumableSession(listed, folder);
+            cursor = listed?.nextCursor || null;
+          } while (!prior && cursor && !asked.has(cursor));
           if (prior) {
             this._log('RESUME', 'resuming via ACP session/load', { session_id: sessionId, prior, count });
             const loaded = await client.loadSession(prior, workingDir);

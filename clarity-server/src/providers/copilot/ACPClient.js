@@ -257,12 +257,14 @@ class ACPClient extends EventEmitter {
    * rather than an error; being unable to find a prior conversation is a reason
    * to start a new one, not to fail the start.
    *
-   * @returns {Promise<Object>} { sessions: [...] } as the agent reports it
+   * @param {Object} [params] - { cwd, cursor }: the folder to list, and the
+   *   nextCursor of the previous page
+   * @returns {Promise<Object>} { sessions: [...], nextCursor } as the agent reports it
    */
-  async listSessions() {
+  async listSessions(params = {}) {
     this._assertReady();
-    acpLog('SESSION', 'listing sessions');
-    return this._sendRequest('session/list', {});
+    acpLog('SESSION', 'listing sessions', params);
+    return this._sendRequest('session/list', params);
   }
 
   async setModel(sessionId, modelId) {
