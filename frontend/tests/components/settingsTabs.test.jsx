@@ -24,6 +24,7 @@ jest.mock('../../src/components/Settings/DevicesSettings', () => ({ DevicesSetti
 jest.mock('../../src/components/Settings/SecuritySettings', () => ({ SecuritySettings: ({ servers }) => <div>{`security of ${servers.map(s => s.name).join(', ')}`}</div> }))
 jest.mock('../../src/components/Settings/AppearanceSettings', () => ({ AppearanceSettings: () => null }))
 jest.mock('../../src/components/Settings/KeyboardSettings', () => ({ KeyboardSettings: () => null }))
+jest.mock('../../src/components/Settings/AccessibilitySettings', () => ({ AccessibilitySettings: () => null }))
 jest.mock('../../src/components/Settings/AddProjectForm', () => ({ AddProjectForm: () => null }))
 jest.mock('../../src/components/Settings/AboutSettings', () => ({ AboutSettings: () => null }))
 jest.mock('../../src/components/Settings/ProjectsTree', () => ({ ProjectsTree: () => null }))
@@ -79,4 +80,24 @@ it('a locked server that does not take this browser: Devices says so, not "none 
   const panel = screen.getByRole('tabpanel')
   expect(within(panel).getByText("This browser is not paired with a locked server yet. Pair it from that server's row in the session list.")).toBeTruthy()
   expect(within(panel).queryByText(/None of these servers is locked/)).toBeNull()
+})
+
+it('no tab says its name twice: a section named like its tab is not a second group (Brett, 2026-12-21)', () => {
+  const ids = ['appearance', 'accessibility', 'projects', 'devices', 'servers', 'security', 'voice', 'about']
+  for (const id of ids) {
+    localStorage.setItem('clarity_settings_tab', id)
+    renderIt({})
+    const panel = screen.getByRole('tabpanel')
+    // Named groups only: Fluent's Card is an unnamed group, and an unnamed group is not read.
+    const names = within(panel).getAllByRole('group').map(g => {
+      const by = g.getAttribute('aria-labelledby')
+      return by ? document.getElementById(by)?.textContent.trim() : g.getAttribute('aria-label')
+    }).filter(Boolean)
+    expect({ id, names }).toEqual({ id, names: [...new Set(names)] })
+    cleanup()
+  }
+  // A tab with sections of its own names keeps them.
+  localStorage.setItem('clarity_settings_tab', 'appearance')
+  renderIt({})
+  expect(screen.getByRole('group', { name: 'Keyboard' })).toBeInTheDocument()
 })

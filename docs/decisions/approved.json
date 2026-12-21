@@ -648,6 +648,14 @@
       "approved_by": "Brett",
       "date": "2026-12-21",
       "note": "Brett 2026-12-21: yes to the Accessibility tab (second, after Appearance), its sentence and the nine checkbox labels and examples"
+    },
+    {
+      "id": "13004f41e743",
+      "file": "frontend/src/components/SettingsUI.jsx",
+      "summary": "what is shown: frontend/src/components/SettingsUI.jsx line 180: now \"A section named like its tab has no heading and no group of its own:\", was \"A section named like its tab shows no heading - the tab already says\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-21: yes - a section that only repeats its tab's name gets no group of its own, so the name is said once"
     }
   ]
 }

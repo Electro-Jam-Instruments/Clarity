@@ -70,15 +70,16 @@ import { logger, LOG_CATEGORIES } from '@shared/utils/logging/logger.js'
  * @param {string} props.localServerUrl - URL of the local clarity-server for API key operations
  */
 /**
- * One section of a Settings tab: a card, a group named by its title, and -
- * unless the title only repeats the tab's name - its icon and heading.
+ * One section of a Settings tab: a card, a group named by its title, and its
+ * icon and heading - unless the title only repeats the tab's name: then no
+ * heading and no group, as the tab's own group already says the name.
  * Every section is laid out by this one component, so all tabs line up.
  */
 function SettingsSection({ id, title, icon = null, heading = true, children }) {
   const headingId = `${id}-heading`
   return (
     <Card style={{ marginTop: tokens.spacingVerticalXL }}>
-      <div role="group" {...(heading ? { 'aria-labelledby': headingId } : { 'aria-label': title })}
+      <div {...(heading ? { role: 'group', 'aria-labelledby': headingId } : {})}
         style={{ padding: tokens.spacingHorizontalXL }}>
         {heading && (
           <div style={{ display: 'flex', alignItems: 'center', gap: tokens.spacingHorizontalM, marginBottom: tokens.spacingVerticalL }}>
@@ -176,8 +177,9 @@ export const SettingsUI = forwardRef(({ onBack, isVisible, onServerTest, onServe
 
       {/* ONE GROUP PER TAB, ONE SUB-GROUP PER SECTION (Brett, 2026-11-06): tabbing
           through a tab says its name, then each section's, as focus enters them.
-          A section named like its tab shows no heading - the tab already says
-          it - but its group keeps the name. All sections share one layout. */}
+          A section named like its tab has no heading and no group of its own:
+          the tab's group already says the name, and it was read twice (Brett,
+          2026-12-21). All sections share one layout. */}
       <div role="tabpanel" aria-labelledby={`settings-tab-${tab}`}>
       <div role="group" aria-labelledby={`settings-tab-${tab}`}>
       {tab === 'appearance' && (<>
