@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.9.17] - 2026-12-20
+
+### Changed
+- **Example names in the settings help:** the examples for a project's Copilot agent and launch command now use made-up names.
+
 ## [0.9.16] - 2026-12-20
 
 ### Added
