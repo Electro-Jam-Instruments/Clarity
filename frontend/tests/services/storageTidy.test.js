@@ -145,3 +145,21 @@ describe('the start-up tidy', () => {
   })
 })
 
+
+describe('the show buttons become per session (#70), once', () => {
+  it('the global tool-call and thinking choices go; a session\'s sub-agents choice moves to its own key', () => {
+    localStorage.setItem('clarity_storage_version', '2')
+    localStorage.setItem('showToolCalls', 'true')
+    localStorage.setItem('showThinking', 'false')
+    localStorage.setItem('showSubagents:home-server:notes', 'false')
+    localStorage.setItem('showSubagents:home-server:song-sketch', 'true')
+    const { tidy } = load()
+    tidy.tidyStorage(PAGE)
+    expect(localStorage.getItem('showToolCalls')).toBeNull()
+    expect(localStorage.getItem('showThinking')).toBeNull()
+    expect(Object.keys(localStorage).filter(k => k.startsWith('showSubagents:'))).toEqual([])
+    expect(JSON.parse(localStorage.getItem('clarity_show:home-server:notes'))).toEqual({ subagents: false })
+    expect(localStorage.getItem('clarity_show:home-server:song-sketch')).toBeNull()
+    expect(localStorage.getItem('clarity_storage_version')).toBe('3')
+  })
+})

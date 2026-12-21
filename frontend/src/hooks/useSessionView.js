@@ -10,6 +10,17 @@ import { logger, LOG_CATEGORIES } from '@shared/utils/logging/logger.js'
 import ttsManager from '../services/tts/TTSManager.js'
 import { isSaid } from '../services/accessibilityPrefs.js'
 
+// A session's show buttons, saved for this browser: { tool_calls, thinking,
+// subagents }. A session with no choice yet starts with tool calls hidden,
+// thinking and sub-agents shown.
+const SHOW_DEFAULTS = Object.freeze({ tool_calls: false, thinking: true, subagents: true })
+export const showKey = (projectId) => `clarity_show:${projectId}`
+export function readShow(projectId) {
+  let saved = null
+  try { saved = JSON.parse(localStorage.getItem(showKey(projectId)) || 'null') } catch { /* unreadable: defaults */ }
+  return Object.fromEntries(Object.entries(SHOW_DEFAULTS).map(([k, d]) => [k, typeof saved?.[k] === 'boolean' ? saved[k] : d]))
+}
+
 /**
  * useSessionView — the ONE home for every session-wrapper concern that used to
  * be duplicated between the old Claude-only view and SessionView
@@ -611,68 +622,38 @@ export function useSessionView({
   }, [sessionError, isProjectsLoading, connectionStatus, announceToScreenReader])
 
   // ---------------------------------------------------------------------------
-  // A10: showToolCalls (global) — state + persistence + announced toggle
+  // A10: THE SHOW BUTTONS ARE PER SESSION (Brett, 2026-12-21, #70): tool calls,
+  // thinking and sub-agents. Each session keeps its own choice, saved for this
+  // browser under its own key; changing one session never changes another.
+  // One path for all three. Off = neither drawn nor read aloud.
   // ---------------------------------------------------------------------------
-  const [showToolCalls, setShowToolCalls] = useState(() => {
-    return localStorage.getItem('showToolCalls') === 'true'
-  })
-
-  const handleToggleToolCalls = useCallback(() => {
-    setShowToolCalls(prev => {
-      const newValue = !prev
-      localStorage.setItem('showToolCalls', String(newValue))
-      announceToScreenReader(newValue ? 'Tool calls shown' : 'Tool calls hidden')
-      logger.info(LOG_CATEGORIES.APP_LIFECYCLE, 'app_lifecycle.tool_calls_toggled', `Tool calls visibility toggled`, { newValue })
-      return newValue
-    })
-  }, [announceToScreenReader])
-
-  // ---------------------------------------------------------------------------
-  // A10b: showThinking (global, like tool calls; shown by default). Brett,
-  // 2026-10-31: "I don't want thinking text scrolling by". Off = thinking is
-  // neither drawn nor read aloud - streamed or whole.
-  // ---------------------------------------------------------------------------
-  const [showThinking, setShowThinking] = useState(() => localStorage.getItem('showThinking') !== 'false')
-
-  const handleToggleThinking = useCallback(() => {
-    setShowThinking(prev => {
-      const newValue = !prev
-      localStorage.setItem('showThinking', String(newValue))
-      announceToScreenReader(newValue ? 'Thinking shown' : 'Thinking hidden')
-      logger.info(LOG_CATEGORIES.APP_LIFECYCLE, 'app_lifecycle.thinking_toggled', 'Thinking visibility toggled', { newValue })
-      return newValue
-    })
-  }, [announceToScreenReader])
-
-  // Tool calls and thinking are global but only the visible session toggles
-  // them, so a session picks up the stored choice when it is shown again.
+  const [show, setShow] = useState(() => readShow(projectId))
+  const showStateRef = useRef(show)
+  showStateRef.current = show
+  // Another session shown in this view, or this session changed in another tab.
   useEffect(() => {
-    if (!isVisible) return
-    setShowToolCalls(localStorage.getItem('showToolCalls') === 'true')
-    setShowThinking(localStorage.getItem('showThinking') !== 'false')
-  }, [isVisible])
-
-  // ---------------------------------------------------------------------------
-  // A11: showSubagents (per-session, keyed by projectId; shown by default)
-  // ---------------------------------------------------------------------------
-  const [showSubagents, setShowSubagents] = useState(() => {
-    return localStorage.getItem(`showSubagents:${projectId}`) !== 'false'
-  })
-  showRef.current = { showToolCalls, showThinking, showSubagents }
-  // Re-sync when switching sessions so each keeps its own setting
-  useEffect(() => {
-    setShowSubagents(localStorage.getItem(`showSubagents:${projectId}`) !== 'false')
+    setShow(readShow(projectId))
+    const onStorage = (e) => { if (e.key === showKey(projectId)) setShow(readShow(projectId)) }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
   }, [projectId])
 
-  const handleToggleSubagents = useCallback(() => {
-    setShowSubagents(prev => {
-      const newValue = !prev
-      localStorage.setItem(`showSubagents:${projectId}`, String(newValue))
-      announceToScreenReader(newValue ? 'Sub-agent messages shown' : 'Sub-agent messages hidden')
-      logger.info(LOG_CATEGORIES.APP_LIFECYCLE, 'app_lifecycle.subagents_toggled', 'Sub-agent visibility toggled', { newValue })
-      return newValue
-    })
+  const toggleShow = useCallback((field, shownWords, hiddenWords) => {
+    const next = { ...showStateRef.current, [field]: !showStateRef.current[field] }
+    showStateRef.current = next
+    try { localStorage.setItem(showKey(projectId), JSON.stringify(next)) } catch { /* quota */ }
+    setShow(next)
+    announceToScreenReader(next[field] ? shownWords : hiddenWords)
+    logger.info(LOG_CATEGORIES.APP_LIFECYCLE, 'app_lifecycle.show_toggled', 'Show option toggled', { field, value: next[field] })
   }, [announceToScreenReader, projectId])
+
+  const handleToggleToolCalls = useCallback(() => toggleShow('tool_calls', 'Tool calls shown', 'Tool calls hidden'), [toggleShow])
+  const handleToggleThinking = useCallback(() => toggleShow('thinking', 'Thinking shown', 'Thinking hidden'), [toggleShow])
+  const handleToggleSubagents = useCallback(() => toggleShow('subagents', 'Sub-agent messages shown', 'Sub-agent messages hidden'), [toggleShow])
+  const showToolCalls = show.tool_calls
+  const showThinking = show.thinking
+  const showSubagents = show.subagents
+  showRef.current = { showToolCalls, showThinking, showSubagents }
 
   // ---------------------------------------------------------------------------
   // A12: current model — the project's SAVED one, from its server (2026-10-29)

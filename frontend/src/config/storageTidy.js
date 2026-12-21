@@ -26,7 +26,7 @@
 // was removed (dropRevokedKey), or the server was removed (dropServerKey).
 
 const VERSION = 'clarity_storage_version'
-export const STORAGE_VERSION = 2
+export const STORAGE_VERSION = 3
 
 const KEYS = 'clarity_server_keys'
 const FLEET = 'clarity_fleet'
@@ -110,11 +110,31 @@ function dropAddressesOfOthers(fleet) {
   write(KEYS, next)
 }
 
+/**
+ * Version 2 to 3 (#70): the show buttons are per session, one key each
+ * (clarity_show:<project>). The global tool-call and thinking choices go; a
+ * session's own sub-agents choice moves into its key.
+ */
+function fromVersionTwo() {
+  localStorage.removeItem('showToolCalls')
+  localStorage.removeItem('showThinking')
+  for (const k of Object.keys(localStorage)) {
+    if (!k.startsWith('showSubagents:')) continue
+    const project = k.slice('showSubagents:'.length)
+    if (localStorage.getItem(k) === 'false' && !localStorage.getItem(`clarity_show:${project}`)) {
+      write(`clarity_show:${project}`, { subagents: false })
+    }
+    localStorage.removeItem(k)
+  }
+}
+
 /** The start-up step. Never throws: a browser without storage starts as it would have. */
 export function tidyStorage(pageOrigin = typeof window !== 'undefined' ? window.location.origin : null) {
   try {
     const fleet = read(FLEET)
-    if ((Number(localStorage.getItem(VERSION)) || 1) < 2) fromVersionOne(fleet)
+    const version = Number(localStorage.getItem(VERSION)) || 1
+    if (version < 2) fromVersionOne(fleet)
+    if (version < 3) fromVersionTwo()
     localStorage.setItem(VERSION, String(STORAGE_VERSION))
     dropUnlisted(fleet, pageOrigin)
     dropAddressesOfOthers(fleet)

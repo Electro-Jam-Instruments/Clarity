@@ -19,8 +19,8 @@
  *  - D6: connection/session errors announce only after the session has EVER
  *    connected, and are suppressed during isProjectsLoading / (re)connecting;
  *  - streaming-dedup executor: skip decision resets the hook's dedup flag;
- *  - show toggles persist to their exact localStorage keys ('showToolCalls'
- *    global, `showSubagents:${projectId}` per-session) and announce.
+ *  - show toggles are per session, saved under `clarity_show:${projectId}`,
+ *    and announce (#70).
  *
  * ttsManager and liveRegion are mocked at the module boundary — we assert
  * CALLS, never implementation. If a test here fails, the announce EXECUTOR
@@ -550,36 +550,66 @@ describe('D6: error announce gating', () => {
 // Show toggles: persistence keys + announced flips
 // ---------------------------------------------------------------------------
 
-describe('show toggles', () => {
-  test("tool calls: global 'showToolCalls' key, announced flips, initial state read from storage", () => {
-    localStorage.setItem('showToolCalls', 'true')
+describe('show toggles are per session (#70)', () => {
+  const saved = (id) => JSON.parse(localStorage.getItem(`clarity_show:${id}`))
+
+  test('a session with no choice yet: tool calls hidden, thinking and sub-agents shown', () => {
     const view = renderView()
-    expect(view.result.current.showToolCalls).toBe(true)
-
-    act(() => view.result.current.handleToggleToolCalls())
     expect(view.result.current.showToolCalls).toBe(false)
-    expect(localStorage.getItem('showToolCalls')).toBe('false')
-    expect(liveRegionAnnounce).toHaveBeenCalledWith('Tool calls hidden', { assertive: false, session_id: 'p1' })
-
-    act(() => view.result.current.handleToggleToolCalls())
-    expect(localStorage.getItem('showToolCalls')).toBe('true')
-    expect(liveRegionAnnounce).toHaveBeenCalledWith('Tool calls shown', { assertive: false, session_id: 'p1' })
+    expect(view.result.current.showThinking).toBe(true)
+    expect(view.result.current.showSubagents).toBe(true)
   })
 
-  test("subagents: per-session 'showSubagents:{projectId}' key, re-synced when switching sessions", () => {
+  test('each button flips, is said, and is saved under this session only', () => {
     const view = renderView()
-    expect(view.result.current.showSubagents).toBe(true)  // shown by default
-
+    act(() => view.result.current.handleToggleToolCalls())
+    expect(view.result.current.showToolCalls).toBe(true)
+    expect(liveRegionAnnounce).toHaveBeenCalledWith('Tool calls shown', { assertive: false, session_id: 'p1' })
+    act(() => view.result.current.handleToggleThinking())
+    expect(liveRegionAnnounce).toHaveBeenCalledWith('Thinking hidden', { assertive: false, session_id: 'p1' })
     act(() => view.result.current.handleToggleSubagents())
-    expect(view.result.current.showSubagents).toBe(false)
-    expect(localStorage.getItem('showSubagents:p1')).toBe('false')
     expect(liveRegionAnnounce).toHaveBeenCalledWith('Sub-agent messages hidden', { assertive: false, session_id: 'p1' })
+    expect(saved('p1')).toEqual({ tool_calls: true, thinking: false, subagents: false })
+    expect(localStorage.getItem('showToolCalls')).toBeNull()
+    expect(localStorage.getItem('clarity_show:p2')).toBeNull()
+  })
 
-    view.setProps({ project_id: 'p2' })  // other session keeps its own (default) setting
-    expect(view.result.current.showSubagents).toBe(true)
+  test('two sessions keep different choices; switching between them shows each one\'s own', () => {
+    const view = renderView()
+    act(() => view.result.current.handleToggleThinking())     // p1: thinking hidden
+    view.setProps({ project_id: 'p2' })
+    expect(view.result.current.showThinking).toBe(true)        // p2: its own default
+    act(() => view.result.current.handleToggleToolCalls())     // p2: tool calls shown
+    view.setProps({ project_id: 'p1' })
+    expect(view.result.current.showThinking).toBe(false)
+    expect(view.result.current.showToolCalls).toBe(false)      // p2's change did not reach p1
+  })
 
-    view.setProps({ project_id: 'p1' })  // switching back restores this session's choice
-    expect(view.result.current.showSubagents).toBe(false)
+  test('two open sessions: changing one never changes the other, even once it is shown', () => {
+    const a = renderView({ project_id: 'a', isVisible: true })
+    const b = renderView({ project_id: 'b', isVisible: false })
+    act(() => a.result.current.handleToggleThinking())
+    a.setProps({ isVisible: false })
+    b.setProps({ isVisible: true })
+    expect(b.result.current.showThinking).toBe(true)
+    expect(a.result.current.showThinking).toBe(false)
+  })
+
+  test('a reload keeps each session\'s choice', () => {
+    const first = renderView()
+    act(() => first.result.current.handleToggleSubagents())
+    first.unmount()
+    const again = renderView()
+    expect(again.result.current.showSubagents).toBe(false)
+  })
+
+  test('the same session changed in another tab follows here', () => {
+    const view = renderView()
+    act(() => {
+      localStorage.setItem('clarity_show:p1', JSON.stringify({ tool_calls: true, thinking: true, subagents: true }))
+      window.dispatchEvent(new StorageEvent('storage', { key: 'clarity_show:p1' }))
+    })
+    expect(view.result.current.showToolCalls).toBe(true)
   })
 })
 
@@ -616,10 +646,10 @@ describe('Ctrl+Alt shortcuts act only in the visible session', () => {
     expect(liveRegionAnnounce).toHaveBeenCalledTimes(1)
     expect(liveRegionAnnounce).toHaveBeenCalledWith('Tool calls shown', { assertive: false, session_id: 'shown' })
 
-    // The choice is global: the other session shows tool calls once it is shown
+    // Each session keeps its own: the other is unchanged once it is shown (#70)
     shown.setProps({ isVisible: false })
     hidden.setProps({ isVisible: true })
-    expect(hidden.result.current.showToolCalls).toBe(true)
+    expect(hidden.result.current.showToolCalls).toBe(false)
   })
 
   test('switching sessions moves the shortcut with it', () => {
@@ -651,14 +681,14 @@ describe('the end-of-turn tool count follows "Show tool calls"', () => {
   })
 
   test('tool calls hidden: not read', () => {
-    localStorage.setItem('showToolCalls', 'false')
+    localStorage.setItem('clarity_show:p1', JSON.stringify({ tool_calls: false }))
     const view = renderView()
     view.setProps({ messages: [progressSummary()] })
     expectSilence()
   })
 
   test('tool calls shown: read', () => {
-    localStorage.setItem('showToolCalls', 'true')
+    localStorage.setItem('clarity_show:p1', JSON.stringify({ tool_calls: true }))
     const view = renderView()
     view.setProps({ messages: [progressSummary()] })
     expect(liveRegionAnnounce).toHaveBeenCalledTimes(1)
@@ -666,7 +696,7 @@ describe('the end-of-turn tool count follows "Show tool calls"', () => {
   })
 
   test('tool calls hidden does not silence replies', () => {
-    localStorage.setItem('showToolCalls', 'false')
+    localStorage.setItem('clarity_show:p1', JSON.stringify({ tool_calls: false }))
     const view = renderView()
     view.setProps({ messages: [assistantText({ text_content: 'The keypad board is routed.' })] })
     expect(liveRegionAnnounce).toHaveBeenCalledTimes(1)

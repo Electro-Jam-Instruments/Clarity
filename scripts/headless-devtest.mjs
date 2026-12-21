@@ -11128,12 +11128,13 @@ async function taskRereadCheck() {
   const fleet = await fleetOfTwo({ auth: 'locked', label: 'taskreread',
     cliEnv: { FAKE_CLI_SUBAGENT_TASKS: String(TASKREREAD_TASKS), FAKE_CLI_SUBAGENT_GAP_MS: String(TASKREREAD_GAP_MS) },
     envB: { CLARITY_TEST_ACK_DELAY_MS: String(TASKREREAD_ACK_MS), CLARITY_TEST_PROJECTS_DELAY_MS: String(TASKREREAD_LIST_MS) } })
+  // Brett's show options for Echo B (each session keeps its own, #70): tool
+  // calls and thinking hidden, sub-agents shown.
+  const echoB = 'laptop:echo-b'   // server B is 'laptop' (fleetOfTwo)
   const page = await startEdge()
-  // Brett's show options, and every socket the page opens (to close them under it).
+  // ...and every socket the page opens (to close them under it).
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
-    localStorage.setItem('showToolCalls', 'false')
-    localStorage.setItem('showThinking', 'false')
-    for (const k of Object.keys(localStorage)) if (k.startsWith('showSubagents:')) localStorage.removeItem(k)
+    localStorage.setItem(${JSON.stringify('clarity_show:' + echoB)}, JSON.stringify({ tool_calls: false, thinking: false, subagents: true }))
     window.__sockets = []
     const RealSocket = window.WebSocket
     window.WebSocket = function (url, protocols) {
