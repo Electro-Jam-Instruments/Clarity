@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.9.18] - 2026-12-21
+
+### Changed
+- **Example names in tests and comments:** project names used as examples are now made-up names, and the private-details check lets only approved example names stand for a project, agent or command.
+
 ## [0.9.17] - 2026-12-20
 
 ### Changed
