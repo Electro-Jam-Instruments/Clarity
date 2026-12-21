@@ -421,6 +421,13 @@ function launch(name, cmd, args, { stdinPipe = false, ...opts } = {}) {
     if ((env.USERPROFILE || env.HOME || '') === REAL_HOME) Object.assign(env, { USERPROFILE: SERVER_HOME, HOME: SERVER_HOME })
     // The fake Claude, unless the caller named a Claude or the mode runs the real agents.
     if (!REAL_AGENTS && env.CLAUDE_CMD_PATH === process.env.CLAUDE_CMD_PATH) env.CLAUDE_CMD_PATH = fakeClaude()
+    // The fake as the Claude Code plugin meets the real one (FAKE_CLI_REAL): it
+    // names its conversation and keeps its transcript - in the scratch profile,
+    // never this account's own Claude Code folder.
+    if (/fake-claude\.cmd$/i.test(env.CLAUDE_CMD_PATH || '')) {
+      env.FAKE_CLI_REAL = env.FAKE_CLI_REAL || '1'
+      env.CLAUDE_CONFIG_DIR = path.join(env.USERPROFILE || SERVER_HOME, '.claude')
+    }
     opts.env = env
   }
   const proc = spawn(cmd, args, { windowsHide: true, shell: false, stdio: [stdinPipe ? 'pipe' : 'ignore', out, out], ...opts })
@@ -1345,7 +1352,8 @@ async function lockedLaunch() {
     if (all[LOCKED]) { delete all[LOCKED]; fs.writeFileSync(storeFile, JSON.stringify(all, null, 2)); say('  (cleared a saved conversation from a previous run)') }
   } catch { /* nothing saved */ }
 
-  const { ok } = await startStack()
+  // The fake answers "echo: <the message>", so a reply is known to be this one.
+  const { ok } = await startStack({ env: { FAKE_CLI_ECHO: '1' } })
   if (!ok) throw new Error('stack did not come up')
   const s = await socketClient()
 
@@ -1355,7 +1363,7 @@ async function lockedLaunch() {
   const r = await startSession(s, LOCKED, { prompt: 'Reply with exactly: LOCKED', resume: true })
   say(`  start ack: ${r?.session_id && !r.error ? 'success' : 'FAILED ' + JSON.stringify(r).slice(0, 160)}`)
   await waitEvent(s, e => isTurnEnd(e), 120000, 'a reply from the restricted session').catch(e => say(`  ${e.message}`))
-  const replied = s.events.some(e => isTurnEnd(e) && /LOCKED/.test(turnText(e)))
+  const replied = s.events.some(e => e.primary_category === 'ASSISTANT' && /LOCKED/.test(turnText(e)))
   say(`  the restricted session answered: ${replied}`)
 
   say('STEP 2 — read the launch line out of the real server log')
@@ -1404,9 +1412,9 @@ async function lockedLaunch() {
   const resumed = !!(r2?.session_id && !r2.error)
   say(`  resume ack: ${resumed ? 'success' : 'FAILED ' + JSON.stringify(r2).slice(0, 160)}`)
   await waitEvent(s2, e => isTurnEnd(e), 120000, 'a reply after resume').catch(e => say(`  ${e.message}`))
-  const answer = turnText(s2.events.find(e => isTurnEnd(e)))
-  const remembered = /LOCKED/i.test(answer)
-  say(`  it answered: "${answer.slice(0, 80)}" — remembered the earlier turn: ${remembered}`)
+  // The resumed conversation comes back as its history, the earlier turn in it.
+  const remembered = (r2?.buffered_events || []).some(e => e.primary_category === 'ASSISTANT' && /LOCKED/.test(turnText(e)))
+  say(`  history shown on resume: ${(r2?.buffered_events || []).length} entries — the earlier turn is in it: ${remembered}`)
 
   const log2 = fs.readFileSync(path.join(LOGS, 'server-restarted.log'), 'utf-8')
   const line2 = launchLines(log2).find(l => /dontAsk/.test(l)) || ''
