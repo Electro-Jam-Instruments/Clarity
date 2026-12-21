@@ -362,6 +362,16 @@ export const SessionView = forwardRef(({
       ? !rawContent?.trim()
       : !(Array.isArray(rawContent) && rawContent.length > 0)
     if (isEmpty) return
+    // NOT SENT, AND SAID (the admin agent for Brett, 2026-10-30): with this
+    // session's server down the text stays in the prompt box and the press is
+    // answered. (Only this view's pipe down, the server up: the send below
+    // reconnects it.)
+    if (serverConnectionStatus && serverConnectionStatus !== 'connected') {
+      const host = (() => { try { return new URL(serverUrl).hostname } catch { return serverUrl || 'This server' } })()
+      const coming = connectionStatus === 'reconnecting' || connectionStatus === 'connecting'
+      announceToScreenReader(`Not sent: ${host} is ${coming ? 'reconnecting' : 'not connected'}. Your text is still there to send again.`)
+      return
+    }
 
     // RESET THE ANNOUNCEMENT REGION ON SEND (2026-08-10). The region is never
     // trimmed — trimming is what made Chromium report the whole region as new —

@@ -488,6 +488,14 @@
       "approved_by": "Brett",
       "date": "2026-12-21",
       "note": "Brett 2026-12-21: 'yes, i approve what you note here' (page split: same sentences moved to the new files; 'Restarting Claude ... The conversation continues' dropped)"
+    },
+    {
+      "id": "5b7db838155e",
+      "file": "frontend/src/components/SessionView.jsx",
+      "summary": "what is said: frontend/src/components/SessionView.jsx line 172: now \"announceToScreenReader(`${getAgentDisplayName(sessionType)} would not run ${getModelShortName(mod...\" and 14 more lines",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-21, for all agents: \"Not sent: <server> is reconnecting. Your text is still there to send again.\""
     }
   ]
 }

@@ -3183,7 +3183,7 @@ async function restartCheck() {
 
   const neverFalseConnected = !duringDown.slice(1).some(h => /\b(ready|working)\b/i.test(h.s))
   const saidComingBack = history.some(h => /reconnecting/i.test(h.s))
-  const answeredDown = said.some(t => /Not sent: localhost is (reconnecting|not connected)\. Your message is still in the box\./.test(t))
+  const answeredDown = said.some(t => /Not sent: localhost is (reconnecting|not connected)\. Your text is still there to send again\./.test(t))
   say(`  while down, never shown as connected: ${neverFalseConnected}; said it is coming back: ${saidComingBack}`)
   say(`  a send while down was answered: ${answeredDown}; its text kept: ${keptDown}`)
   say(`  back: ${back}; a send after it reached the new server: ${reached}`)

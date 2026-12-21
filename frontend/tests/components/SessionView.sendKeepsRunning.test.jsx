@@ -53,10 +53,23 @@ test('back from a drop with the session still running, join fails: no start', as
   expect(mockHook.startSession).not.toHaveBeenCalled()
 })
 
-// THE SERVER IS COMING BACK (the restart mode): the view gives its server's own
-// status to the status line, so it can read Reconnecting, not Disconnected.
-test('the server reconnecting: the status line is told', () => {
+// THE SERVER IS DOWN (the restart mode): the send is not tried, the text stays
+// in the box, and the press is answered; the status can read Reconnecting.
+test.each([['reconnecting', 'reconnecting'], ['stopped', 'not connected']])('server %s: not sent, and said', async (status, word) => {
   mockHook = hook({ sessionState: 'disconnected' })
-  render(<SessionView projectId="laptop:lab" serverUrl="http://laptop:3001" sessionType="claude" serverConnectionStatus="reconnecting" updateProjectState={() => {}} />)
-  expect(mockProps.connectionStatus).toBe('reconnecting')
+  const said = []
+  const sv = require('../../src/hooks/useSessionView')
+  const spy = jest.spyOn(sv, 'useSessionView')
+  spy.mockImplementation(() => ({
+    promptRef: { current: { getMarkdown: () => 'hello', getContentWithImages: () => null, clear: jest.fn() } },
+    announceToScreenReader: (t) => said.push(t), announceProgress: () => {}, routeAnnouncement: () => {},
+    currentModel: null, setCurrentModel: () => {}, currentModelRef: { current: null }, setShouldScrollToTop: () => {}, resetTracking: () => {}
+  }))
+  render(<SessionView projectId="laptop:lab" serverUrl="http://laptop:3001" sessionType="claude" serverConnectionStatus={status} updateProjectState={() => {}} />)
+  expect(mockProps.connectionStatus).toBe(status)
+  await act(async () => { await mockProps.onSend(true) })
+  expect(said).toEqual([`Not sent: laptop is ${word}. Your text is still there to send again.`])
+  expect(mockHook.reconnect).not.toHaveBeenCalled()
+  expect(mockHook.sendMessage).not.toHaveBeenCalled()
+  spy.mockRestore()
 })
