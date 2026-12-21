@@ -1,0 +1,103 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [0.9.18] - 2026-12-21
+
+### Changed
+- **Example names in tests and comments:** project names used as examples are now made-up names, and the private-details check lets only approved example names stand for a project, agent or command.
+
+## [0.9.17] - 2026-12-20
+
+### Changed
+- **Example names in the settings help:** the examples for a project's Copilot agent and launch command now use made-up names.
+
+## [0.9.16] - 2026-12-20
+
+### Added
+- **Unlocked servers link, and keep each other's addresses up to date:** since 0.8.22, unlocked servers shared nothing, so a server set up later was known to the others only by the one address someone typed. When that address stopped working (Tailscale down at the Windows sign-in screen, say), no page could reach it, though it answered at its office address. Now, adding an unlocked server on another (Settings, Servers, Add server) also asks it to link, and its pages show a link request to approve. Linked servers tell each other their own addresses, and pass on the addresses they hold for the servers they list, which are kept only where they answer as that same server. So the page has other addresses to try when one stops working. Nothing links by itself, sharing never adds a server or brings back a removed one, and locked groups are unchanged. To link servers already in each other's list, add the server again. (Issue #64.)
+
+### Changed
+- **A pairing, join or link request opens with focus on Deny:** it opened on the request's text. The screen reader still reads the title and the text as it opens, then Deny, and a stray Enter can only deny.
+
+## [0.9.15] - 2026-12-18
+
+### Changed
+- **Clarity's service starts after Windows has settled:** a computer could start without Clarity, because Windows gave up waiting for its service while it was still starting everything else. The service is now set to delayed automatic start: a new one when it is set up, and an existing one when Clarity is updated. An update without the right to change the service (Clarity's own update button usually doesn't have it) leaves it as it is and says so, with the command to run in an administrator terminal.
+
+## [0.9.14] - 2026-12-17
+
+### Fixed
+- **A locked settings file stays locked:** when Clarity changed a setting in its `.env`, the file lost its own permissions and took the folder's, so a `.env` locked to one account (it can hold sign-in tokens) became readable by any account. Clarity now changes the file in place, and its permissions stay as they were.
+
+### Changed
+- **When the installer can't find Clarity:** it now says where it looked, and how to point it at another folder: "No Clarity install at C:\Clarity. If yours is elsewhere, run again with -InstallPath <folder>."
+
+## [0.9.13] - 2026-12-17
+
+### Fixed
+- **-Update asks nothing:** on an install that stopped partway, -Update now finishes it without asking anything: the installer's defaults, and no new agents.
+
+## [0.9.12] - 2026-12-17
+
+### Fixed
+- **An install that stopped partway can be finished:** an install that stopped before it was set up (as npm's refusal left some on work computers) couldn't be updated ("has no .env - refusing to switch"), and running the installer again tried to update it and failed the same way. Now the installer, with or without -Update, installs it again where it is, and keeps its projects.
+- **Updating more than one agent at a time:** picking two or more agents to update left all of them "not asked for". Each one picked is updated now.
+
+## [0.9.11] - 2026-12-16
+
+### Fixed
+- **Install and update work on work computers:** Clarity's download now carries everything its server needs, so installing or updating Clarity no longer downloads packages with npm. On a work computer, npm can be set up to use the company's own package server, which refused the download ("npm error E401"), so the install or update stopped. An install left without its packages that way couldn't start ("Cannot find package 'dotenv'"); updating it fixes it.
+- **Updating GitHub Copilot CLI and Codex:** on a computer where npm prints warnings, updating them failed with "Illegal characters in path". It works now.
+
+### Changed
+- **One step fewer:** the installer no longer says "Installing packages.", and installs and updates are quicker.
+
+## [0.9.10] - 2026-12-15
+
+### Fixed
+- **You can always back out of a sign-in:** an agent's sign-in now opens in its own window. Finish it there, or skip it by closing that window or pressing Escape in the installer. Before, the sign-in ran in the installer's window, and backing out of it left the installer stuck, with Ctrl+C not getting you out.
+- **No means no:** a sign-in you skip isn't offered again.
+
+## [0.9.9] - 2026-12-15
+
+### Fixed
+- **Starting Clarity gives you your window back:** Clarity now starts in the background. When it is up, it says its address and how to stop it, and your window is yours again. Before, the window sat on "Clarity is running" until you pressed Ctrl+C.
+
+### Added
+- **Start and stop from the top of the install:** `start-clarity.bat` and `stop-clarity.bat` are in the install folder itself, so you don't need to go into `current`. An update keeps them.
+
+## [0.9.8] - 2026-12-15
+
+### Fixed
+- **Clarity opens only when its Root Session can answer:** a new install checks that the Root Session's agent is installed and signed in before it opens the page. If it isn't signed in, the installer offers the sign-in again. If it still can't be used, the installer says what to do instead of opening a page that can't answer.
+
+### Changed
+- **Easier to hear:** "Installing now. This can take a few minutes." and "I'll be back when it's done." are now two lines.
+
+## [0.9.7] - 2026-12-15
+
+### Fixed
+- **The one-line install works on a new Windows computer:** it no longer stops at "Installing packages" when PowerShell scripts are turned off, as they are on a new computer.
+- **A failed install keeps its window open:** run with `irm ... | iex`, the installer no longer closes your PowerShell window, so you can read what went wrong. Your window's own settings are left as they were.
+- **Node.js:** when winget can't install Node.js, the installer says so and why, instead of asking you to reopen PowerShell.
+
+### Changed
+- **Only the agents you pick:** each agent question now defaults to no. If you pick none, the installer says so and asks again, because Clarity needs at least one.
+- **A finished install says so:** the last line is a success line.
+
+## [0.9.5] - 2026-12-14
+
+The first public release of Clarity: an accessible front end for the AI coding agents Claude Code, Codex, GitHub Copilot CLI and Grok. Clarity runs on Windows.
+
+### What's in it
+- **A chat app for your agents:** every session is a chat, grouped by project. Read back through it, follow it live, and reply.
+- **Built for the keyboard and screen readers:** arrow keys through sessions and messages, replies read as they arrive and then "Completed", and every shortcut listed in one place.
+- **Colours and text to suit you:** light and dark themes with three contrast levels, a High Contrast theme, low-light themes, readable fonts and text size from 90% to 150%.
+- **A voice of its own:** the optional Kokoro voice says when a background session finishes or runs into a problem.
+- **Locked by default:** a new install reaches only its own computer. Other browsers pair with a one-time link, and Settings lists and removes them.
+- **From any computer:** open your sessions from a laptop or another computer, and join several Clarity servers into a group so one pairing works on all of them.
+- **Sessions that control other sessions:** when you turn it on, a session can start, stop, restart or message another.
+- **An installer and updater:** one line in PowerShell installs Clarity, with or without a Windows service, on the port you choose. Updates keep your projects, sessions and voice.
