@@ -78,7 +78,7 @@ function show({ model = 'default', running = true, events = [] } = {}) {
     sessionState: running ? 'ready' : 'connected', viewState: running ? 'active' : 'idle',
     streamingMessageId: null, streamingContent: '', streamingType: null, usage: null,
     reconnect: jest.fn(), disconnect: jest.fn(), startSession: jest.fn(), sendMessage: jest.fn(), cancelPrompt: jest.fn(),
-    stopSession: jest.fn(), setEffort: jest.fn(), clearError: jest.fn(), clearMessages: jest.fn(),
+    stopSession: jest.fn(), applyLive: jest.fn(), clearError: jest.fn(), clearMessages: jest.fn(),
     checkResumable: jest.fn(async () => false), loadOlder: jest.fn(), registerStreamingAnnouncer: jest.fn(), unregisterStreamingAnnouncer: jest.fn()
   }
   render(<FluentProvider theme={webLightTheme}><SessionView projectId="office-server:p" sessionType="claude" serverUrl={SERVER} serverConnectionStatus="connected" updateProjectState={() => {}} /></FluentProvider>)

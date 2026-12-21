@@ -760,6 +760,22 @@
       "approved_by": "Brett",
       "date": "2026-12-21",
       "note": "Brett 2026-12-21: \"this is a long button, it should say install and use the aria-describedby so it points at the rest of the text\" - button 'Install the Kokoro voice', described by the about line, 'About N MB, includes GPL-3 code.' and the first-use line"
+    },
+    {
+      "id": "d1e4f459c87f",
+      "file": "frontend/src/components/SessionView.jsx",
+      "summary": "what is said: frontend/src/components/SessionView.jsx line 171: now \"announceToScreenReader(`${getAgentDisplayName(sessionType)} would not run ${getModelShortName(mod...\" and 15 more lines",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett: \"yes\" (live model change says just \"Now <model> at <effort>.\"; notice \"changed the model of\")"
+    },
+    {
+      "id": "a3e989feef68",
+      "file": "frontend/src/services/controlNotice.js",
+      "summary": "the wording: frontend/src/services/controlNotice.js line 19: now \"'unified:set-model': 'changed the model of',\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett: \"yes\" (live model change says just \"Now <model> at <effort>.\"; notice \"changed the model of\")"
     }
   ]
 }

@@ -91,7 +91,7 @@ export const SessionView = forwardRef(({
     sendMessage,
     cancelPrompt,
     stopSession,
-    setEffort,
+    applyLive,
     clearError,
     clearMessages,
     checkResumable,
@@ -558,14 +558,21 @@ export const SessionView = forwardRef(({
     const saved = await saveSetting({ model: newModel }, getModelShortName(newModel, serverUrl))
     if (!saved) return
 
-    const phrase = describeModelEffort(getModelShortName(newModel, serverUrl), currentEffortRef.current)
-    if (sessionState === 'ready' || sessionState === 'streaming') {
-      restartForNewSettings(`Now ${phrase}`)
-    } else {
-      announceToScreenReader(`Now ${phrase}.`)
+    const phrase = `Now ${describeModelEffort(getModelShortName(newModel, serverUrl), currentEffortRef.current)}`
+    if (sessionState !== 'ready' && sessionState !== 'streaming') {
+      announceToScreenReader(`${phrase}.`)
+      return
     }
+    // In place when the agent can, as effort is - unless the server put the
+    // effort back to Default for this model: the running session still has
+    // the old one, so it restarts to take both.
+    if (!saved.effort_cleared && await applyLive('model', newModel)) {
+      announceToScreenReader(`${phrase}.`)
+      return
+    }
+    restartForNewSettings(phrase)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionState, saveSetting, restartForNewSettings, announceToScreenReader])
+  }, [sessionState, applyLive, saveSetting, restartForNewSettings, announceToScreenReader])
 
   // Handle reasoning-effort selection.
   //
@@ -592,14 +599,14 @@ export const SessionView = forwardRef(({
     }
 
     // In place, when the agent can (Codex can): the running session takes it.
-    if (await setEffort(newEffort)) {
+    if (await applyLive('effort', newEffort)) {
       announceToScreenReader(`${phrase}.`)
       return
     }
 
     restartForNewSettings(phrase)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionState, setEffort, saveSetting, restartForNewSettings, announceToScreenReader])
+  }, [sessionState, applyLive, saveSetting, restartForNewSettings, announceToScreenReader])
 
   return (
     <SessionUI

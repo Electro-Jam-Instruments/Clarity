@@ -32,7 +32,7 @@ const base = (over = {}) => ({
   session_id: null, messages: [], isStreaming: false, error: null, sessionState: 'connected', viewState: 'idle',
   streamingMessageId: null, streamingContent: '', streamingType: null, usage: null,
   connect: jest.fn(), disconnect: jest.fn(), startSession: jest.fn(), sendMessage: jest.fn(), cancelPrompt: jest.fn(),
-  stopSession: jest.fn(), setEffort: jest.fn(), clearError: jest.fn(), clearMessages: jest.fn(),
+  stopSession: jest.fn(), applyLive: jest.fn(), clearError: jest.fn(), clearMessages: jest.fn(),
   checkResumable: jest.fn(async () => true), registerStreamingAnnouncer: jest.fn(), unregisterStreamingAnnouncer: jest.fn(),
   ...over
 })
@@ -82,7 +82,7 @@ describe('switching effort', () => {
   beforeEach(() => { mockSaid.length = 0; save = jest.fn(async () => ({ ok: true })) })
 
   it('is saved on the server, as the effort', async () => {
-    mockHook = base({ sessionState: 'ready', setEffort: jest.fn(async () => true) })
+    mockHook = base({ sessionState: 'ready', applyLive: jest.fn(async () => true) })
     render(ui())
     await act(async () => { await mockProps.onEffortChange('high') })
     expect(save).toHaveBeenCalledWith({ effort: 'high' })
@@ -90,25 +90,25 @@ describe('switching effort', () => {
 
   it('not saved: nothing changes, and it says why', async () => {
     save = jest.fn(async () => ({ ok: false, error: 'server unreachable' }))
-    mockHook = base({ sessionState: 'ready', setEffort: jest.fn(async () => true) })
+    mockHook = base({ sessionState: 'ready', applyLive: jest.fn(async () => true) })
     render(ui())
     await act(async () => { await mockProps.onEffortChange('high') })
-    expect(mockHook.setEffort).not.toHaveBeenCalled()
+    expect(mockHook.applyLive).not.toHaveBeenCalled()
     expect(mockHook.stopSession).not.toHaveBeenCalled()
     expect(mockSaid.pop()).toBe('Could not change to high effort: server unreachable')
   })
 
   it('in place when the agent can: no restart', async () => {
-    mockHook = base({ sessionState: 'ready', setEffort: jest.fn(async () => true) })
+    mockHook = base({ sessionState: 'ready', applyLive: jest.fn(async () => true) })
     render(ui())
     await act(async () => { await mockProps.onEffortChange('high') })
-    expect(mockHook.setEffort).toHaveBeenCalledWith('high')
+    expect(mockHook.applyLive).toHaveBeenCalledWith('effort', 'high')
     expect(mockHook.stopSession).not.toHaveBeenCalled()
     expect(mockSaid.pop()).toMatch(/^Now .* at high.$/)
   })
 
   it('mid-turn and not in place: the turn finishes first, then the session ends for the next message', async () => {
-    mockHook = base({ sessionState: 'streaming', isStreaming: true, setEffort: jest.fn(async () => false) })
+    mockHook = base({ sessionState: 'streaming', isStreaming: true, applyLive: jest.fn(async () => false) })
     const { rerender } = render(ui())
     await act(async () => { await mockProps.onEffortChange('high') })
     expect(mockHook.stopSession).not.toHaveBeenCalled()
@@ -120,10 +120,45 @@ describe('switching effort', () => {
   })
 
   it('idle and not in place: the session restarts with it on the next message', async () => {
-    mockHook = base({ sessionState: 'ready', setEffort: jest.fn(async () => false) })
+    mockHook = base({ sessionState: 'ready', applyLive: jest.fn(async () => false) })
     render(ui())
     await act(async () => { await mockProps.onEffortChange('low') })
     expect(mockHook.stopSession).toHaveBeenCalledTimes(1)
     expect(mockSaid.pop()).toMatch(/at low. The session restarts with it on your next message.$/)
+  })
+})
+
+// A NEW MODEL goes the same way as effort (#84): in place when the agent takes
+// it, else the session restarts with it. It used to restart every time.
+describe('switching model', () => {
+  let save
+  const ui = () => <SessionView projectId="home-server:lab" serverUrl="http://home-server:3001" sessionType="claude" updateProjectState={() => {}} onSaveSettings={save} />
+  beforeEach(() => { mockSaid.length = 0; save = jest.fn(async () => ({ ok: true })) })
+
+  it('in place when the agent can: no restart', async () => {
+    mockHook = base({ sessionState: 'ready', applyLive: jest.fn(async () => true) })
+    render(ui())
+    await act(async () => { await mockProps.onModelChange('claude-sonnet-5-5') })
+    expect(save).toHaveBeenCalledWith({ model: 'claude-sonnet-5-5' })
+    expect(mockHook.applyLive).toHaveBeenCalledWith('model', 'claude-sonnet-5-5')
+    expect(mockHook.stopSession).not.toHaveBeenCalled()
+    expect(mockSaid.pop()).toMatch(/^Now .*\.$/)
+  })
+
+  it('not in place: the session restarts with it', async () => {
+    mockHook = base({ sessionState: 'ready', applyLive: jest.fn(async () => false) })
+    render(ui())
+    await act(async () => { await mockProps.onModelChange('claude-sonnet-5-5') })
+    expect(mockHook.stopSession).toHaveBeenCalledTimes(1)
+    expect(mockSaid.pop()).toMatch(/The session restarts with it on your next message.$/)
+  })
+
+  it('the server put effort back to Default: restarts, so the session takes both', async () => {
+    save = jest.fn(async () => ({ ok: true, effort_cleared: true }))
+    mockHook = base({ sessionState: 'ready', applyLive: jest.fn(async () => true) })
+    render(ui())
+    await act(async () => { await mockProps.onModelChange('claude-sonnet-5-5') })
+    expect(mockHook.applyLive).not.toHaveBeenCalled()
+    expect(mockHook.stopSession).toHaveBeenCalledTimes(1)
   })
 })

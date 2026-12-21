@@ -246,6 +246,10 @@ On `/unified`, a project is named `<server_id>:<project_id>`.
 
 - Ack: `{ applied }`.
 
+`unified:set-model`: `{ session_id, model }`
+
+- Ack: `{ applied }`. False when the agent can't take it while the session runs: restart the session for it.
+
 The model and effort come from the project, as on the default namespace.
 
 ### Events from the server
@@ -253,6 +257,7 @@ The model and effort come from the project, as on the default namespace.
 Each goes to every connection in the session's room:
 
 - `unified:session-started`.
+- `unified:session-model`: `{ session_id, model }`. The running session took a new model.
 - `unified:message`: one message, in Clarity's own format. See below.
 - `unified:working`: whether a turn is in progress.
 - `unified:activity`: a turn is alive but quiet.

@@ -164,11 +164,11 @@ The action toolbar comes after the session status. Press Tab from the session st
 - **Send** sends what's in the prompt box.
 - **Stop** stops the agent's current turn.
 - **Show sub agent** shows the messages from the agent's sub-agents. They're shown at first. This applies to this session only.
-- **Show tool calls** shows the commands the agent runs and the files it changes. They're hidden at first. This applies to every session in this browser.
-- **Show thinking** shows the agent's thinking as it works. It's shown at first. When it's hidden, it isn't read aloud either. This applies to every session in this browser.
-- **Model** is read as "Select model, current:" and the model. It lists the models the agent offers on this server. Changing the model restarts the session.
+- **Show tool calls** shows the commands the agent runs and the files it changes. They're hidden at first. This applies to this session only.
+- **Show thinking** shows the agent's thinking as it works. It's shown at first. When it's hidden, it isn't read aloud either. This applies to this session only.
+- **Model** is read as "Select model, current:" and the model. It lists the models the agent offers on this server. A new model goes to the running session when the agent can take it there. Otherwise the session restarts with it.
 - **Change agent,** inside the Model menu, switches this session to another agent. This also restarts the session.
-- **Effort** sets how hard the model thinks before answering: Default, Low, Medium, High, Xhigh, Max and Ultracode, where the model supports them.
+- **Effort** sets how hard the model thinks before answering: Default, Low, Medium, High, Xhigh, Max and Ultracode, where the model supports them. Like the model, a new effort goes to the running session when the agent can take it there, and otherwise the session restarts with it.
 
 The show buttons change their name to say what they'll do next. When thinking is shown, the button says "Hide thinking".
 

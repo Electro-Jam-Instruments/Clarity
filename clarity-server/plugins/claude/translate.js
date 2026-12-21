@@ -42,6 +42,7 @@ export function runningAgents(tasks) {
  * @param {{ model?: string|null, effort?: string|null, describeModel?: (id: string) => string|null }} launch
  * @returns {{ take: (event: Object) => Object }}
  *   take(event) → { messages, usage?, agents?, init?, result?, control? }
+ *   changed({ model?, effort? }): a live change, said from the next init on
  *   - messages: the rows to show now
  *   - usage: { used, size } when the context use changed
  *   - agents: the running sub-agents, when background_tasks_changed said so
@@ -124,5 +125,10 @@ export function createTranslator({ model = null, effort = null, describeModel = 
         return out;
     }
 
-    return { take };
+    function changed(next) {
+        if ('model' in next) model = next.model;
+        if ('effort' in next) effort = next.effort;
+    }
+
+    return { take, changed };
 }

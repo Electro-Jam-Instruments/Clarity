@@ -43,7 +43,17 @@ export function ultracodeSettingsPath() {
     return p;
 }
 
-const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+
+/**
+ * A model choice as Claude Code takes it: the id for --model (or set_model),
+ * and whether it is the 200K choice of a model that is 1M on its own.
+ */
+export function cliModelOf(model) {
+    const { base, suffix } = splitContextSuffix(model || null);
+    const without1m = suffix === CONTEXT_200K_SUFFIX;
+    return { cliModel: without1m ? base : (model || null), without1m };
+}
 
 /**
  * The arguments and environment for one Claude Code process.
@@ -70,9 +80,7 @@ export function claudeArgs(options = {}, { resumeId = null, conversationId = nul
     // models Claude Code does not enforce the first alone. A `[1m]` choice is
     // Claude Code's own id and goes as it is.
     const model = options.model || null;
-    const { base, suffix } = splitContextSuffix(model);
-    const without1m = suffix === CONTEXT_200K_SUFFIX;
-    const cliModel = without1m ? base : model;
+    const { cliModel, without1m } = cliModelOf(model);
     if (cliModel && cliModel !== 'default') args.push('--model', cliModel);
 
     // A locked profile turns bypass mode off, and Claude Code refuses to start

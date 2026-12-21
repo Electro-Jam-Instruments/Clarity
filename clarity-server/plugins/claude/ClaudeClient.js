@@ -35,7 +35,7 @@ import { EventEmitter } from 'events';
 import { randomUUID } from 'crypto';
 import readline from 'readline';
 import { createTranslator, messagesOf } from './translate.js';
-import { claudeArgs } from './cli.js';
+import { claudeArgs, cliModelOf, EFFORTS } from './cli.js';
 import { transcriptEvents, transcriptFile } from './transcripts.js';
 
 /** ACP content blocks → Claude's: text as it is, an image as a base64 source. A lone text is sent as a string. */
@@ -192,12 +192,40 @@ export default class ClaudeClient extends EventEmitter {
         this._control({ subtype: 'interrupt' }).catch(() => { /* the result says the rest */ });
     }
 
-    async setModel() {
-        throw new Error('Claude Code takes a new model when its session starts again');
+    /**
+     * A new model on the running process: Claude's apply_flag_settings with
+     * the model, taken from the next turn on (measured, 2.1.353). Not
+     * set_model: that checks the model by sending the API a message. The 200K
+     * choice is this process's environment, and Default is no --model at all,
+     * so a change into or out of either needs a new process: refused, and the
+     * session starts again with it.
+     */
+    async setModel(_sessionId, model) {
+        if (!this.process || this.state !== 'ready') throw new Error('Claude Code is not running');
+        const next = cliModelOf(model);
+        const now = cliModelOf(this.options.model);
+        if (!next.cliModel || next.cliModel === 'default' || next.without1m !== now.without1m) {
+            throw new Error('Claude Code takes this model when its session starts again');
+        }
+        await this._control({ subtype: 'apply_flag_settings', settings: { model: next.cliModel } });
+        this.options = { ...this.options, model };
+        this.translator?.changed({ model });
     }
 
-    async setConfigOption() {
-        throw new Error('Claude Code takes a new effort when its session starts again');
+    /**
+     * A new effort on the running process: Claude's apply_flag_settings with
+     * effortLevel, taken at once (measured, 2.1.353). Ultracode is a setting
+     * of its own, and Default is no effort at all, so a change into or out of
+     * either needs a new process: refused, and the session starts again with it.
+     */
+    async setConfigOption(_sessionId, configId, value) {
+        if (!this.process || this.state !== 'ready') throw new Error('Claude Code is not running');
+        if (configId !== 'reasoning_effort' || !EFFORTS.includes(value) || this.options.effort === 'ultracode') {
+            throw new Error('Claude Code takes this effort when its session starts again');
+        }
+        await this._control({ subtype: 'apply_flag_settings', settings: { effortLevel: value } });
+        this.options = { ...this.options, effort: value };
+        this.translator?.changed({ effort: value });
     }
 
     respondToPermission() { /* Claude Code is never asked through Clarity (no --permission-prompt-tool) */ }

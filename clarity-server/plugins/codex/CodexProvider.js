@@ -135,6 +135,11 @@ export function defineCodexConnector(ctx) {
      * refuses it - what Codex says is current) goes out with session-started, with
      * the refused model, so the app shows the truth.
      */
+    /** A live model change goes as at start: the model with its effort. */
+    liveModelId(opened, model, effort) {
+      return codexModelId(opened, model, effort) || model;
+    },
+
     async configure(client, opened, options, session) {
       const wanted = codexModelId(opened, options.model, options.effort);
       const applied = await ctx.applyModel(client, opened, wanted, { session_id: session.session_id, log: session.log });

@@ -91,6 +91,38 @@ describe('Claude Code sessions', () => {
         await expect(provider.sendPrompt(sid, 'next')).resolves.toMatchObject({ stop_reason: 'end_turn' });
     });
 
+    test('a new model and effort are taken by the running session, and the next turn says them (#84)', async () => {
+        const sid = id();
+        const started = await provider.startSession(sid, workingDir, { project_id: 'notes', model: 'opus', effort: 'low' });
+        const pid = provider.sessions.get(sid).client.process.pid;
+        await expect(provider.setModel(sid, 'sonnet')).resolves.toBe(true);
+        await expect(provider.setEffort(sid, 'high')).resolves.toBe(true);
+        await provider.sendPrompt(sid, 'hello');
+        expect(provider.sessions.get(sid).client.process.pid).toBe(pid);
+        expect(backend.argv).toHaveLength(1);
+        const init = rows().filter(m => m.secondary_type === 'session_init').at(-1);
+        expect(JSON.stringify(init)).toContain('sonnet');
+        expect(JSON.stringify(init)).toContain('high');
+        expect(started.acp_session_id).toBeTruthy();
+    });
+
+    test('a change the running process cannot take is refused, so the session starts again with it', async () => {
+        const sid = id();
+        await provider.startSession(sid, workingDir, { project_id: 'notes', model: 'opus', effort: 'low' });
+        // Default effort is no --effort at all; ultracode is a setting of its own.
+        await expect(provider.setEffort(sid, 'default')).resolves.toBe(false);
+        await expect(provider.setEffort(sid, 'ultracode')).resolves.toBe(false);
+        // Default model is no --model; the 200K choice is the process's environment.
+        await expect(provider.setModel(sid, 'default')).resolves.toBe(false);
+        await expect(provider.setModel(sid, 'opus[200k]')).resolves.toBe(false);
+    });
+
+    test('a session on ultracode starts again for a new effort', async () => {
+        const sid = id();
+        await provider.startSession(sid, workingDir, { project_id: 'notes', effort: 'ultracode' });
+        await expect(provider.setEffort(sid, 'high')).resolves.toBe(false);
+    });
+
     test('resume replays the conversation from its transcript as history, never as news, then resumes it', async () => {
         const prior = backend.addPriorSession(workingDir);
         const sid = id();

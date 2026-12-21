@@ -265,3 +265,25 @@ describe('a resume replay is history, not news (2026-10-23)', () => {
     expect(texts).toEqual([{ h: true, c: 'old reply' }, { h: false, c: 'new reply' }]);
   });
 });
+
+// A LIVE MODEL CHANGE (#84): the agent takes it, the session names it, and
+// every page is told (unified:session-model), so no toolbar keeps the old one.
+describe('a new model on the running session', () => {
+  it('goes to the agent, and every page is told the model now running', async () => {
+    const told = [];
+    provider.on('session-model', (e) => told.push(e));
+    await provider.startSession('s1', WORKING_DIR, { model: 'model-a' });
+    await expect(provider.setModel('s1', 'model-b')).resolves.toBe(true);
+    expect(mockClientInstance.setModel).toHaveBeenLastCalledWith('acp-new', 'model-b');
+    expect(told).toEqual([{ session_id: 's1', model: 'model-b' }]);
+  });
+
+  it('refused by the agent: false, so the page restarts, and nothing is told', async () => {
+    const told = [];
+    provider.on('session-model', (e) => told.push(e));
+    await provider.startSession('s1', WORKING_DIR, {});
+    clientBehavior.setModelError = new Error('no such model');
+    await expect(provider.setModel('s1', 'model-b')).resolves.toBe(false);
+    expect(told).toEqual([]);
+  });
+});

@@ -29,7 +29,7 @@ const hook = (over = {}) => ({
   joinRunning: jest.fn(async () => false),
   connect: jest.fn(), reconnect: jest.fn(), disconnect: jest.fn(), startSession: jest.fn(async () => ({})),
   sendMessage: jest.fn(async () => { throw new Error('Socket not connected') }), cancelPrompt: jest.fn(),
-  stopSession: jest.fn(), setEffort: jest.fn(), clearError: jest.fn(), clearMessages: jest.fn(),
+  stopSession: jest.fn(), applyLive: jest.fn(), clearError: jest.fn(), clearMessages: jest.fn(),
   checkResumable: jest.fn(async () => false), registerStreamingAnnouncer: jest.fn(), unregisterStreamingAnnouncer: jest.fn(),
   ...over
 })

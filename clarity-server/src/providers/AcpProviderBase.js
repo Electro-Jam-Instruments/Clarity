@@ -30,6 +30,7 @@
  *
  * Events emitted (consumed by lib/socket/unified-handlers.js and lib/server.js):
  * - 'session-started': { session_id, project_id, working_dir, acp_session_id, available_commands, provider[, model, model_refused] }
+ * - 'session-model': { session_id, model } - a live model change the agent took
  * - 'session-output': { session_id, event } (normalized message; a streamed
  *   message ends with its whole text and metadata.is_final - see _closeStream;
  *   an accepted prompt is one too, metadata.source 'user')
@@ -280,6 +281,9 @@ class AcpProviderBase extends EventEmitter {
       const opened = await this._openSession(client, init, agentDir, { session_id: sessionId, shouldResume, prior });
       alive();
       session.acp_session_id = opened.sessionId;
+      // Kept for a live model change: the agent's own model list, and the effort.
+      session.opened = opened;
+      session.effort = options.effort || null;
 
       const applied = (connector.configure ? await connector.configure(client, opened, options, view) : null) || {};
       alive();
@@ -485,9 +489,10 @@ class AcpProviderBase extends EventEmitter {
   }
 
   /**
-   * Change reasoning effort on a session that is ALREADY RUNNING.
+   * Change the model (setModel) or reasoning effort (setEffort) on a session
+   * that is ALREADY RUNNING.
    *
-   * ASK THE AGENT, DO NOT ASSUME. Whether effort can change mid-session is a
+   * ASK THE AGENT, DO NOT ASSUME. Whether either can change mid-session is a
    * property of the agent, and the only reliable way to find out is to try:
    * Codex accepts it (measured 2026-09-07 — `session/set_config_option` on a
    * live session returned a result), Copilot Free has no such option at all,
@@ -500,7 +505,35 @@ class AcpProviderBase extends EventEmitter {
    * that the user is told which of the two actually happened.
    *
    * @param {string} sessionId
-   * @param {string} effort
+   * @param {string} model
+   * @returns {Promise<boolean>} true when applied to the live session
+   */
+  async setModel(sessionId, model) {
+    const session = this.sessions.get(sessionId);
+    if (!this.capabilities.model_change) return false;
+    if (!session?.client || !session.acp_session_id) return false;
+
+    try {
+      // The id this agent takes (Codex: the model with its effort, as at start).
+      const wanted = this.connector?.liveModelId
+        ? this.connector.liveModelId(session.opened, model, session.effort)
+        : model;
+      await session.client.setModel(session.acp_session_id, wanted);
+      // Every page names the model now running, as session-started does.
+      if (session.running_model !== undefined) session.running_model = model;
+      this.emit('session-model', { session_id: sessionId, model });
+      return true;
+    } catch (error) {
+      // As for effort: the caller restarts instead.
+      this._log?.('MODEL', 'live model change refused — caller will restart', {
+        session_id: sessionId, model, error: error?.message
+      });
+      return false;
+    }
+  }
+
+  /**
+   * Change reasoning effort on a running session, as setModel does the model.
    * @returns {Promise<boolean>} true when applied to the live session
    */
   async setEffort(sessionId, effort) {
@@ -510,6 +543,7 @@ class AcpProviderBase extends EventEmitter {
 
     try {
       await session.client.setConfigOption(session.acp_session_id, 'reasoning_effort', effort);
+      session.effort = effort;
       return true;
     } catch (error) {
       // Expected on any agent without a live effort option. Logged rather than

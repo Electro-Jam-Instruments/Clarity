@@ -320,6 +320,11 @@ function wireProviderEvents(provider, unifiedNs) {
     unifiedNs.to(`unified-${data.session_id}`).emit('unified:session-started', data);
   });
 
+  provider.on('session-model', (data) => {
+    uhLog('EMIT', 'session-model', data);
+    unifiedNs.to(`unified-${data.session_id}`).emit('unified:session-model', data);
+  });
+
   provider.on('session-output', (data) => {
     // Per-event trace is VERY chatty — it fires for every streaming delta (every
     // token chunk). Since console output is now teed to a rotating file
@@ -678,6 +683,18 @@ export function attachUnifiedHandlers(io, providers = {}) {
     //
     // The ack says WHICH happened, and the client speaks accordingly — the user
     // must never be told a session was kept when it was replaced, or the reverse.
+    // The model, the same way: applied in place when the agent takes it, else
+    // the client restarts.
+    safeOn(socket, 'unified:set-model', async (data, ack) => {
+      const { session_id: sessionId, model } = data || {};
+      const provider = providerForSession(sessionId, providers);
+      const applied = sessionId && model && provider?.hasSession(sessionId)
+        ? await provider.setModel(sessionId, model)
+        : false;
+      uhLog('RCV', 'unified:set-model', { session_id: sessionId, model, applied });
+      if (typeof ack === 'function') ack({ applied });
+    });
+
     safeOn(socket, 'unified:set-effort', async (data, ack) => {
       const { session_id: sessionId, effort } = data || {};
       const provider = providerForSession(sessionId, providers);

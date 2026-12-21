@@ -239,3 +239,16 @@ describe('codexModelId: the id codex-acp accepts', () => {
     expect(plainCodexModel('default')).toBe('default');
   });
 });
+
+// A LIVE MODEL CHANGE goes in the same form as at start (#84): codex-acp
+// refuses a bare id ("Expected: modelId[effort]", measured on 2.16.1).
+describe('the Codex connector, for a live model change', () => {
+  test('sends the model with the session\'s effort', async () => {
+    const { default: codex } = await import('../../../plugins/codex/index.js');
+    const { providerForManifest } = await import('../../../lib/plugin-kit.js');
+    const connector = providerForManifest(codex).connector;
+    const opened = { models: { currentModelId: 'gpt-6-astra[medium]', availableModels: [{ modelId: 'gpt-6-astra[medium]' }, { modelId: 'gpt-6-luna[low]' }, { modelId: 'gpt-6-luna[high]' }] } };
+    expect(connector.liveModelId(opened, 'gpt-6-luna', 'high')).toBe('gpt-6-luna[high]');
+    expect(connector.liveModelId(opened, 'gpt-6-luna', null)).toBe('gpt-6-luna[low]');
+  });
+});

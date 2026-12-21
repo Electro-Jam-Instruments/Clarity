@@ -52,7 +52,7 @@ describe('Every agent (SessionView)', () => {
     session_id: 'a1', joinRunning: jest.fn(async () => true), messages: [], isStreaming: false, error: null, sessionState: 'ready', viewState: 'idle',
     streamingMessageId: null, streamingContent: '', streamingType: null, usage: null,
     connect: jest.fn(), disconnect: jest.fn(), startSession: jest.fn(), sendMessage, cancelPrompt: jest.fn(),
-    stopSession: jest.fn(), setEffort: jest.fn(), clearError: jest.fn(), clearMessages: jest.fn(),
+    stopSession: jest.fn(), applyLive: jest.fn(), clearError: jest.fn(), clearMessages: jest.fn(),
     checkResumable: jest.fn(async () => false), registerStreamingAnnouncer: jest.fn(), unregisterStreamingAnnouncer: jest.fn()
   })
   const ui = () => <SessionView projectId="home-server:lab" serverUrl="http://home-server:3001" sessionType="copilot" updateProjectState={() => {}} />

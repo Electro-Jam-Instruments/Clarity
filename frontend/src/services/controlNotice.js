@@ -16,6 +16,7 @@ const VERBS = {
   'unified:cancel': 'interrupted',
   'unified:send-message': 'typed into',
   'unified:set-effort': 'changed the effort of',
+  'unified:set-model': 'changed the model of',
   'update': 'asked to update',
   'key-retire': 'retired an access key on',
   'pair-code-issued': 'made a pairing code for',

@@ -852,6 +852,11 @@ export function useUnifiedSession({
     // would otherwise promote this idle tab to active. Accept it only when this
     // tab has a start in flight (its own START_OK races this broadcast) or is
     // already attached.
+    // A LIVE MODEL CHANGE, on any page: the toolbar names the model now running.
+    socket.on('unified:session-model', (data) => {
+      if (data?.session_id && data.session_id === sessionIdRef.current) setRunningModel(data.model || null);
+    });
+
     socket.on('unified:session-started', (data) => {
       // Promote UNCONDITIONALLY (plan 016 task 1.3, decided 2026-08-02). A
       // session-started for this slot means a session is running — connect to it
@@ -1216,21 +1221,22 @@ export function useUnifiedSession({
   }), []);
 
   /**
-   * Try to change reasoning effort on the RUNNING session.
+   * Try to change the model or reasoning effort on the RUNNING session.
    *
    * Resolves true only when the agent actually applied it. False means the
    * caller has to restart for the change to take — the server decides that by
    * asking the agent, so there is no list of capable agents to maintain here.
    *
+   * @param {'model'|'effort'} name - which setting
    * @returns {Promise<boolean>} whether it applied live
    */
-  const setEffort = useCallback((effort) => new Promise(resolve => {
+  const applyLive = useCallback((name, value) => new Promise(resolve => {
     const socket = socketRef.current;
     if (!socket?.connected || !sessionIdRef.current) {
       resolve(false);
       return;
     }
-    socket.emit('unified:set-effort', { session_id: sessionIdRef.current, effort },
+    socket.emit(`unified:set-${name}`, { session_id: sessionIdRef.current, [name]: value },
       (response) => resolve(Boolean(response?.applied)));
   }), []);
 
@@ -1447,7 +1453,7 @@ export function useUnifiedSession({
     sendMessage,
     cancelPrompt,
     stopSession,
-    setEffort,
+    applyLive,
     clearError,
     clearMessages,
     joinSession,

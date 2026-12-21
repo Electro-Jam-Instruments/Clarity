@@ -29,7 +29,7 @@ import { noteAction } from './sessionPass.js';
 
 /** Socket events that act on a session. Everything else (joins, reads) is not control. */
 export const CONTROL_EVENTS = new Set([
-    'unified:start-session', 'unified:send-message', 'unified:set-effort',
+    'unified:start-session', 'unified:send-message', 'unified:set-effort', 'unified:set-model',
     'unified:cancel', 'unified:stop-session'
 ]);
 
