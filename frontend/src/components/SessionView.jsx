@@ -117,6 +117,10 @@ export const SessionView = forwardRef(({
   // same way, but leaves a live session's status alone: the server's lifecycle
   // put the session back to ready, so it reads Ready, not Error.
   const shownSessionError = error && !showConnectionError ? error : null
+  // The server's own live status, for this session's server (connected,
+  // reconnecting, stopped...): a drop while a reply runs is said, one whose
+  // retries ran out too, and the status reads Reconnecting while it comes back.
+  const connectionStatus = serverConnectionStatus || (isConnected ? 'connected' : 'disconnected')
   // Busy = turn in flight (prompt streaming / tools). Keep Stop visible whenever
   // we have a live session so it never "disappears" mid-Grok tool run.
   const isBusy = isStreaming || sessionState === 'streaming' || sessionState === 'starting'
@@ -136,9 +140,7 @@ export const SessionView = forwardRef(({
     connectionError: showConnectionError ? error : null,
     // The one place an error is said: the session's, or the last turn's.
     sessionError: shownSessionError || turnError || null,
-    // The server's own live status, for this session's server: a drop while a
-    // reply runs is said, and one whose retries ran out (stopped, error) too.
-    connectionStatus: serverConnectionStatus || (isConnected ? 'connected' : 'disconnected'),
+    connectionStatus,
     isBusy,
     onClear: () => handleClear()
   })
@@ -625,6 +627,7 @@ export const SessionView = forwardRef(({
       bannerHeight={view.bannerHeight}
       isLoading={isLoading}
       isConnected={isConnected}
+      connectionStatus={connectionStatus}
       serverRefusal={serverRefusal}
       isBusy={isBusy}
       isCompacting={isCompacting}

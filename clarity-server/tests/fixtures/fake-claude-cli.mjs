@@ -162,6 +162,12 @@ rl.on('line', (line) => {
   }
   logRequest(msg.type)
   if (REAL) {
+    // A scripted turn, and any message sent while one plays, waits its turn.
+    const scripted = SCRIPTED.find(([word]) => JSON.stringify(msg).includes(word))
+    if (scripted || playing) {
+      queue = queue.then(() => realTurn(msg, scripted && (typeof scripted[1] === 'function' ? scripted[1]() : scripted[1])))
+      return
+    }
     realTurn(msg)
     return
   }
@@ -274,7 +280,8 @@ let playing = null // { cancelled, wake } while a scripted turn plays
 async function play(msg, steps) {
   const run = { cancelled: false, wake: null }
   playing = run
-  if (process.env.FAKE_CLI_QUIET !== '1') emit({ type: 'received_input', received: msg })
+  if (process.env.FAKE_CLI_QUIET !== '1' && !REAL) emit({ type: 'received_input', received: msg })
+  const own = REAL ? { session_id: conversationId } : {}
   let last = ''
   for (const step of steps) {
     if (run.cancelled) break
@@ -282,9 +289,11 @@ async function play(msg, steps) {
     else if (step.emit) emit(step.emit)
     else if (step.say) {
       last = step.say
-      emit({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: step.say }] } })
+      const message = { role: 'assistant', content: [{ type: 'text', text: step.say }] }
+      remember('assistant', message)
+      emit({ type: 'assistant', message, ...own })
     } else if (step.fail) {
-      emit({ type: 'result', subtype: 'success', is_error: true, result: step.fail })
+      emit({ type: 'result', subtype: 'success', is_error: true, result: step.fail, ...own })
       playing = null
       return
     }
@@ -292,8 +301,8 @@ async function play(msg, steps) {
   playing = null
   // A stopped turn ends as the real CLI's does: an error-shaped result.
   emit(run.cancelled
-    ? { type: 'result', subtype: 'error_during_execution', is_error: true }
-    : { type: 'result', subtype: 'success', is_error: false, result: last })
+    ? { type: 'result', subtype: 'error_during_execution', is_error: true, ...own }
+    : { type: 'result', subtype: 'success', is_error: false, result: last, ...own })
 }
 
 // The interrupt the server sends for Stop: acknowledged, and the playing turn ends.
@@ -372,9 +381,11 @@ function onControl(msg) {
   }
 }
 
-// FAKE_CLI_REAL: one turn as the real CLI runs it.
+// FAKE_CLI_REAL: one turn as the real CLI runs it. A scripted turn's steps
+// play after the turn's init; TWO_COMPACTS (TWO\_COMPACTS from the prompt box)
+// compacts twice, spaced so a page can see each step, then replies.
 let hanging = false
-function realTurn(msg) {
+function realTurn(msg, steps) {
   const text = [msg.message?.content].flat().map(c => (typeof c === 'string' ? c : c?.text || '')).join('\n')
   if (process.env.FAKE_CLI_PROMPTS_FILE) fs.appendFileSync(process.env.FAKE_CLI_PROMPTS_FILE, JSON.stringify(text) + '\n')
   remember('user', { role: 'user', content: msg.message?.content })
@@ -382,6 +393,11 @@ function realTurn(msg) {
   if (control) fs.rmSync(process.env.FAKE_CLI_CONTROL_FILE, { force: true })
   emit({ type: 'system', subtype: 'init', session_id: conversationId, model: currentModel, tools: ['Read', 'Bash'], cwd: process.cwd() })
   if (control?.next === 'hang') { hanging = true; return }
+  if (steps) return play(msg, steps)
+  if (/TWO\\*_COMPACTS/.test(text)) {
+    const compact = [{ emit: { type: 'system', subtype: 'status', status: 'compacting' } }, { wait: 600 }, { emit: { type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'auto' } } }, { wait: 600 }]
+    return play(msg, [{ wait: 600 }, ...compact, ...compact, { say: process.env.FAKE_CLI_REPLY || 'ok' }])
+  }
   // BG_AGENT: the turn ends while a background sub-agent works on; when it
   // finishes, a turn of the CLI's own takes its answer in (FAKE_CLI_BG_MS later).
   if (text.includes('BG_AGENT')) {

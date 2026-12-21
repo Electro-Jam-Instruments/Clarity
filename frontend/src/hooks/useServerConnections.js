@@ -457,6 +457,7 @@ export function useServerConnections(serverUrl = getApiBase(), serverOf = null) 
     serverStatuses,          // Per-server connection status (live)
     allProjectStates: projectStates,
     connectServer,           // rail right-click: Connect
+    ensureConnection,        // a server the page lists projects from: its socket, opened once
     disconnectServer,        // rail right-click: Disconnect / Stop retries
     initializeProjectStates,
     cleanupServerResources,

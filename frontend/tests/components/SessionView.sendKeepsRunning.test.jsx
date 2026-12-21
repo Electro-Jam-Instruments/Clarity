@@ -52,3 +52,11 @@ test('back from a drop with the session still running, join fails: no start', as
   await send()
   expect(mockHook.startSession).not.toHaveBeenCalled()
 })
+
+// THE SERVER IS COMING BACK (the restart mode): the view gives its server's own
+// status to the status line, so it can read Reconnecting, not Disconnected.
+test('the server reconnecting: the status line is told', () => {
+  mockHook = hook({ sessionState: 'disconnected' })
+  render(<SessionView projectId="laptop:lab" serverUrl="http://laptop:3001" sessionType="claude" serverConnectionStatus="reconnecting" updateProjectState={() => {}} />)
+  expect(mockProps.connectionStatus).toBe('reconnecting')
+})

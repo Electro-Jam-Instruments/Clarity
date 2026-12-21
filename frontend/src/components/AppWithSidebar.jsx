@@ -190,7 +190,7 @@ export const AppWithSidebar = () => {
 
   // Extract allProjectStates and connection info for building tree items
   // serverStatuses: live socket connection status per server (updates on disconnect/reconnect)
-  const { allProjectStates, initializeProjectStates, updateProjectState, serverStatuses, connectServer, disconnectServer } = sharedHook
+  const { allProjectStates, initializeProjectStates, updateProjectState, serverStatuses, connectServer, disconnectServer, ensureConnection } = sharedHook
   // What this page sees of its servers, in its server's log as it changes.
   useServerViewLog({ servers, serverStatus, socketStatuses: serverStatuses, app_version: APP_VERSION })
 
@@ -829,10 +829,14 @@ export const AppWithSidebar = () => {
   }, [treeItems])
 
   // Every project gets a rail entry, in one render. Each session view joins
-  // its own session through the load queue (useUnifiedSession).
+  // its own session through the load queue (useUnifiedSession). Every server
+  // a project comes from gets the page's server-wide socket: its status is
+  // what says it is down or back (and a server that comes back is asked for
+  // its project list again, above).
   useEffect(() => {
     if (projects.length === 0) return
     initializeProjectStates(projects.map(p => ({ compositeKey: p.composite_key || p.project_id })))
+    for (const url of new Set(projects.map(p => p.server_url).filter(Boolean))) ensureConnection(url)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projects])
 

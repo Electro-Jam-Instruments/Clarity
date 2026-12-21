@@ -3177,7 +3177,7 @@ async function restartCheck() {
   await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, modifiers: 2 })
   await sleep(8000)
   const log2 = fs.readFileSync(path.join(LOGS, 'server-2.log'), 'utf8')
-  const reached = /\[CONTROL\] (send-input|start-session|restart-session) /.test(log2)
+  const reached = /\[CONTROL\] (unified:send-message|unified:start-session) /.test(log2)
   const said = JSON.parse(await page.evaluate('JSON.stringify(window.__said)'))
   page.close()
 
@@ -3188,7 +3188,7 @@ async function restartCheck() {
   say(`  a send while down was answered: ${answeredDown}; its text kept: ${keptDown}`)
   say(`  back: ${back}; a send after it reached the new server: ${reached}`)
   // The same model before and after: a resumed session must not change it.
-  const modelOf = (t) => ((t || '').match(/^Session status: [^,]+, ([^,]+),/) || [])[1] || null
+  const modelOf = (t) => ((t || '').match(/^Session status: [^,]+, [^,]+, [^,]+, ([^,]+),/) || [])[1]?.split(' (')[0] || null
   const modelBefore = modelOf(history[0]?.s), modelAfter = modelOf(history[history.length - 1]?.s)
   const sameModel = !!modelBefore && modelBefore === modelAfter
   say(`  model before ${modelBefore}, after ${modelAfter}: same ${sameModel}`)
@@ -8846,8 +8846,8 @@ async function msgMouseProbe() {
   const copiedMessage = String(await page.evaluate("navigator.clipboard.readText().catch(e => 'read failed')"))
   say(`  Ctrl+C with nothing selected -> ${JSON.stringify(copiedMessage.slice(0, 60))}`)
 
-  // 4. An expandable row (Unknown event): a click opens it; a click inside the open text does not close it; the chevron does.
-  const row = await page.evaluate("(() => { const v = document.querySelector('.project-view.session-visible'); const r = [...v.querySelectorAll('[role=option]')].find(o => /Unknown event: fake_init/.test(o.getAttribute('aria-label') || '')); r.scrollIntoView({ block: 'center' }); const b = r.getBoundingClientRect(); return { id: r.id, x: b.left + 120, y: b.top + 14 } })()")
+  // 4. An expandable row (the session start row): a click opens it; a click inside the open text does not close it; the chevron does.
+  const row = await page.evaluate("(() => { const v = document.querySelector('.project-view.session-visible'); const r = [...v.querySelectorAll('[role=option]')].find(o => (o.getAttribute('aria-label') || '').includes('Default (Claude Code')); r.scrollIntoView({ block: 'center' }); const b = r.getBoundingClientRect(); return { id: r.id, x: b.left + 120, y: b.top + 14 } })()")
   const expanded = () => page.evaluate(`document.getElementById(${JSON.stringify(row.id)}).getAttribute('aria-expanded')`)
   const e0 = await expanded()
   await mouse('mouseMoved', row.x, row.y); await mouse('mousePressed', row.x, row.y); await mouse('mouseReleased', row.x, row.y)
@@ -8923,7 +8923,7 @@ async function msgMouseProbe() {
   // h. Expand on an expandable row; i. Read in document mode.
   await page.evaluate("document.querySelector('.project-view.session-visible [role=listbox]').focus()")
   await sleep(600)
-  const row2 = await page.evaluate("(() => { const v = document.querySelector('.project-view.session-visible'); const r = [...v.querySelectorAll('[role=option]')].find(o => /Unknown event: received_input/.test(o.getAttribute('aria-label') || '')); r.scrollIntoView({ block: 'center' }); const b = r.getBoundingClientRect(); return { id: r.id, x: b.left + 160, y: b.top + 14 } })()")
+  const row2 = await page.evaluate("(() => { const v = document.querySelector('.project-view.session-visible'); const r = [...v.querySelectorAll('[role=option]')].find(o => (o.getAttribute('aria-label') || '').includes('Default (Claude Code')); r.scrollIntoView({ block: 'center' }); const b = r.getBoundingClientRect(); return { id: r.id, x: b.left + 160, y: b.top + 14 } })()")
   await rclick(row2.x, row2.y)
   const expandMenu = await menuInfo()
   await page.evaluate("[...document.querySelectorAll('[role=menuitem]')].find(i => /^Expand$/.test(i.textContent.trim())).click()")
@@ -9052,29 +9052,29 @@ const MSGKEYS_EXPECTED = [
   "Up: 👤 Fence me please, with bold  | - | list | ",
   "Up: 👤 Fence me please, with bold  | - | list | ",
   "Home: 👤 Fence me please, with bold  | - | list | ",
-  "Down: ℹ️ Unknown event: fake_init | closed | list | ",
-  "End: 🏁 Completed | - | list | ",
+  "Down: ℹ️ Default (Claude Code choose | closed | list | ",
+  "End: 🏁 ok | - | list | ",
   "Page Up: 👤 Fence me please, with bold  | - | list | ",
-  "Home, Down, Down: ℹ️ Unknown event: received_inp | closed | list | ",
-  "Right: ℹ️ Unknown event: received_inp | open | list | ",
-  "Right again (already open): ℹ️ Unknown event: received_inp | open | list | ",
-  "Left (closes it): ℹ️ Unknown event: received_inp | closed | list | ",
-  "Space: ℹ️ Unknown event: received_inp | open | list | ",
-  "Space again: ℹ️ Unknown event: received_inp | closed | list | ",
-  "Enter: ℹ️ Unknown event: received_inp | open | document | ",
-  "Tab (inside the message): ℹ️ Unknown event: received_inp | open | document | ",
-  "Escape (back to the row): ℹ️ Unknown event: received_inp | closed | list | ",
+  "Home, Down: ℹ️ Default (Claude Code choose | closed | list | ",
+  "Right: ℹ️ Session initialized Directo | open | list | ",
+  "Right again (already open): ℹ️ Session initialized Directo | open | list | ",
+  "Left (closes it): ℹ️ Default (Claude Code choose | closed | list | ",
+  "Space: ℹ️ Session initialized Directo | open | list | ",
+  "Space again: ℹ️ Default (Claude Code choose | closed | list | ",
+  "Enter: ℹ️ Session initialized Directo | open | document | ",
+  "Tab (inside the message): ℹ️ Session initialized Directo | open | document | ",
+  "Escape (back to the row): ℹ️ Default (Claude Code choose | closed | list | ",
   "Home (the user message): 👤 Fence me please, with bold  | - | list | ",
   "Ctrl+C: 👤 Fence me please, with bold  | - | list | ",
   "  clipboard now: \"Fence me please, with **bold** words.\"",
   "Ctrl+V: 👤 Fence me please, with bold  | - | prompt box | Fence me please, with bold w",
-  "focus the list: 🏁 Completed | - | list | Fence me please, with bold w",
-  "End: 🏁 Completed | - | list | Fence me please, with bold w",
-  "Ctrl+Enter: 🏁 Completed | - | document | Fence me please, with bold w",
-  "Escape: 🏁 Completed | - | list | Fence me please, with bold w",
-  "Down on the newest: 🏁 Completed | - | prompt box | Fence me please, with bold w",
-  "Up from the prompt box: 🏁 Completed | - | prompt box | Fence me please, with bold w",
-  "Left on a row with nothing to collapse: 🏁 Completed | - | rail | Fence me please, with bold w"
+  "focus the list: 🏁 ok | - | list | Fence me please, with bold w",
+  "End: 🏁 ok | - | list | Fence me please, with bold w",
+  "Ctrl+Enter: 🏁 ok | - | document | Fence me please, with bold w",
+  "Escape: 🏁 ok | - | list | Fence me please, with bold w",
+  "Down on the newest: 🏁 ok | - | prompt box | Fence me please, with bold w",
+  "Up from the prompt box: 🏁 ok | - | prompt box | Fence me please, with bold w",
+  "Left on a row with nothing to collapse: 🏁 ok | - | rail | Fence me please, with bold w"
 ]
 
 async function msgKeysCheck() {
@@ -9120,8 +9120,8 @@ async function msgKeysCheck() {
   await step('Down', () => key('ArrowDown', 'ArrowDown', 40))
   await step('End', () => key('End', 'End', 35))
   await step('Page Up', () => key('PageUp', 'PageUp', 33))
-  // An expandable row (the second row, "Unknown event"): Right, Left, Space, Enter.
-  await step('Home, Down, Down', async () => { await key('Home', 'Home', 36); await key('ArrowDown', 'ArrowDown', 40); await key('ArrowDown', 'ArrowDown', 40) })
+  // An expandable row (the second row, the session start): Right, Left, Space, Enter.
+  await step('Home, Down', async () => { await key('Home', 'Home', 36); await key('ArrowDown', 'ArrowDown', 40) })
   await step('Right', () => key('ArrowRight', 'ArrowRight', 39))
   await step('Right again (already open)', () => key('ArrowRight', 'ArrowRight', 39))
   await step('Left (closes it)', () => key('ArrowLeft', 'ArrowLeft', 37))
