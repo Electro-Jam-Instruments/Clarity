@@ -11,7 +11,7 @@
 import { execFile } from 'child_process';
 import fs from 'fs';
 import path from 'path';
-import { findClaudeCli } from '../../src/DirectCliSessionManager.js';
+import { findClaudeCli } from '../../plugins/claude/cli.js';
 import { settingConflicts } from '../config.js';
 import { onPath } from './commandInstalled.js';
 import { pluginPrograms } from '../plugins.js';

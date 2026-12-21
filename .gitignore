@@ -95,6 +95,7 @@ jspm_packages/
 # Claude Code project config - track commands, ignore local scratch files
 .claude/*
 !.claude/commands/
+!.claude/skills/
 agent.docs/
 
 # Generated voice embeddings (created by .claude/voice-embeddings scripts)

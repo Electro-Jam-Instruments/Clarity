@@ -304,6 +304,102 @@
       "approved_by": "Brett",
       "date": "2026-12-18",
       "note": "Brett, 2026-12-18, on issue #62: \"this seem swise: Should production's service switch to delayed automatic start?\""
+    },
+    {
+      "id": "ecb41c94111e",
+      "file": "frontend/src/components/Settings/ServerSettings.jsx",
+      "summary": "what is said: frontend/src/components/Settings/ServerSettings.jsx line 162: now \"else if (r.already_listed) announce(`${url} is ${name}, already listed. Address added to it; no s...\" and 1 more lines, was \"else if (r.already_listed) announce(`${url} is ${name}, already listed. Address added to it; no s...\"",
+      "approved_by": "Brett",
+      "date": "2026-12-20",
+      "note": "Brett, 2026-12-20, on issue #64's link wording: \"ok but you need to work on not the the text takese focus but that the button does an all of the dialgo reading is correctr\""
+    },
+    {
+      "id": "069dd8cec321",
+      "file": "frontend/src/services/pairRequests.js",
+      "summary": "the wording: frontend/src/services/pairRequests.js line 28: now \"return `A server named ${r.name}, from ${r.address}, wants to link with this server. Linked serve...\"",
+      "approved_by": "Brett",
+      "date": "2026-12-20",
+      "note": "Brett, 2026-12-20, on issue #64's link wording: \"ok but you need to work on not the the text takese focus but that the button does an all of the dialgo reading is correctr\""
+    },
+    {
+      "id": "0a6ae8e4bf14",
+      "file": "frontend/src/components/pairing/ApproveRequestDialog.jsx",
+      "summary": "where focus goes: frontend/src/components/pairing/ApproveRequestDialog.jsx line 81: now \";(current.ended ? closeRef : denyRef).current?.focus()\", was \";(current.ended ? closeRef : textRef).current?.focus()\"",
+      "approved_by": "Brett",
+      "date": "2026-12-20",
+      "note": "Brett, 2026-12-20, asked whether the approve dialog should start focus on Deny: \"yes, deny\""
+    },
+    {
+      "id": "17637ab8d9c1",
+      "file": "frontend/src/components/pairing/ApproveRequestDialog.jsx",
+      "summary": "where focus goes: frontend/src/components/pairing/ApproveRequestDialog.jsx line 123: removed, was \"<Text block id={textId} ref={textRef} tabIndex={-1}>{current.ended || requestText(current)}</Text>\"",
+      "approved_by": "Brett",
+      "date": "2026-12-20",
+      "note": "Brett, 2026-12-20, asked whether the approve dialog should start focus on Deny: \"yes, deny\""
+    },
+    {
+      "id": "794022dfaf97",
+      "file": "frontend/src/components/pairing/ApproveRequestDialog.jsx",
+      "summary": "where focus goes: frontend/src/components/pairing/ApproveRequestDialog.jsx line 137: now \"<Button ref={denyRef} onClick={() => decide(false)} disabledFocusable={busy}>Deny</Button>\", was \"<Button onClick={() => decide(false)} disabledFocusable={busy}>Deny</Button>\"",
+      "approved_by": "Brett",
+      "date": "2026-12-20",
+      "note": "Brett, 2026-12-20, asked whether the approve dialog should start focus on Deny: \"yes, deny\""
+    },
+    {
+      "id": "3362e15806e4",
+      "file": "shared/config/projectSchema.js",
+      "summary": "defaults: shared/config/projectSchema.js line 27: now \"agent:         { required: false, default: null,     description: \"Copilot custom agent → --agent...\", was \"agent:         { required: false, default: null,     description: \"Copilot custom agent → --agent...\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-20: 'ok how do we clean it all ASAP !! nothing more critical than doing that right now' (remove two private example names from the help text)"
+    },
+    {
+      "id": "c74e5ad1c413",
+      "file": "shared/config/projectSchema.js",
+      "summary": "defaults: shared/config/projectSchema.js line 30: now \"command:       { required: false, default: null,     description: \"Override the launch binary for...\", was \"command:       { required: false, default: null,     description: \"Override the launch binary for...\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-20: 'ok how do we clean it all ASAP !! nothing more critical than doing that right now' (remove two private example names from the help text)"
+    },
+    {
+      "id": "57816f496817",
+      "file": "frontend/src/services/pluginSessionTypes.js",
+      "summary": "the wording: frontend/src/services/pluginSessionTypes.js line 168: now \"const where = project?.server_name || 'its server'\" and 1 more lines",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-20: 'yes they have my ok as they stand' (the agent-not-available heading and message wording)"
+    },
+    {
+      "id": "44a3eabab43f",
+      "file": "frontend/src/components/AgentUnavailable.jsx",
+      "summary": "where focus goes: frontend/src/components/AgentUnavailable.jsx line 17: now \"const focus = () => messageRef.current?.focus()\" and 1 more lines",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-20: 'yes they have my ok as they stand' (focus goes to the agent-not-available message; Enter and Space both land there)"
+    },
+    {
+      "id": "28bcbb6ca653",
+      "file": "clarity-server/lib/modelCatalog/liveQuery.js",
+      "summary": "defaults: clarity-server/lib/modelCatalog/liveQuery.js line 81: removed, was \"let defaultModel = null;\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett: good (Grok default-model code moved into the Grok plugin, works the same)"
+    },
+    {
+      "id": "d880330d273f",
+      "file": "clarity-server/lib/plugins.js",
+      "summary": "defaults: clarity-server/lib/plugins.js line 252: now \"default: return typeof value === spec.type ? null : `must be a ${spec.type}`;\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett: good (plugin project settings checked against their declared type)"
+    },
+    {
+      "id": "e22b3dc73cc3",
+      "file": "shared/config/projectSchema.js",
+      "summary": "defaults: shared/config/projectSchema.js line 22: now \"session_type:  { required: false, default: 'claude', values: ['claude', 'copilot', 'grok', 'codex...\" and 1 more lines, was \"session_type:  { required: false, default: 'claude', values: ['claude', 'copilot', 'grok', 'codex...\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-20: 'ok for 7' (session_type help text says a plugin may add agent types; new plugins setting)"
     }
   ]
 }

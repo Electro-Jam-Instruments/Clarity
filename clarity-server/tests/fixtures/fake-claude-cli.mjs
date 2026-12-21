@@ -53,6 +53,22 @@
  *   FAKE_CLI_MARKER     path to a state file used by 'crash_then_ok' to crash only
  *                       on the first launch and succeed on the auto-restart
  *
+ *   FAKE_CLI_REAL       '1': as the real CLI is, for the Claude Code plugin
+ *                       (clarity-server/plugins/claude): no fake_init or received_input;
+ *                       --session-id <id> / --resume <id> name the conversation
+ *                       (else a new id); every turn starts with system/init naming it;
+ *                       each user message and reply is written to the transcript
+ *                       <CLAUDE_CONFIG_DIR>/projects/<cwd, non-alphanumerics as '-'>/<id>.jsonl.
+ *                       And, for the plugin kit's conformance suite:
+ *     FAKE_CLI_ECHO       '1': the reply is "echo: <the message's text>"
+ *     FAKE_CLI_ARGV_FILE  this process's arguments are appended here, as JSON, one line each
+ *     FAKE_CLI_PROMPTS_FILE  each message's text is appended here, as JSON, one line each
+ *     FAKE_CLI_CONTROL_FILE  read (and removed) as each message arrives: {"next":"hang"}
+ *                       runs the turn until an interrupt; {"next":"fail","message":m} ends
+ *                       it with an error result carrying m
+ *     FAKE_CLI_START_FILE read at start: {"fail":m} prints m and exits 1;
+ *                       {"hold":<path>} answers `initialize` only once <path> exists
+ *
  * On startup it emits one `fake_init` event describing argv + whether the
  * sensitive env vars survived — so tests can assert flag construction and env
  * stripping. For each user message on stdin it emits N tool_progress events, an
@@ -62,6 +78,7 @@
 import readline from 'readline'
 import fs from 'fs'
 import { exec, spawnSync } from 'child_process'
+import path from 'path'
 
 const scenario = process.env.FAKE_CLI_SCENARIO || 'normal'
 const progressCount = parseInt(process.env.FAKE_CLI_PROGRESS || '0', 10)
@@ -83,8 +100,32 @@ if (process.env.FAKE_CLI_ORPHAN_PID_FILE) {
 
 const logRequest = (what) => { if (process.env.FAKE_CLI_REQUESTS_FILE) fs.appendFileSync(process.env.FAKE_CLI_REQUESTS_FILE, `${what}\n`) }
 
+const REAL = process.env.FAKE_CLI_REAL === '1'
+const argValue = (flag) => { const i = process.argv.indexOf(flag); return i > 0 ? process.argv[i + 1] : null }
+const conversationId = argValue('--session-id') || argValue('--resume') || `fake-${process.pid}-${Date.now()}`
+if (process.env.FAKE_CLI_ARGV_FILE) fs.appendFileSync(process.env.FAKE_CLI_ARGV_FILE, JSON.stringify(process.argv.slice(2)) + '\n')
+const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return null } }
+const startControl = process.env.FAKE_CLI_START_FILE ? readJson(process.env.FAKE_CLI_START_FILE) : null
+if (startControl?.fail) {
+  process.stderr.write(`${startControl.fail}\n`)
+  process.exit(1)
+}
+
+// The transcript the real CLI keeps of each conversation.
+function transcriptFile() {
+  const home = process.env.CLAUDE_CONFIG_DIR
+  if (!home) return null
+  const dir = path.join(home, 'projects', process.cwd().replace(/[^a-zA-Z0-9]/g, '-'))
+  fs.mkdirSync(dir, { recursive: true })
+  return path.join(dir, `${conversationId}.jsonl`)
+}
+function remember(type, message) {
+  const file = REAL && transcriptFile()
+  if (file) fs.appendFileSync(file, JSON.stringify({ type, message, sessionId: conversationId, isSidechain: false, cwd: process.cwd(), timestamp: new Date().toISOString() }) + '\n')
+}
+
 // Announce startup: argv + env visibility, so tests can inspect both.
-if (process.env.FAKE_CLI_QUIET !== '1') emit({
+if (process.env.FAKE_CLI_QUIET !== '1' && !REAL) emit({
   type: 'fake_init',
   argv: process.argv.slice(2),
   cwd: process.cwd(),
@@ -120,6 +161,10 @@ rl.on('line', (line) => {
     return
   }
   logRequest(msg.type)
+  if (REAL) {
+    realTurn(msg)
+    return
+  }
   // A scripted turn, and any message sent while one plays, waits its turn: the
   // real CLI queues a message that arrives during a reply.
   const scripted = SCRIPTED.find(([word]) => JSON.stringify(msg).includes(word))
@@ -287,6 +332,14 @@ function onControl(msg) {
   const answer = (response) => emit({ type: 'control_response', response: { subtype: 'success', request_id: msg.request_id, response } })
   if (subtype === 'initialize') {
     if (process.env.FAKE_CLI_SILENT_INIT === '1') return
+    if (startControl?.hold && !fs.existsSync(startControl.hold)) {
+      fs.watchFile(startControl.hold, { interval: 20 }, () => {
+        if (!fs.existsSync(startControl.hold)) return
+        fs.unwatchFile(startControl.hold)
+        onControl(msg)
+      })
+      return
+    }
     // As the real CLI answers: no fake_ fields.
     const models = listedModels().map(({ fake_context_window, ...m }) => m)
     answer({ models, claude_code_version: 'fake' })
@@ -313,6 +366,47 @@ function onControl(msg) {
   }
   emit({ type: 'control_response', response: { subtype: 'success', request_id: msg.request_id } })
   if (msg.request?.subtype === 'interrupt' && playing) { playing.cancelled = true; playing.wake?.() }
+  if (msg.request?.subtype === 'interrupt' && hanging) {
+    hanging = false
+    emit({ type: 'result', subtype: 'error_during_execution', is_error: true, session_id: conversationId })
+  }
+}
+
+// FAKE_CLI_REAL: one turn as the real CLI runs it.
+let hanging = false
+function realTurn(msg) {
+  const text = [msg.message?.content].flat().map(c => (typeof c === 'string' ? c : c?.text || '')).join('\n')
+  if (process.env.FAKE_CLI_PROMPTS_FILE) fs.appendFileSync(process.env.FAKE_CLI_PROMPTS_FILE, JSON.stringify(text) + '\n')
+  remember('user', { role: 'user', content: msg.message?.content })
+  const control = process.env.FAKE_CLI_CONTROL_FILE ? readJson(process.env.FAKE_CLI_CONTROL_FILE) : null
+  if (control) fs.rmSync(process.env.FAKE_CLI_CONTROL_FILE, { force: true })
+  emit({ type: 'system', subtype: 'init', session_id: conversationId, model: currentModel, tools: ['Read', 'Bash'], cwd: process.cwd() })
+  if (control?.next === 'hang') { hanging = true; return }
+  // BG_AGENT: the turn ends while a background sub-agent works on; when it
+  // finishes, a turn of the CLI's own takes its answer in (FAKE_CLI_BG_MS later).
+  if (text.includes('BG_AGENT')) {
+    const agent = { task_id: 'agent1', task_type: 'local_agent', subagent_type: 'general-purpose', description: 'Check the files' }
+    emit({ type: 'system', subtype: 'background_tasks_changed', tasks: [agent] })
+    emit({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Started a background agent.' }] }, session_id: conversationId })
+    emit({ type: 'result', subtype: 'success', is_error: false, result: 'Started a background agent.', session_id: conversationId })
+    setTimeout(() => {
+      emit({ type: 'system', subtype: 'task_notification', task_id: 'agent1', status: 'completed', summary: 'Checked the files.' })
+      emit({ type: 'system', subtype: 'background_tasks_changed', tasks: [] })
+      emit({ type: 'system', subtype: 'init', session_id: conversationId, model: currentModel, tools: [], cwd: process.cwd() })
+      emit({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'The agent checked the files.' }] }, session_id: conversationId })
+      emit({ type: 'result', subtype: 'success', is_error: false, result: 'The agent checked the files.', session_id: conversationId })
+    }, parseInt(process.env.FAKE_CLI_BG_MS || '300', 10))
+    return
+  }
+  if (control?.next === 'fail') {
+    emit({ type: 'result', subtype: 'success', is_error: true, result: control.message, session_id: conversationId })
+    return
+  }
+  const reply = process.env.FAKE_CLI_ECHO === '1' ? `echo: ${text}` : (process.env.FAKE_CLI_REPLY || 'ok')
+  const message = { role: 'assistant', content: [{ type: 'text', text: reply }], usage: { input_tokens: 10, cache_creation_input_tokens: 2000, cache_read_input_tokens: 20000, output_tokens: 3 } }
+  remember('assistant', message)
+  emit({ type: 'assistant', message, session_id: conversationId })
+  emit({ type: 'result', subtype: 'success', is_error: false, result: reply, session_id: conversationId, modelUsage: { [currentModel]: { contextWindow: contextSize(currentModel) } } })
 }
 
 function onMessage(msg) {

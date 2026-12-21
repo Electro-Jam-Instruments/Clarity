@@ -209,7 +209,7 @@ describe('GET /api/projects', () => {
     fs.writeFileSync(path.join(pluginDir, 'package.json'), JSON.stringify({ type: 'module' }));
     fs.writeFileSync(path.join(pluginDir, 'index.js'), `export default {
       apiVersion: ${PLUGIN_API_VERSION}, id: 'test-schema', displayName: 'Test schema',
-      capabilities: { images: false, questions: true },
+      capabilities: { questions: true },
       projectSettings: { device: { type: 'string', required: true }, mode: { type: 'enum', values: ['a', 'b'], default: 'a' } },
       createConnector(ctx) { return { createClient() { return new ctx.ACPClient(); } }; },
     };`);
@@ -229,9 +229,9 @@ describe('GET /api/projects', () => {
       expect(projectStore.wrong.launch_error).toBe('plugins.test-schema.mode must be one of "a", "b"');
 
       const { body } = await api('GET', '/api/projects');
-      expect(body.session_types).toContainEqual(expect.objectContaining({ id: 'test-schema', capabilities: expect.objectContaining({ images: false, questions: true, cancel: true }) }));
-      expect(body.session_capabilities['test-schema']).toMatchObject({ images: false, questions: true });
-      expect(body.session_capabilities.copilot).toMatchObject({ images: true, modelChange: true });
+      expect(body.session_types).toContainEqual(expect.objectContaining({ id: 'test-schema', capabilities: expect.objectContaining({ questions: true, cancel: true }) }));
+      expect(body.session_capabilities['test-schema']).toMatchObject({ questions: true });
+      expect(body.session_capabilities.copilot).toMatchObject({ model_change: true });
     } finally {
       await loadPlugins({ paths: [], builtins: [] });
       log.mockRestore();

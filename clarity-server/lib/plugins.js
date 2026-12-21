@@ -11,7 +11,7 @@
  *     displayName: 'Example Agent',   // what the interface calls it - and says aloud
  *     transport: 'acp',               // only 'acp' (the /unified path) is open to plugins
  *     createConnector(ctx) { ... },   // → a connector: createClient(options, session) and hooks
- *     capabilities: { images: false },// optional: what its sessions can do (CAPABILITY_DEFAULTS)
+ *     capabilities: { cancel: false },// optional: what its sessions can do (CAPABILITY_DEFAULTS)
  *     projectSettings: { ... },       // optional: schema of its projects.json plugins.<id> settings
  *     queryModels(ctx) { ... },       // optional → { models, default_model, efforts, meta }
  *     detect(ctx, { reachable }) {...}// optional → { state: ctx.agentProbe.READY|..., detail }
@@ -69,6 +69,9 @@ import ACPClient from '../src/providers/copilot/ACPClient.js';
 import { runCli } from './platform.js';
 import { projectsRoot, serverConfigDir } from './config.js';
 import { LIVE_QUERIES, queryAcpConfigModels } from './modelCatalog/liveQuery.js';
+import { describeModel } from './modelCatalog/index.js';
+import { spawnAgent, killTree } from './agentSpawn.js';
+import { getConversationId, setConversationId, clearConversationId } from '../src/conversationStore.js';
 import { onPath, commandInstalled } from './agents/commandInstalled.js';
 import * as agentProbe from './agents/probe.js';
 import { registerSessionType, unregisterSessionType, pluginSessionTypes, builtinDisplayNameLike } from '../../shared/config/sessionTypes.js';
@@ -77,7 +80,7 @@ import { BUILTIN_PLUGINS } from '../../shared/config/builtinPlugins.js';
 /** The major plugin API version. */
 export const PLUGIN_API_VERSION = 2;
 /** What this Clarity offers within that major; only ever added to. */
-export const PLUGIN_FEATURES = Object.freeze(['queryModels', 'detect', 'programs', 'launchOptions', 'pluginSettings', 'dispose', 'projectSettings', 'capabilities', 'questions']);
+export const PLUGIN_FEATURES = Object.freeze(['queryModels', 'detect', 'programs', 'launchOptions', 'pluginSettings', 'dispose', 'projectSettings', 'capabilities', 'questions', 'spawnAgent', 'clientMessages', 'ownConversation']);
 /** The operator's opt-in for plugin paths inside the projects root. */
 export const ALLOW_IN_PROJECTS_ROOT = 'CLARITY_ALLOW_PLUGINS_IN_PROJECTS_ROOT';
 
@@ -105,6 +108,10 @@ export function pluginContext(id) {
         onPath,
         commandInstalled,
         queryAcpConfigModels,
+        spawnAgent,
+        killTree,
+        describeModel,
+        ownConversation: { get: getConversationId, set: setConversationId, clear: clearConversationId },
         agentProbe: { ...agentProbe },
         log: (...args) => console.log(`[PLUGIN ${id}]`, ...args),
     };
@@ -176,7 +183,12 @@ function entryOf(from) {
     const pkg = path.join(from, 'package.json');
     if (fs.existsSync(pkg)) {
         const main = JSON.parse(fs.readFileSync(pkg, 'utf8')).main;
-        if (typeof main === 'string' && main) return path.join(from, main);
+        if (typeof main === 'string' && main) {
+            const entry = path.resolve(from, main);
+            // The plugin's path was checked; its "main" must not lead out of it.
+            if (!isInside(entry, from)) throw new Error(`its package.json "main" (${main}) is outside its folder`);
+            return entry;
+        }
     }
     return path.join(from, 'index.js');
 }
@@ -445,7 +457,7 @@ export async function loadPlugins({ paths = pluginPaths(), builtins = BUILTIN_PL
  * installed plugin that cannot make one now is reported and unloaded; a shipped
  * one throws.
  */
-export function createPluginProviders() {
+export async function createPluginProviders() {
     const providers = {};
     for (const [id, entry] of [...loaded]) {
         if (entry.handedOut || !entry.provider) {
@@ -455,10 +467,10 @@ export function createPluginProviders() {
             } catch (e) {
                 if (entry.builtin) throw new Error(`[PLUGINS] "${id}": ${e.message}`);
                 console.error(`[PLUGINS] Not loaded: "${id}" (${entry.from}): ${e.message}`);
-                unload(id, entry);
+                await unload(id, entry);
                 continue;
             }
-            retireProvider(id, entry.provider);
+            await retireProvider(id, entry.provider);
             entry.provider = fresh;
         }
         entry.handedOut = true;

@@ -170,5 +170,4 @@ export function agentUnavailableText(project) {
 }
 
 // Before anything renders: the types this browser has been told about before.
-try { localStorage.removeItem('clarity_plugin_session_types') } catch { /* blocked */ }
 apply(saved())

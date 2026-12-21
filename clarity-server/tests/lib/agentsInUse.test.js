@@ -9,7 +9,7 @@ import path from 'path';
 import os from 'os';
 import { versionIn, agentsInUse } from '../../lib/agents/inUse.js';
 import { loadPlugins } from '../../lib/plugins.js';
-import { findClaudeCli } from '../../src/DirectCliSessionManager.js';
+import { findClaudeCli } from '../../plugins/claude/cli.js';
 
 describe('what runs', () => {
     it("a version in each program's own words", () => {

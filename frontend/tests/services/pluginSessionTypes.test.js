@@ -48,18 +48,18 @@ it('forgets the types of servers no longer listed', () => {
 })
 
 it("controls follow each server's capabilities for a type, permissive when a server says nothing", () => {
-  rememberSessionTypes('server-a', [{ id: 'example-plugin', display_name: 'Example Plugin', transport: 'acp', capabilities: { images: false, modelChange: false } }], {
+  rememberSessionTypes('server-a', [{ id: 'example-plugin', display_name: 'Example Plugin', transport: 'acp', capabilities: { model_change: false } }], {
     url: 'http://home-server:3001',
-    capabilities: { 'example-plugin': { images: false, modelChange: false, questions: true }, copilot: {} },
+    capabilities: { 'example-plugin': { model_change: false, questions: true }, copilot: {} },
   })
-  expect(sessionCapabilities('example-plugin', 'http://home-server:3001')).toMatchObject({ images: false, modelChange: false, questions: true, cancel: true })
-  expect(sessionCapabilities('example-plugin', 'server-a')).toMatchObject({ images: false, questions: true })
+  expect(sessionCapabilities('example-plugin', 'http://home-server:3001')).toMatchObject({ model_change: false, questions: true, cancel: true })
+  expect(sessionCapabilities('example-plugin', 'server-a')).toMatchObject({ questions: true })
   // Known only from the type entry another server sent.
-  expect(sessionCapabilities('example-plugin', 'http://workstation:3001')).toMatchObject({ images: false, modelChange: false })
-  expect(sessionCapabilities('copilot', 'http://home-server:3001')).toMatchObject({ images: true, modelChange: true, effortChange: true, questions: false })
-  expect(sessionCapabilities('copilot', 'http://office-server:3001')).toMatchObject({ images: true, modelChange: true })
+  expect(sessionCapabilities('example-plugin', 'http://workstation:3001')).toMatchObject({ model_change: false })
+  expect(sessionCapabilities('copilot', 'http://home-server:3001')).toMatchObject({ model_change: true, effort_change: true, questions: false })
+  expect(sessionCapabilities('copilot', 'http://office-server:3001')).toMatchObject({ model_change: true })
 
   forgetOtherServers([])
-  expect(sessionCapabilities('copilot', 'http://home-server:3001').images).toBe(true)
+  expect(sessionCapabilities('copilot', 'http://home-server:3001').cancel).toBe(true)
   expect(JSON.parse(localStorage.getItem('clarity_session_capabilities_by_server'))).toEqual({})
 })

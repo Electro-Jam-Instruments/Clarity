@@ -263,7 +263,7 @@ export function defineGrokConnector(ctx) {
     endsOwnTurns: true,
     resumeByDefault: true,
     // Resume finds the prior session in ~/.grok/sessions (findSession), not by asking.
-    capabilities: { modelChange: true, effortChange: true, permissions: true, images: true, resume: true, listSessions: false, cancel: true },
+    capabilities: { model_change: true, effort_change: true, permissions: true, resume: true, list_sessions: false, cancel: true },
 
     /**
      * options.command (binary override), options.agentArgs (extra raw flags),
@@ -329,7 +329,7 @@ export function defineGrokConnector(ctx) {
 
     /** True when ~/.grok/sessions has a prior chat for this folder (Resume in the UI). */
     hasResumableSession(workingDir) {
-      return !!findMostRecentGrokSession(workingDir);
+      return !!this.findSession(workingDir);
     },
 
     /**

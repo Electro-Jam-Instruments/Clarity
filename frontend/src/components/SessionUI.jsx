@@ -146,7 +146,6 @@ export function SessionUI({
   currentEffort = null,
   onEffortChange = null,   // provided (Claude) → renders the EffortSwitcher
   // What the agent's sessions can do (shared/config/capabilities.js).
-  allowImages = true,      // false → images cannot be pasted or dropped into the prompt
   canStop = true,          // false → no Stop button (the agent cannot cancel a turn)
   canChangeModel = true,   // false → no model switcher
   // agent. onProviderChange absent → no agent submenu.
@@ -361,7 +360,6 @@ export function SessionUI({
             onSendAndKeep={() => send(false)}
             onStop={onStop}
             isStreaming={isBusy}
-            allowImages={allowImages}
             // The box is NAMED for what its grey text shows - the model - so
             // Tab into it says which agent you are talking to (Brett, 2026-10-30).
             ariaLabel={loading && sessionName ? LOAD_WORDS.compose(sessionName) : (modelWords || askLabel)}

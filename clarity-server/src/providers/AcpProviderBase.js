@@ -22,7 +22,7 @@
  * teardown. What differs per agent is a CONNECTOR (`options.connector`), a
  * plain object a plugin supplies (docs/plugins.md):
  *   - createClient(options, session) → an ACPClient-shaped client
- *   - optional hooks: startOptions, agentDir, prepare, configure, findSession,
+ *   - optional hooks: startOptions, agentDir, prepare, configure, findSession, findOwnSession,
  *     startupError, hasResumableSession, isUserEcho, onNotification, dispose
  *   - plain fields: source, logPrefix, usageClosesMessage, endsOwnTurns,
  *     resumeByDefault, capabilities
@@ -226,8 +226,14 @@ class AcpProviderBase extends EventEmitter {
 
     const session = this._createSessionState(sessionId, workingDir, null, options.project_id ?? null);
     const view = this._sessionView(session);
-    const shouldResume = this.capabilities.resume && options.continue !== false &&
+    const wantsResume = this.capabilities.resume &&
       (options.resume === true || (!!connector.resumeByDefault && options.resume !== false));
+    // A PROJECT THAT MAY NOT RESUME THE FOLDER'S LATEST (continue: false) shares
+    // its folder: the latest conversation there can be another project's. It
+    // resumes only the conversation it ran itself, for an agent whose connector
+    // can name it (findOwnSession); any other starts fresh.
+    const ownOnly = options.continue === false;
+    const shouldResume = wantsResume && (!ownOnly || typeof connector.findOwnSession === 'function');
     const agentDir = connector.agentDir?.(options, workingDir) || workingDir;
 
     try {
@@ -247,7 +253,9 @@ class AcpProviderBase extends EventEmitter {
     };
 
     try {
-      const prior = shouldResume && connector.findSession ? (await connector.findSession(agentDir, view)) || null : undefined;
+      const prior = !shouldResume ? undefined
+        : ownOnly ? (await connector.findOwnSession(agentDir, view, options)) || null
+          : connector.findSession ? (await connector.findSession(agentDir, view)) || null : undefined;
       const extra = connector.startOptions ? (await connector.startOptions(options, view)) || {} : {};
       const init = await client.start({ ...extra, cwd: workingDir, pass: options.pass });
       alive();
@@ -365,13 +373,6 @@ class AcpProviderBase extends EventEmitter {
    */
   async sendPrompt(sessionId, prompt, { client_message_id: clientMessageId = null } = {}) {
     const session = this._getSession(sessionId);
-
-    // An agent that takes text only is never sent an image (the page hides
-    // image paste for it too; this covers any other sender).
-    if (!this.capabilities.images && Array.isArray(prompt) && prompt.some(b => b?.type === 'image')) {
-      this._log('PROMPT', 'images dropped: this agent takes text only', { session_id: sessionId });
-      prompt = prompt.filter(b => b?.type !== 'image');
-    }
 
     // AN OPEN QUESTION TAKES THE NEXT MESSAGE as its answer, at once: the turn
     // that asked is waiting for it, so it cannot queue behind that turn.
@@ -492,7 +493,7 @@ class AcpProviderBase extends EventEmitter {
    */
   async setEffort(sessionId, effort) {
     const session = this.sessions.get(sessionId);
-    if (!this.capabilities.effortChange) return false;
+    if (!this.capabilities.effort_change) return false;
     if (!session?.client || !session.acp_session_id) return false;
 
     try {
@@ -783,7 +784,7 @@ class AcpProviderBase extends EventEmitter {
     }
     if (shouldResume) {
       const canList = !!initResult?.agentCapabilities?.sessionCapabilities?.list &&
-        this.capabilities.listSessions && typeof client.listSessions === 'function';
+        this.capabilities.list_sessions && typeof client.listSessions === 'function';
       if (!canLoad || !canList) {
         this._log('RESUME', 'agent cannot load/list sessions — starting fresh', { session_id: sessionId, canLoad, canList });
       } else {
@@ -972,11 +973,6 @@ class AcpProviderBase extends EventEmitter {
     this.emit('session-ended', payload);
   }
 
-  /** resolveCommand (exported), for code that still calls it on the provider. */
-  _resolveCommandOverride(options, defaultCommand) {
-    return resolveCommand(options, defaultCommand);
-  }
-
   /**
    * Wait for the prior queued turn to settle, then verify the session survived.
    * Returns early if the session ends first. Mirrors the old poll's error
@@ -1109,14 +1105,19 @@ class AcpProviderBase extends EventEmitter {
 
       const stopReason = result?.stopReason || 'end_turn';
       const isCancelled = stopReason === 'cancelled';
+      // An agent that sums up its own turn (_meta.clarity.summary: Claude Code's
+      // result says it) is taken at its word, with what it reports of the turn.
+      const own = result?._meta?.clarity || {};
       const summary = isCancelled
         ? 'Stopped'
-        : ((session.lastAssistantText || '').trim() || (session.compactTurn ? 'Conversation compacted' : 'Completed'));
+        : ((typeof own.summary === 'string' && own.summary.trim()) || (session.lastAssistantText || '').trim() ||
+          (session.compactTurn ? 'Conversation compacted' : 'Completed'));
       const resultMsg = buildSessionResultMessage({
         stop_reason: stopReason,
         usage: session.lastUsage || null,
         summary,
-        source: this.source
+        source: this.source,
+        extra_metadata: own.metadata
       });
       this._pushHistory(session, resultMsg);
       // The turn is over: drop the output of commands that already finished.
@@ -1276,6 +1277,43 @@ class AcpProviderBase extends EventEmitter {
     this.emit('session-output', { session_id: session.id, event: msg });
   }
 
+  /**
+   * One message from the agent: an echo of the prompt is dropped, a resume's
+   * replay is kept as history, anything else is published (_publish).
+   */
+  _take(session, msg) {
+    // Skip agent user_message_chunk echoes — already recorded and sent to
+    // every client in sendPrompt. Prevents double user lines.
+    if (msg.secondary_type === 'user_text' || msg.message_type === 'USER:user_text') {
+      const text = String(msg.text_content || msg.content || '').trim();
+      // Provider-specific echo filter first (e.g. Grok's oversized/resume blobs)
+      if (this._filterUserEcho(session, msg, text)) {
+        return;
+      }
+      // The agent echoes the just-sent prompt back as user_message_chunk(s).
+      // We already recorded it and sent it to every client (sendPrompt),
+      // so every echo of it is redundant. Grok splits the
+      // echo PER CONTENT BLOCK, so match the whole prompt AND its
+      // blocks/lines AND empty (image) fragments — not just the joined whole.
+      if (this._matchesRecordedUserPrompt(session, text)) {
+        this._log('EVENT', `skipping duplicate user_message_chunk`, { sid: session.id, len: text.length });
+        return;
+      }
+    }
+
+    // A RESUME's REPLAY is history, not news (2026-10-23). session/load makes
+    // the agent replay the whole prior conversation; sent out live, every old
+    // message was added to the open transcript again and read aloud ("it gives
+    // ALL the old info"). Kept as history here; the start-session answer hands
+    // it to the client, which shows it in place of what it had.
+    if (session.client.replaying) {
+      this._bufferEvent(session, { ...msg, is_history: true });
+      return;
+    }
+
+    this._publish(session, msg);
+  }
+
   _attachClientHandlers(session) {
     const { client } = session;
 
@@ -1328,37 +1366,19 @@ class AcpProviderBase extends EventEmitter {
       if (this.source && this.source !== DEFAULT_SOURCE) {
         messages = withSource(messages, this.source);
       }
-      for (const msg of messages) {
-        // Skip agent user_message_chunk echoes — already recorded and sent to
-        // every client in sendPrompt. Prevents double user lines.
-        if (msg.secondary_type === 'user_text' || msg.message_type === 'USER:user_text') {
-          const text = String(msg.text_content || msg.content || '').trim();
-          // Provider-specific echo filter first (e.g. Grok's oversized/resume blobs)
-          if (this._filterUserEcho(session, msg, text)) {
-            continue;
-          }
-          // The agent echoes the just-sent prompt back as user_message_chunk(s).
-          // We already recorded it and sent it to every client (sendPrompt),
-          // so every echo of it is redundant. Grok splits the
-          // echo PER CONTENT BLOCK, so match the whole prompt AND its
-          // blocks/lines AND empty (image) fragments — not just the joined whole.
-          if (this._matchesRecordedUserPrompt(session, text)) {
-            this._log('EVENT', `skipping duplicate user_message_chunk`, { sid: session.id, len: text.length });
-            continue;
-          }
-        }
+      for (const msg of messages) this._take(session, msg);
+    });
 
-        // A RESUME's REPLAY is history, not news (2026-10-23). session/load makes
-        // the agent replay the whole prior conversation; sent out live, every old
-        // message was added to the open transcript again and read aloud ("it gives
-        // ALL the old info"). Kept as history here; the start-session answer hands
-        // it to the client, which shows it in place of what it had.
-        if (client.replaying) {
-          this._bufferEvent(session, { ...msg, is_history: true });
-          continue;
-        }
-
-        this._publish(session, msg);
+    // A CLIENT THAT NORMALIZES ITS OWN OUTPUT (Claude Code: its stream-json is
+    // made into Clarity's messages by shared/utils/messageNormalizer.js, the
+    // same messages its sessions have always shown) sends them as they are.
+    // They go the one way every agent's messages go (_take).
+    // Each is whole, so its text or thought is its own last piece (is_final), as
+    // a streamed one's is when it closes (_closeStream).
+    client.on('messages', (messages) => {
+      for (const msg of Array.isArray(messages) ? messages : []) {
+        const said = msg.secondary_type === 'assistant_text' || msg.secondary_type === 'thinking';
+        this._take(session, said ? { ...msg, metadata: { ...msg.metadata, is_final: true } } : msg);
       }
     });
 

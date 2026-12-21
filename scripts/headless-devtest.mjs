@@ -159,7 +159,7 @@
 //          in use is not reloaded and says the new version is ready, once (no claude)
 //   pairask  "Ask to pair" and the approve dialog (TODO 023, stage 3): a device
 //          asks; on a paired page with half-typed text in a session's editor
-//          the modal opens at once, focus on its text, the text kept; the requester
+//          the modal opens at once, focus on Deny, the text kept; the requester
 //          cannot approve itself; approve pairs it; a request waits out 5
 //          minutes and expires; "1 of 2", decided elsewhere, Escape denies; the
 //          rate limit after a deny (fake CLI; ~6 minutes)
@@ -7251,7 +7251,7 @@ async function updateInUseCheck() {
  * network address.
  *   1. Device B asks: focus on "Your code" (three pairs, 10 to 99). On A the
  *      modal opens at once - "Pairing request 1 of 1, for <name>", the plan's
- *      text, B's code, focus on that text, nothing said - and the typed text stays.
+ *      text, B's code, focus on Deny, nothing said - and the typed text stays.
  *      B cannot approve itself. A approves: the dialog closes, focus is back in
  *      the editor with its text, "Approved Pixel 8." said once; B hears
  *      "Paired with <name>." and the app loads.
@@ -7259,7 +7259,7 @@ async function updateInUseCheck() {
  *      dialog says "This request expired." with focus on Close; D's "Ask to
  *      pair" says "Your last request expired after 5 minutes."
  *   3. D asks again and C asks: "1 of 2". On B (now paired) the same dialog.
- *      A denies D: "2 of 2", focus on C's text; B's says D was denied on A,
+ *      A denies D: "2 of 2", focus on Deny again; B's says D was denied on A,
  *      focus on Close. Escape on A denies C: closed, focus back in the editor,
  *      "Denied Spare laptop." once. D: focus on "Ask to pair", "Your last
  *      request was denied."; C hears "denied" on its socket.
@@ -7326,7 +7326,7 @@ async function pairAskCheck() {
   const bCode = await waitUntil(async () => ((await focusedOn(b)) === 'input: Your code' ? codeOn(b) : null), 10000)
   const bCodeWords = await describedBy(b)
   const aDialog = await waitUntil(() => dialogName(page), 10000)
-  const aFocus = await waitUntil(async () => { const f = await focusedOn(page); return /^span: /.test(f) ? f : null }, 5000) || await focusedOn(page)
+  const aFocus = await waitUntil(async () => { const f = await focusedOn(page); return /^button: Deny$/.test(f) ? f : null }, 5000) || await focusedOn(page)
   const aEditorWhileOpen = await page.evaluate(`(${EDITOR} || {}).innerText || ''`)
   const saidOnOpen = (await saidOn(page)).slice(fromA)
   const waiting = (await (await fetch('http://127.0.0.1:3002/api/auth/pair-requests', { headers: auth })).json()).requests || []
@@ -7375,7 +7375,7 @@ async function pairAskCheck() {
   fromA = (await saidOn(page)).length
   await clickNamed(page, 'Deny', { within: '[role=dialog]' })
   const second = await waitUntil(async () => { const n = await dialogName(page); return /2 of 2/.test(n?.name || '') ? n : null }, 10000)
-  const secondFocus = await waitUntil(async () => { const f = await focusedOn(page); return /^span: /.test(f) ? f : null }, 5000) || await focusedOn(page)
+  const secondFocus = await waitUntil(async () => { const f = await focusedOn(page); return /^button: Deny$/.test(f) ? f : null }, 5000) || await focusedOn(page)
   const bElsewhere = await waitUntil(async () => ((await focusedOn(b)) === 'button: Close' ? describedBy(b) : null), 10000)
   await press(page, 'Escape', 'Escape', 27)
   const DENIED = 'Denied Spare laptop.'
@@ -7402,7 +7402,7 @@ async function pairAskCheck() {
     codeInPairs: pairsOk(bCode) && /The request lasts 5 minutes, until \d{1,2}:\d{2} (am|pm)\./.test(bCodeWords || ''),
     dialogAtOnce: aDialog?.name === `Pairing request 1 of 1, for ${NAME}` &&
       aDialog?.text === `Pixel 8, from ${aDialog?.text.match(/^Pixel 8, from (127\.\d+\.\d+\.\d+),/)?.[1]}, wants to pair. Code ${bCode}. Check that the new device shows the same code. If you didn't just ask, deny it. It expires at ${aDialog?.text.match(/expires at (.*)\.$/)?.[1]}.`,
-    focusOnText: /^span: /.test(aFocus),
+    focusOnDeny: /^button: Deny$/.test(aFocus),
     nothingSaidOnOpen: saidOnOpen.length === 0,
     typedTextStays: typedFirst.text.includes(TYPED) && aEditorWhileOpen.includes(TYPED),
     requesterCannotApprove: selfApprove === 401,
@@ -7411,7 +7411,7 @@ async function pairAskCheck() {
     requesterPaired: approved.bHeard === 1 && !!bRow,
     expiry: aExpired === 'This request expired.' && dExpired === 'Your last request expired after 5 minutes.' && expiredAfter >= 295 && expiredAfter <= 330,
     oneOfTwo: two?.name === `Pairing request 1 of 2, for ${NAME}` && /^Desk PC, from /.test(two?.text || '') && !!twoOnB,
-    nextOnText: second?.name === `Pairing request 2 of 2, for ${NAME}` && (second?.text || '').startsWith(`Spare laptop, from ${ip}, wants to pair.`) && /^span: /.test(secondFocus),
+    nextOnDeny: second?.name === `Pairing request 2 of 2, for ${NAME}` && (second?.text || '').startsWith(`Spare laptop, from ${ip}, wants to pair.`) && /^button: Deny$/.test(secondFocus),
     decidedElsewhere: /^Desk PC was denied on .+\.$/.test(bElsewhere || ''),
     escapeDenies: denied.dialogs === 0 && denied.editor.focused && denied.editor.text.includes(TYPED) && denied.said.length === 1 && denied.said[0] === DENIED,
     requesterDenied: cAsked.status === 200 && cDenied?.decision === 'denied' && dDenied === 'Your last request was denied.',
@@ -7688,7 +7688,7 @@ async function joinAskCheck() {
 
   // 2. A's page: the approve dialog for a server.
   const aDialog = await waitUntil(() => dialogName(page), 10000)
-  const aFocus = await waitUntil(async () => { const f = await focusedOn(page); return /^span: /.test(f) ? f : null }, 5000) || await focusedOn(page)
+  const aFocus = await waitUntil(async () => { const f = await focusedOn(page); return /^button: Deny$/.test(f) ? f : null }, 5000) || await focusedOn(page)
   const saidOnOpen = (await saidOn(page)).slice(fromA)
   await clickNamed(page, 'Approve', { within: '[role=dialog]' })
   const APPROVED = `${D.id} joined the group. You approved it on ${A.id}.`   // rc16 item 5: the page that approved a join
@@ -7740,7 +7740,7 @@ async function joinAskCheck() {
     codeFromA: /^[1-9]\d [1-9]\d [1-9]\d$/.test(dCode || '') && new RegExp(`^Asked ${A.id}\\. Any device paired with ${A.id}'s group can approve it\\. Code: ${dCode}\\. The request lasts 5 minutes, until \\d{1,2}:\\d{2} (am|pm)\\.$`).test(dCodeWords || ''),
     approveDialog: aDialog?.name === `Join request 1 of 1, for ${A.id}` &&
       new RegExp(`^A server named ${D.id}, from 127\\.0\\.0\\.1, wants to join\\. Code ${dCode}\\. Approving also pairs the browser that asked\\. It expires at \\d{1,2}:\\d{2} (am|pm)\\.$`).test(aDialog?.text || '') &&
-      /^span: /.test(aFocus) && saidOnOpen.length === 0,
+      /^button: Deny$/.test(aFocus) && saidOnOpen.length === 0,
     approvedSaidOnce: aSaid.filter(t => t === APPROVED).length === 1,
     joinedFocus: dJoined.includes(JOINED),
     joiningBrowserPaired: dOnA?.ok === true && dOnA.key_name === 'WORKSTATION Edge' && dOnD?.ok === true && dOnD.key_id === dOnA.key_id,
@@ -7753,6 +7753,96 @@ async function joinAskCheck() {
   }
   say('  ' + JSON.stringify(checks))
   say('JOINASK RESULT: ' + (Object.values(checks).every(Boolean) ? 'PASS' : 'FAIL'))
+}
+
+/**
+ * UNLOCKEDLINK (issue #64): two UNLOCKED servers link, asked and approved, the
+ * way a person does it - and from then on keep each other's addresses.
+ * Since 0.8.22 unlocked servers shared nothing; a server set up later was
+ * known to the others by the one name typed, and when that name stopped
+ * resolving no page could reach it. Here, on scratch servers at 127.0.0.2 and
+ * 127.0.0.3 (each states its own address):
+ *   - on A's page, Settings > Servers, Add server with B's address: it says
+ *     B was asked to link, and where to approve it;
+ *   - the approve dialog opens on B's own page (another device - B takes
+ *     pages only from itself and the servers it lists, and A is not one yet):
+ *     "Link request 1 of 1, for B", its text, focus on Deny, never
+ *     Approve; nothing said as it opens;
+ *   - Approve: "Approved A." once;
+ *   - both linked: A lists B linked; B lists A, linked, at A's own address,
+ *     though no one added A on B;
+ *   - they share: neither has a problem sharing with the other.
+ */
+async function unlockedLinkCheck() {
+  buildApp()
+  const PORT = 3002
+  const A = { id: 'ul-a', host: '127.0.0.2' }, B = { id: 'ul-b', host: '127.0.0.3' }
+  for (const s of [A, B]) {
+    s.base = `http://${s.host}:${PORT}`; s.root = path.join(ROOT, `unlockedlink-root-${s.id}`)
+    fs.rmSync(s.root, { recursive: true, force: true }); fs.mkdirSync(s.root, { recursive: true })
+    fs.writeFileSync(path.join(s.root, 'projects.json'), JSON.stringify({ version: '1.0', projects: [] }))
+  }
+  const start = (s, name) => scratchServer(name, PORT, { id: s.id, host: s.host, profile: path.join(ROOT, `unlockedlink-profile-${s.id}`), root: s.root, envLines: ['CLARITY_ACCESS=unlocked'],
+    extraEnv: { CLARITY_ALLOW_INSECURE_BIND: '1' } })   // 127.0.0.2/.3 are loopback, but not 127.0.0.1
+  A.srv = await start(A, 'server')
+  B.srv = await start(B, 'server-b')
+  const fleetOf = async (s) => (await fetch(`${s.base}/api/fleet`)).json()
+  const dialogName = (p) => p.evaluate("(() => { const d = [...document.querySelectorAll('[role=dialog]')].pop(); if (!d) return null; const t = (id) => (document.getElementById(id) || {}).textContent || ''; return JSON.stringify({ name: (d.getAttribute('aria-labelledby') || '').split(' ').map(t).join(' ').trim(), text: (d.getAttribute('aria-describedby') || '').split(' ').map(t).join(' ').trim() }) })()").then(v => v ? JSON.parse(v) : null)
+
+  const page = await startEdge()
+  await page.send('Page.enable')
+  await recordSpeech(page)
+  await page.send('Page.navigate', { url: `${A.base}/` })
+  await waitUntil(async () => /, connected/.test(await serverRowLabel(page, A.id) || ''), 30000)
+  const bPage = await otherDevicePage('ul-b Edge')
+  await bPage.send('Page.navigate', { url: `${B.base}/` })
+  await waitUntil(async () => /, connected/.test(await serverRowLabel(bPage, B.id) || ''), 30000)
+  say(`  A's page: ${await serverRowLabel(page, A.id)}; B's page: ${await serverRowLabel(bPage, B.id)}`)
+
+  // 1. Add server, with B's address, as a person does.
+  await openSettingsTab(page, 'Servers')
+  const typed = await page.evaluate("(() => { const i = document.querySelector('input[aria-label=\"Add a server by any of its addresses\"]'); if (!i) return false; i.focus(); return true })()")
+  if (typed) await page.send('Input.insertText', { text: B.base })
+  let from = (await saidOn(page)).length
+  await clickNamed(page, 'Add server')
+  const ASKED = `Added ${B.id}. Asked ${B.id} to link; approve it on ${B.id}'s page.`
+  const heardAsked = await waitUntil(async () => (await heardTimes(page, ASKED, from)) > 0, 15000)
+  say(`  1. field found: ${typed}; heard "${ASKED}": ${!!heardAsked}`)
+
+  // 2. B's approve dialog, on B's own page.
+  from = (await saidOn(bPage)).length
+  const dialog = await waitUntil(() => dialogName(bPage), 20000)
+  const focus = await waitUntil(async () => { const f = await focusedOn(bPage); return /^button: Deny$/.test(f) ? f : null }, 5000) || await focusedOn(bPage)
+  const saidOnOpen = (await saidOn(bPage)).slice(from)
+  say(`  2. dialog ${JSON.stringify(dialog)}; focus ${focus}; said as it opened ${JSON.stringify(saidOnOpen)}`)
+
+  // 3. Approve.
+  await clickNamed(bPage, 'Approve', { within: '[role=dialog]' })
+  const APPROVED = `Approved ${A.id}.`
+  const heardApproved = await waitUntil(async () => (await heardTimes(bPage, APPROVED, from)) > 0, 10000)
+
+  // 4. Linked both ways, and sharing.
+  const linked = await waitUntil(async () => {
+    const a = await fleetOf(A), b = await fleetOf(B)
+    const bOnA = (a.servers || []).find(s => s.server_id === B.id), aOnB = (b.servers || []).find(s => s.server_id === A.id)
+    const clear = !a.sync_problems?.[B.id] && !a.sync_problems?.[A.id] && !b.sync_problems?.[A.id] && !b.sync_problems?.[B.id]
+    return bOnA?.linked && aOnB?.linked && aOnB.addresses.includes(A.base) && clear ? { bOnA, aOnB } : null
+  }, 30000)
+  const lists = { a: await fleetOf(A), b: await fleetOf(B) }
+  say(`  3. heard "${APPROVED}": ${!!heardApproved}; 4. A: ${JSON.stringify((lists.a.servers || []).map(s => [s.server_id, s.linked || false, s.addresses]))} problems ${JSON.stringify(lists.a.sync_problems)}; B: ${JSON.stringify((lists.b.servers || []).map(s => [s.server_id, s.linked || false, s.addresses]))} problems ${JSON.stringify(lists.b.sync_problems)}`)
+  const said = await saidOn(bPage)
+  page.close(); bPage.close()
+
+  const checks = {
+    addSaysAsked: !!heardAsked,
+    approveDialog: dialog?.name === `Link request 1 of 1, for ${B.id}` &&
+      new RegExp(`^A server named ${A.id}, from 127\\.0\\.0\\.1, wants to link with this server\\. Linked servers keep each other's addresses up to date\\. If you didn't just add it, deny it\\. It expires at \\d{1,2}:\\d{2} (am|pm)\\.$`).test(dialog?.text || '') &&
+      /^button: Deny$/.test(focus) && saidOnOpen.length === 0,
+    approvedSaidOnce: said.filter(t => t === APPROVED).length === 1,
+    linkedBothWays: !!linked
+  }
+  say('  ' + JSON.stringify(checks))
+  say('UNLOCKEDLINK RESULT: ' + (Object.values(checks).every(Boolean) ? 'PASS' : 'FAIL'))
 }
 
 /**
@@ -12811,6 +12901,8 @@ try {
     await reconnectCheck()
   } else if (mode === 'fleet') {
     await fleetCheck()
+  } else if (mode === 'unlockedlink') {
+    await unlockedLinkCheck()
   } else if (mode === 'checks') {
     await backlogChecks()
   } else if (mode === 'appearance') {

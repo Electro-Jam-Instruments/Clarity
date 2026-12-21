@@ -596,6 +596,15 @@ export function pairDevice({ device = {}, name = null, address = null, paired_ho
 }
 
 /** Tell every paired page (TODO 023, 7.12). Telling pages never fails what it tells of. */
+/**
+ * WHO HEARS tellPages, set at every start, locked or not: an unlocked server
+ * has no keys, but its pages still decide its link requests (issue #64).
+ */
+export function setPagesBroadcast({ server_id = null, broadcast } = {}) {
+    state.server_id = server_id;
+    if (typeof broadcast === 'function') state.broadcast = broadcast;
+}
+
 export function tellPages(event, payload) {
     try { state.broadcast(event, { server_id: state.server_id, ...payload }); } catch { /* the step stands */ }
 }

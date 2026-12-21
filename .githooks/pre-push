@@ -1,0 +1,6 @@
+#!/bin/sh
+# Before every push: the full gate, npm run verify (a few minutes). Set up by
+# scripts/install-hooks.mjs. Never skip it with --no-verify.
+# A server's own settings in the shell would point the suites at it.
+unset SERVER_PORT HTTPS_PORT CLARITY_ROLE CLARITY_SERVICE_NAME PROJECTS_ROOT
+exec npm run verify

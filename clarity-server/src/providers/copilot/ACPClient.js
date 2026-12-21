@@ -6,8 +6,7 @@
  * Emits streaming events (session/update notifications) via callbacks.
  */
 
-import { spawnCli, killTree } from '../../../lib/platform.js';
-import { deliverPass, LAUNCH as PASS_LAUNCH } from '../../../lib/sessionPass.js';
+import { spawnAgent, killTree } from '../../../lib/agentSpawn.js';
 import { EventEmitter } from 'events';
 import { logLevelAtLeast } from '../../logLevel.js';
 
@@ -109,25 +108,8 @@ class ACPClient extends EventEmitter {
     // and GITHUB_TOKEN stay stripped: they are this server's git-push credential.
     // A PASS (lib/sessionPass.js), when Clarity to Clarity control is on: a
     // fourth pipe only this agent's processes inherit, behind a cmd.exe.
-    const pass = options.pass || null;
-    const spawnOpts = {
-      stdio: pass ? ['pipe', 'pipe', 'pipe', 'pipe'] : ['pipe', 'pipe', 'pipe'],
-      ...(pass ? PASS_LAUNCH : {}),
-      // CLAUDECODE stripped so nested Claude tools don't mis-detect parent.
-      // options.env merges on top (e.g. Grok unsets GROK_SANDBOX for full FS/network).
-      env: {
-        ...process.env,
-        CLAUDECODE: undefined,
-        GH_TOKEN: undefined,
-        GITHUB_TOKEN: undefined,
-        ...(options.env || {})
-      },
-    };
-
-    if (options.cwd) {
-      spawnOpts.cwd = options.cwd;
-    }
-
+    const env = { GH_TOKEN: undefined, GITHUB_TOKEN: undefined, ...(options.env || {}) };
+    // options.env merges on top (e.g. Grok unsets GROK_SANDBOX for full FS/network).
     // No --resume flag needed: resume is handled via session/load RPC after initialization
     const args = this.commandArgs;
 
@@ -135,14 +117,13 @@ class ACPClient extends EventEmitter {
 
     return new Promise((resolve, reject) => {
       try {
-        this.process = spawnCli(this.command, args, spawnOpts);
+        this.process = spawnAgent(this.command, args, { cwd: options.cwd, env, pass: options.pass || null });
       } catch (err) {
         this.state = 'error';
         reject(new Error(`Failed to spawn gh process: ${err.message}`));
         return;
       }
 
-      deliverPass(this.process, pass);
       this.process.stdout.setEncoding('utf-8');
       this.process.stderr.setEncoding('utf-8');
       this._stderrTail = '';

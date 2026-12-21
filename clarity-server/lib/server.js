@@ -26,7 +26,7 @@ import { meantForMiddleware, meantForSocketGuard } from './meantFor.js';
 import clientLogRouter, { setViewRequester } from './routes/clientLog.js';
 import logLevelRouter from './routes/logLevel.js';
 import updateRouter, { readLastUpdateResult, lastUpdateLine, setUpdateBroadcaster, currentUpdateState } from './routes/update.js';
-import { createLockedAuthRouter } from './routes/authKeys.js';
+import { createLockedAuthRouter, createRequestDecisionRouter } from './routes/authKeys.js';
 import fleetRouter from './routes/fleet.js';
 import { createSecurityRouter } from './routes/security.js';
 import { createSessionControlRouter } from './routes/sessionControl.js';
@@ -40,8 +40,8 @@ import { initActivity, trackClient } from './activity.js';
 import { checkCurrentLink, installLayout, codeDir, oldLayoutLine } from './installLayout.js';
 import { ExitCode } from './exitCodes.js';
 import { writeAgentsInUse } from './agents/inUse.js';
-import { buildCatalog, offeredModel, onCatalogAsked, refreshCatalogSources, reportSavedModelsNotOffered, whenAgentAsked, whenLiveQueriesSettled } from './modelCatalog/index.js';
-import { initFleet, requestSync, syncOnClientConnect, standAlone, sendToPeer, listChanged } from './fleet.js';
+import { buildCatalog, describeModel, offeredModel, onCatalogAsked, refreshCatalogSources, reportSavedModelsNotOffered, whenAgentAsked, whenLiveQueriesSettled } from './modelCatalog/index.js';
+import { initFleet, requestSync, syncOnClientConnect, standAlone, sendToPeer, listChanged, linkApproved } from './fleet.js';
 import { initAllowedOrigins, refreshAllowedOrigins, corsOptions, allowedOriginsNow } from './allowedOrigins.js';
 import { requestDiscovery, stopLooking } from './tailnetDiscovery.js';
 import os from 'os';
@@ -60,7 +60,7 @@ import { initSessionRecord, takeRecordedSessions, recordSessionStarted, recordSe
 import { createAuthMiddleware, createSocketAuthGuard, takesPartInSet, bodyReaders } from './auth.js';
 import { initAccess, isLocked } from './access.js';
 import { watchLockedSockets, onSetChange, setPeerSend, setNode, activeMembers, awayServers, ownIdentity, nextCounter, requestCount } from './authKeys.js';
-import { attachPairRequestSockets, waitingRequests } from './pairRequests.js';
+import { attachPairRequestSockets, waitingRequests, handleLinkApprovals } from './pairRequests.js';
 import { watchListeners, relisten, listeningHost, hostFor, listenOf } from './listen.js';
 import { initUsage } from './keyUsage.js';
 import { initControlLog } from './controlLog.js';
@@ -156,7 +156,9 @@ function createApp(config) {
     // A locked server's key routes and its joins (TODO 023, 7.6). An unlocked
     // server has no keys, so none of them exists there (404).
     const lockedAuthRouter = express.Router().use(createLockedAuthRouter({ port: config.serverPort, bindHost: config.bindHost }), createJoinRouter());
-    app.use((req, res, next) => (isLocked() ? lockedAuthRouter(req, res, next) : next()));
+    // An unlocked server has one of them: deciding a waiting request - its links (issue #64).
+    const decisionRouter = createRequestDecisionRouter();
+    app.use((req, res, next) => (isLocked() ? lockedAuthRouter(req, res, next) : decisionRouter(req, res, next)));
     app.use(fleetRouter);       // the shared server list, one entry per identity (017)
     app.use(createSecurityRouter({ port: config.serverPort }));   // a locked server's settings (TODO 023)
     app.use(createSessionControlRouter());   // Clarity to Clarity control (TODO 023, 4.5)
@@ -277,6 +279,7 @@ export async function startServer(config = {}) {
         selfId: serverIdentity().server_id,
         selfName: serverIdentity().server_name,
         selfRole: getServerRole(),
+        locked: () => isLocked(),           // an unlocked server links and shares (issue #64)
         // THE ADDRESSES THIS SERVER LISTENS ON:
         // from where it is bound right now, and its https port only when HTTPS
         // runs (lib/serverIdentity.js). Never localhost or 127.0.0.1. Asked
@@ -301,6 +304,8 @@ export async function startServer(config = {}) {
             io?.to('global-broadcast').emit('fleet-changed', { servers });
         }
     });
+    // AN APPROVED LINK REQUEST links the asking server (issue #64).
+    handleLinkApprovals(linkApproved);
     // THE SET'S WAY OUT (identity step 2): every message of the set is one signed
     // call through the fleet's transport. A temporary run shares nothing.
     if (!isTemporaryRun()) setPeerSend(sendToPeer, { addresses: () => machineAddresses(finalConfig.serverPort, httpsEnabled ? finalConfig.httpsPort : null, listeningHost() || finalConfig.bindHost) });
@@ -354,16 +359,7 @@ export async function startServer(config = {}) {
     // (The direct subprocess manager is the only session manager.)
     sessionManager = new DirectCliSessionManager();
     // Model ids in the words the app shows - from the model catalog.
-    sessionManager.describeModel = (id) => {
-        if (!id) return null;
-        try {
-            for (const entry of Object.values(buildCatalog()?.agents || {})) {
-                const m = (entry?.models || []).find(x => x.id === id);
-                if (m) return m.short_name || m.name || id;
-            }
-        } catch { /* the id itself */ }
-        return id;
-    };
+    sessionManager.describeModel = describeModel;
 
     // Create HTTPS server if enabled and certs exist
     if (finalConfig.https !== false) {  // 'auto' or true
@@ -419,11 +415,10 @@ export async function startServer(config = {}) {
         if (restoreNotice) socket.emit('sessions-restored', restoreNotice);
         // Whether this server has the Kokoro voice: each page learns it as it connects.
         socket.emit('kokoro-voice-state', kokoroStatus());
-        // A paired page that connects while pairing requests wait opens the approve dialog for each (5.6).
-        if (isLocked()) {
-            const waiting = waitingRequests();
-            for (const r of waiting) socket.emit('pair-request', { server_id: serverIdentity().server_id, ...r, waiting: waiting.length });
-        }
+        // A page that connects while requests wait opens the approve dialog for each (5.6): a
+        // locked server's pairings and joins, an unlocked one's links (issue #64).
+        const waiting = waitingRequests();
+        for (const r of waiting) socket.emit('pair-request', { server_id: serverIdentity().server_id, ...r, waiting: waiting.length });
     });
 
     // The key check on the Socket.IO handshake (none on an unlocked server), for
@@ -453,7 +448,7 @@ export async function startServer(config = {}) {
     acpProviders = {
         // Agents from plugins (lib/plugins.js), shipped (Copilot, Codex) and
         // installed, keyed by session type.
-        ...createPluginProviders(),
+        ...(await createPluginProviders()),
     };
     attachUnifiedHandlers(io, acpProviders);
     initActivity({ sessionManager, acpProviders });

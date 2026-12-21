@@ -39,7 +39,7 @@ npm run verify
 
 It runs these steps one after another, and stops at the first failure:
 
-1. The private-details guard, `scripts/private-guard.mjs --check`. It checks that no tracked file holds private names, paths or keys.
+1. The private-details guard, `scripts/private-guard.mjs --check`. It checks that no file git tracks, or would commit, holds private names, paths or keys. New files count before they are added.
 2. The docs rules, `scripts/docs-rules.mjs`. It checks the topics the docs keep in one place, the name of the session list, and issue links.
 3. The decision gate, `scripts/decision-gate.mjs`. It checks that nothing the owner hears or sees has changed without the owner's approval. See [The decision gate](#the-decision-gate).
 4. The `clarity-server` test suite, in Jest. On Windows it also runs the self-tests of the installer, the updater and the service setup. Those are PowerShell, so on other systems they skip themselves and say so.
@@ -47,6 +47,13 @@ It runs these steps one after another, and stops at the first failure:
 6. The web app's production build. This step also fails on a build warning that names a source file, even when the build finishes.
 
 It passes when it exits with code 0.
+
+Git runs these checks for you. `npm run setup` and `npm run verify` point git at the hooks in `.githooks`:
+
+- Every commit runs the first three steps, which take a few seconds. A finding stops the commit.
+- Every push runs `npm run verify`. A failure stops the push.
+
+Never skip them with `--no-verify`.
 
 Each server test file gets its own empty profile folder, from `clarity-server/tests/fixtures/jestScratchProfile.js`. No server test reads or writes your real `~\.clarity-server`, `%APPDATA%` or `%LOCALAPPDATA%`.
 

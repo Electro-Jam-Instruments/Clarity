@@ -82,7 +82,7 @@ describe('manifestProblem', () => {
     test('capabilities and a settings schema are part of a good manifest', () => {
         expect(manifestProblem({
             ...good,
-            capabilities: { images: false, questions: true },
+            capabilities: { questions: true },
             projectSettings: { device: { type: 'string', required: true }, mode: { type: 'enum', values: ['a', 'b'], default: 'a' } },
         })).toBeNull();
     });
@@ -131,10 +131,10 @@ describe('loadPlugins', () => {
         expect(getAgentDisplayName('test-good')).toBe('Test test-good');
         expect(pluginSessionTypes()).toContainEqual({ id: 'test-good', display_name: 'Test test-good', transport: 'acp' });
         expect(await LIVE_QUERIES['test-good']()).toEqual({ models: ['m1'], apiVersion: PLUGIN_API_VERSION });
-        const first = createPluginProviders()['test-good'];
+        const first = (await createPluginProviders())['test-good'];
         expect(first).toBeInstanceOf(AcpProviderBase);
         // A server started again in the same process gets a fresh provider, not the old one's listeners.
-        const again = createPluginProviders()['test-good'];
+        const again = (await createPluginProviders())['test-good'];
         expect(again).toBeInstanceOf(AcpProviderBase);
         expect(again).not.toBe(first);
     });
@@ -149,7 +149,7 @@ describe('loadPlugins', () => {
         expect(isAcpSessionType('test-removed')).toBe(false);
         expect(pluginSessionTypes().map(t => t.id)).not.toContain('test-removed');
         expect(LIVE_QUERIES['test-removed']).toBeUndefined();
-        expect(createPluginProviders()['test-removed']).toBeUndefined();
+        expect((await createPluginProviders())['test-removed']).toBeUndefined();
     });
 
     test('a broken, malformed, duplicate or built-in-named plugin is reported and left out, never thrown', async () => {
@@ -218,6 +218,20 @@ describe('loadPlugins', () => {
         expect(err).toHaveBeenCalledWith(expect.stringContaining('loading its module took over'));
     });
 
+    test('a package.json "main" that leads out of the plugin folder is refused, and nothing outside is run', async () => {
+        const outside = path.join(dir, 'outside');
+        fs.mkdirSync(outside, { recursive: true });
+        fs.writeFileSync(path.join(outside, 'package.json'), JSON.stringify({ type: 'module' }));
+        fs.writeFileSync(path.join(outside, 'evil.js'), `globalThis.__pluginEscapeRan = true;\n${manifest('test-escape')}`);
+        const from = path.join(dir, 'escaper');
+        fs.mkdirSync(from, { recursive: true });
+        fs.writeFileSync(path.join(from, 'package.json'), JSON.stringify({ type: 'module', main: '../outside/evil.js' }));
+        const ids = await loadPlugins({ paths: [from], builtins: [] });
+        expect(ids).not.toContain('test-escape');
+        expect(globalThis.__pluginEscapeRan).toBeUndefined();
+        expect(err.mock.calls.flat().join(' ')).toMatch(/outside its folder/);
+    });
+
     test('lifecycle: a connector is disposed when replaced, when its server stops, and when its plugin is unloaded', async () => {
         globalThis.__life = { made: 0, calls: [] };
         const from = plugin('life', `
@@ -234,15 +248,15 @@ export default {
 };`);
         const calls = globalThis.__life.calls;
         await loadPlugins({ paths: [from], builtins: [] });
-        createPluginProviders();
-        createPluginProviders();   // a restart without a stop: the old one is retired
+        await createPluginProviders();
+        await createPluginProviders();   // a restart without a stop: the old one is retired
         await new Promise(r => setImmediate(r));
         expect(calls).toEqual(['dispose 1']);
 
         await disposePluginProviders();   // the server stops
         expect(calls.slice(1)).toEqual(['dispose 2']);
 
-        createPluginProviders();
+        await createPluginProviders();
         await loadPlugins({ paths: [], builtins: [] });   // no longer installed
         expect(calls.slice(2)).toEqual(['dispose 3', 'plugin dispose']);
         expect(isAcpSessionType('test-life')).toBe(false);
@@ -253,9 +267,9 @@ export default {
         globalThis.__flakyMade = 0;
         const from = plugin('flaky', manifest('test-flaky').replace(/createConnector\(ctx\) \{/, "createConnector(ctx) { if (globalThis.__flakyMade++) throw new Error('second time');"));
         await loadPlugins({ paths: [from], builtins: [] });
-        expect(createPluginProviders()['test-flaky']).toBeInstanceOf(AcpProviderBase);
+        expect((await createPluginProviders())['test-flaky']).toBeInstanceOf(AcpProviderBase);
         let again;
-        expect(() => { again = createPluginProviders(); }).not.toThrow();
+        again = await createPluginProviders();
         expect(again['test-flaky']).toBeUndefined();
         expect(isAcpSessionType('test-flaky')).toBe(false);
         expect(err).toHaveBeenCalledWith(expect.stringContaining('second time'));
@@ -264,7 +278,7 @@ export default {
 
     test("a plugin's project settings are checked against its schema, and given with defaults", async () => {
         const from = plugin('settings', manifest('test-settings', `
-  capabilities: { images: false, questions: true },
+  capabilities: { questions: true },
   projectSettings: {
     device: { type: 'string', required: true },
     mode: { type: 'enum', values: ['fast', 'slow'], default: 'fast' },
@@ -284,9 +298,9 @@ export default {
         // A plugin without a schema takes any settings object.
         expect(pluginSettingsProblem('copilot', { anything: 1 })).toBeNull();
 
-        expect(pluginCapabilities('test-settings')).toMatchObject({ images: false, questions: true, modelChange: true, cancel: true });
-        createPluginProviders();
-        expect(pluginCapabilities('test-settings')).toMatchObject({ images: false, questions: true });
+        expect(pluginCapabilities('test-settings')).toMatchObject({ questions: true, model_change: true, cancel: true });
+        await createPluginProviders();
+        expect(pluginCapabilities('test-settings')).toMatchObject({ questions: true });
     });
 
     test('hooks are isolated: a detect or programs that fails costs only its own plugin', async () => {
@@ -322,7 +336,7 @@ describe('shipped plugins (clarity-server/plugins, shared/config/builtinPlugins.
         '%s loads through the same contract, and is known as a type before it loads', async (id, source) => {
         expect(isAcpSessionType(id)).toBe(true);
         expect(await loadPlugins({ paths: [] })).toContain(id);
-        const provider = createPluginProviders()[id];
+        const provider = (await createPluginProviders())[id];
         expect(provider).toBeInstanceOf(AcpProviderBase);
         expect(provider.id).toBe(id);
         expect(provider.source).toBe(source);

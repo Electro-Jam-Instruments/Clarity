@@ -202,12 +202,13 @@ async function startAcpSession(providers, { project_id, acpType, working_dir: wo
   claimFolder(workingDir, { session_id: sessionId, project_id });
   if (onSessionId) onSessionId(sessionId);
 
-  // resume + projects.json continue (default true): inject prior history
+  // continue: false (projects.json) - resume only the project's own
+  // conversation, never the folder's latest (AcpProviderBase.startSession).
   const continueEnabled = launch.continue !== false;
   const takes = pluginLaunchOptions(acpType);
   const startOpts = {
     project_id, // the session records its project so it can be found by it
-    resume: !!resume && continueEnabled,
+    resume: !!resume,
     continue: continueEnabled,
     // The project's saved model and effort only (2026-10-29) - see
     // resolveLaunchParams in handlers.js.

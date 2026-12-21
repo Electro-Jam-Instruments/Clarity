@@ -82,11 +82,15 @@ Home networks often hand out addresses that change over time. Clarity copes with
 - **If another computer takes over an old address,** for example the router gives laptop's old address to a different machine, laptop keeps its own row, and is found again at its other addresses, without you reloading the page.
 - **A computer where Clarity was installed again** shows as its new install, not as a stranger. It needs to join the group again.
 
-### Unlocked servers: listed by hand
+### Unlocked servers: added by hand, then linked
 
-An unlocked server doesn't use pairing, so it can't be in a group. Instead, each page uses every server in its list, and you look after that list yourself:
+An unlocked server doesn't use pairing, so it can't be in a group. Instead, each page uses every server in its list, and you add servers to that list yourself. Two unlocked servers can link, so they keep each other's addresses up to date:
 
 - **To add a server:** in Settings, Servers, type any of its addresses, such as `laptop:3001`, and press "Add server".
+- **Adding an unlocked server also asks it to link.** Its pages show a link request: approve it there. Nothing links by itself.
+- **Linked servers share addresses.** Each tells the other the addresses it has, such as its name and its address on each network it is on. A server also passes on the addresses it holds for the servers it lists, and the other keeps one only if it answers there as that same server. So when one address stops working, the page has others to try.
+- **Sharing never adds a server.** A new server comes into a list only when someone adds it. A removed server stays removed.
+- **To link servers already in each other's list:** add the server again, by any of its addresses.
 - **To remove a server:** press Remove on it. It comes off the list on every device.
 - **A page opened at `localhost`** on one of the listed computers can use the other listed servers too.
 

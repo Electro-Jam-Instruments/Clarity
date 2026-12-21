@@ -26,44 +26,11 @@
  *            session opened; Grok: `grok models` - clarity-server/plugins/<id>)
  */
 
-import { commandInstalled } from './commandInstalled.js';
-import { findClaudeCli } from '../../src/DirectCliSessionManager.js';
-import { pluginDetectors } from '../plugins.js';
-import { run, keySet, isMissing, USING_KEY, MISSING, UNAUTHENTICATED, READY } from './probe.js';
+import claudePlugin from '../../plugins/claude/index.js';
+import { pluginDetectors, pluginContext } from '../plugins.js';
+import { MISSING, UNAUTHENTICATED, READY } from './probe.js';
 
 export { MISSING, UNAUTHENTICATED, READY };
-
-/**
- * Claude Code — `claude auth status --json`.
- * Reports loggedIn plus the plan, which is worth surfacing: "max" vs "pro"
- * changes what a user should expect from the same machine.
- *
- * THE PROGRAM A SESSION STARTS (findClaudeCli, so CLAUDE_CMD_PATH counts), looked
- * for first: asking a different `claude` than the one sessions run could call
- * Claude Code missing on a machine that runs it, or present where it is not.
- */
-async function detectClaude() {
-    const command = findClaudeCli();
-    if (!(await commandInstalled(command))) return { state: MISSING, detail: 'Claude Code is not installed' };
-    const { ok, stdout, error } = await run(command, ['auth', 'status', '--json'], process.env);
-    if (!ok && isMissing(error)) return { state: MISSING, detail: 'Claude Code is not installed' };
-    if (keySet('ANTHROPIC_API_KEY')) return { state: READY, detail: USING_KEY };
-
-    try {
-        const status = JSON.parse(stdout);
-        if (!status.loggedIn) return { state: UNAUTHENTICATED, detail: 'Run `claude auth login`' };
-        return {
-            state: READY,
-            detail: status.subscriptionType ? `signed in (${status.subscriptionType})` : 'signed in',
-            account: status.email || null
-        };
-    } catch {
-        // It ran but said something unparseable — installed, state unknown. Do
-        // not claim "not signed in" on a parse failure; that sends someone to
-        // fix an auth problem they may not have.
-        return { state: ok ? READY : UNAUTHENTICATED, detail: 'auth status could not be read' };
-    }
-}
 
 /**
  * A plugin's own probe. One that throws, or answers without a known state, is
@@ -91,7 +58,7 @@ export async function detectAgents(context = {}) {
     const reached = new Set(context.reachable || []);
     const plugins = pluginDetectors();
     const [claude, ...fromPlugins] = await Promise.all([
-        detectClaude(),
+        claudePlugin.detect(pluginContext('claude')),
         ...plugins.map(({ id, detect }) => detectWithPlugin(id, detect, { reachable: reached.has(id) }))
     ]);
     const map = { claude };

@@ -56,7 +56,7 @@ const example = {
   id: 'example',
   displayName: 'Example Agent',
   transport: 'acp',
-  capabilities: { questions: true, images: false },
+  capabilities: { questions: true },
   createConnector(ctx) {
     return { createClient: () => new ctx.ACPClient({}) };
   },

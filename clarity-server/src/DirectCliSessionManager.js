@@ -24,7 +24,7 @@ import { spawnCli, killTree } from '../lib/platform.js'
 import fs from 'fs'
 import path from 'path'
 import readline from 'readline'
-import { ultracodeSettingsPath } from './ultracodeSettings.js'
+import { findClaudeCli, ultracodeSettingsPath } from '../plugins/claude/cli.js'
 import { getConversationId, setConversationId, clearConversationId } from './conversationStore.js'
 import { createMachine } from '../../shared/lifecycle/machine.js'
 import { capKept, clearKept, historyPage } from '../lib/historyCap.js'
@@ -55,27 +55,6 @@ export function formatCrashTime(date) {
   const time = date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
   const day = date.toLocaleDateString('en-US', { month: 'long', day: 'numeric' })
   return `${time} on ${day}`
-}
-
-/**
- * The Claude program a session is started with - THE one lookup (sessions, and
- * GET /api/agents/in-use, which the agents' updater reads so it updates exactly
- * this copy). CLAUDE_CMD_PATH overrides everything (also used by tests).
- */
-export function findClaudeCli(env = process.env) {
-  if (env.CLAUDE_CMD_PATH) return env.CLAUDE_CMD_PATH
-  if (process.platform === 'win32') {
-    const paths = [
-      path.join(env.USERPROFILE || '', '.local', 'bin', 'claude.exe'),
-      path.join(env.LOCALAPPDATA || '', 'bin', 'claude.exe'),
-      path.join(env.APPDATA || '', 'npm', 'claude.cmd'),
-    ]
-    for (const p of paths) {
-      if (fs.existsSync(p)) return p
-    }
-    return path.join(env.APPDATA || '', 'npm', 'claude.cmd')
-  }
-  return 'claude'
 }
 
 class DirectCliSessionManager extends EventEmitter {

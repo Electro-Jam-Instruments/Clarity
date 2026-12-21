@@ -817,7 +817,6 @@ const PromptEditor = memo(forwardRef(function PromptEditor(
     onStop,
     isStreaming = false,
     // false: images cannot be pasted or dropped in (the agent takes none).
-    allowImages = true,
     ariaLabel = "Ask me anything",
     onHeightChange,
     editorId = null,
@@ -912,7 +911,7 @@ const PromptEditor = memo(forwardRef(function PromptEditor(
         <EmojisPlugin />
         <EmojiPickerPlugin emojiDataLoader={emojiDataLoader} />
         <ImagesPlugin />
-        {allowImages && <DragDropPastePlugin defaultMaxWidth={150} />}
+        <DragDropPastePlugin defaultMaxWidth={150} />
         <EditorRefPlugin
           editorRef={ref}
           onSend={onSend}

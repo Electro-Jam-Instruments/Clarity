@@ -3,7 +3,7 @@ import { SessionUI } from './SessionUI'
 import { resetForNewTurn } from '../services/liveRegion'
 import { DEFAULT_EFFORT, describeModelEffort } from '../../../shared/config/effort.js'
 import { getModelShortName } from '../services/modelCatalog.js'
-import { processContentBlocksForSend, splitContentBlocksBySize, withoutImages } from '../utils/ImageHelper.js'
+import { processContentBlocksForSend, splitContentBlocksBySize } from '../utils/ImageHelper.js'
 import { useUnifiedSession } from '../hooks/useUnifiedSession'
 import { useSessionView } from '../hooks/useSessionView'
 import { getVoiceCategoryForMessage } from '../../../shared/config/voiceMapping.js'
@@ -348,12 +348,6 @@ export const CopilotSessionUI = forwardRef(({
     // Copilot's ACP agent advertises the `image` prompt capability.
     let rawContent = promptRef.current?.getContentWithImages?.()
     if (rawContent == null) rawContent = promptRef.current?.getMarkdown()
-    // An agent that takes no images is sent the text alone, and told so.
-    if (Array.isArray(rawContent) && !caps.images) {
-      const textOnly = withoutImages(rawContent)
-      if (textOnly !== rawContent) announceToScreenReader(`${getAgentDisplayName(sessionType)} does not take images; sending the text only.`)
-      rawContent = textOnly
-    }
 
     const isEmpty = typeof rawContent === 'string'
       ? !rawContent?.trim()
@@ -413,8 +407,9 @@ export const CopilotSessionUI = forwardRef(({
 
     const ensureSession = async () => {
       // Already have a live ACP session — the server queues a send during a turn.
-      // Its name unknown here, it is asked for: a start would replace it.
-      if ((sessionState === 'ready' || sessionState === 'streaming') && await joinRunning()) {
+      // Its name unknown here, it is asked for. Never a start: that would replace it.
+      if (sessionState === 'ready' || sessionState === 'streaming') {
+        await joinRunning()
         return
       }
       // SENT WHILE DISCONNECTED: come back first; a session still running takes
@@ -422,7 +417,7 @@ export const CopilotSessionUI = forwardRef(({
       if (sessionState === 'disconnected') {
         const back = await reconnect()
         if (!back.success) throw new Error(back.error)
-        if (back.running && await joinRunning()) return
+        if (back.running) { await joinRunning(); return }
       }
       // Coalesce concurrent first-sends into one startSession
       if (!startingSessionRef.current) {
@@ -621,8 +616,7 @@ export const CopilotSessionUI = forwardRef(({
       currentModel={currentModel}
       savedModel={savedModel}
       currentEffort={currentEffort}
-      onEffortChange={caps.effortChange || !hasLiveSession ? handleEffortSwitch : null}
-      allowImages={caps.images}
+      onEffortChange={caps.effort_change || !hasLiveSession ? handleEffortSwitch : null}
       canStop={caps.cancel}
       announceToScreenReader={announceToScreenReader}
       announceProgress={announceProgress}
@@ -632,7 +626,7 @@ export const CopilotSessionUI = forwardRef(({
       onToggleSubagents={view.handleToggleSubagents}
       onToggleThinking={view.handleToggleThinking}
       onModelChange={handleModelSwitch}
-      canChangeModel={caps.modelChange || !hasLiveSession}
+      canChangeModel={caps.model_change || !hasLiveSession}
       onScrollComplete={() => setShouldScrollToTop(false)}
       onEditorHeightChange={view.setEditorHeight}
     />

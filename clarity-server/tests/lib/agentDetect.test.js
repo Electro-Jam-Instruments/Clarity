@@ -37,7 +37,8 @@ jest.unstable_mockModule('../../lib/platform.js', () => ({
 const refreshCatalogSources = jest.fn(async () => {});
 jest.unstable_mockModule('../../lib/modelCatalog/index.js', () => ({
     whenLiveQueriesSettled: jest.fn(async () => ({})),
-    refreshCatalogSources
+    refreshCatalogSources,
+    describeModel: (id) => id
 }));
 
 const { detectAgents, MISSING, READY, UNAUTHENTICATED } = await import('../../lib/agents/detect.js');

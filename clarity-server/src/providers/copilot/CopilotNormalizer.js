@@ -610,7 +610,8 @@ export function buildSessionResultMessage({
   stop_reason: stopReason = 'end_turn',
   usage = null,
   summary = 'Completed',
-  source = 'copilot-cli'
+  source = 'copilot-cli',
+  extra_metadata: extraMetadata = null
 } = {}) {
   return createMessage({
     type: 'session_result',
@@ -627,7 +628,8 @@ export function buildSessionResultMessage({
       session_complete: true,
       is_final_result: true,
       stop_reason: stopReason,
-      usage
+      usage,
+      ...(extraMetadata && typeof extraMetadata === 'object' ? extraMetadata : {})
     }
   });
 }

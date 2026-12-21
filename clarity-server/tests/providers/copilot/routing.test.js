@@ -95,7 +95,7 @@ describe('Server wiring - CopilotProvider integration', () => {
     expect(serverContent).toContain("import { attachUnifiedHandlers, resumeAcpSession } from './socket/unified-handlers.js'");
 
     // Check instantiation.
-    expect(serverContent).toContain('...createPluginProviders()');
+    expect(serverContent).toContain('...(await createPluginProviders())');
 
     // FENCE UPDATED DELIBERATELY (2026-09-07, 017 C2): attachUnifiedHandlers took
     // positional providers — `(io, copilotProvider, grokProvider)` — which made a

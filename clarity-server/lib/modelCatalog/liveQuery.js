@@ -44,7 +44,7 @@ import path from 'path';
 import ACPClient from '../../src/providers/copilot/ACPClient.js';
 import { commandInstalled } from '../agents/commandInstalled.js';
 import { spawnCli, runCli, killTree } from '../platform.js';
-import { findClaudeCli } from '../../src/DirectCliSessionManager.js';
+import { findClaudeCli } from '../../plugins/claude/cli.js';
 import { CONTEXT_200K_SUFFIX, plainModelName, sizedModelName, splitContextSuffix } from '../../../shared/config/modelContext.js';
 
 /** "This agent offers nothing here, and this is why." */

@@ -5,7 +5,8 @@
 //   GET    /api/fleet                         the servers, one per identity
 //   GET    /api/fleet/status                  each one's state as this server sees it
 //   GET    /api/fleet/probe?server_id=        one listed server's /health, for a page CORS stops
-//   POST   /api/fleet/servers   {address}     add a server by ANY of its addresses
+//   POST   /api/fleet/servers   {address, link?}   add a server by ANY of its addresses; `link`
+//                                             (a person's Add server) also asks an unlocked one to link
 //   GET    /api/fleet/servers/:server_id/removal   what removing it would do: the dialog's lists
 //   DELETE /api/fleet/servers/:server_id  {how, drop, also, expect}   remove it everywhere - a MEMBER
 //                                             by a fresh set (identity step 2), started here, its
@@ -16,6 +17,11 @@
 //   POST   /api/fleet/leave                   this server leaves its set
 //   POST   /api/fleet/sync      {entries, set}   a server's signed exchange of the set and the list
 //   POST   /api/fleet/set       {type, ...}      every other message of the set (lib/serverSet.js)
+//   POST   /api/fleet/link-requests   {server_id, server_name, addresses}   an unlocked server asks
+//                                             this unlocked one to link (issue #64); its pages decide
+//   POST   /api/fleet/link-requests/:request_id/collect  {request_secret}   the asking server waits for the decision
+//   POST   /api/fleet/link-requests/:request_id/cancel   {request_secret}
+//   POST   /api/fleet/share     {server_id, server_name, addresses, servers}   a linked server shares (issue #64)
 //
 // On a locked server, changing the fleet needs a device key - not a session
 // pass or a member's signed request: otherwise anyone who could reach a server
@@ -27,7 +33,8 @@
 
 import express from 'express';
 import { requireKey, takesPartInSet } from '../auth.js';
-import { listFleet, removedFleet, fleetSyncProblems, addServerByAddress, removeServer, FleetError, fleetStatus, probeServer, checkAddress, fleetEntries, takeEntries, listChanged } from '../fleet.js';
+import { listFleet, removedFleet, fleetSyncProblems, addServerByAddress, removeServer, FleetError, fleetStatus, probeServer, checkAddress, fleetEntries, takeEntries, listChanged, checkLinkAsk, takeShare } from '../fleet.js';
+import { askToLink, collectJoin, cancelJoin } from '../pairRequests.js';
 import { memberById, awayServers, removalPreview, startRemoval, finishRemoval, approveServer, forgetServer, leaveSet, setStanding, setNode } from '../authKeys.js';
 import { isLocked } from '../access.js';
 import { getCurrentVersion } from '../update-checker.js';
@@ -86,7 +93,8 @@ router.post('/api/fleet/servers/:server_id/check-address', async (req, res) => {
 });
 
 router.post('/api/fleet/servers', keyed, async (req, res) => {
-    try { res.json({ ok: true, ...(await addServerByAddress((req.body || {}).address)) }); } catch (e) { fail(res, e); }
+    // `link`: a person's Add server - two unlocked servers are also asked to link (issue #64).
+    try { res.json({ ok: true, ...(await addServerByAddress((req.body || {}).address, { link: (req.body || {}).link === true })) }); } catch (e) { fail(res, e); }
 });
 
 // WHAT REMOVING A SERVER WOULD DO, for the dialog (identity step 2): a member,
@@ -193,5 +201,20 @@ router.post('/api/fleet/set', async (req, res) => {
     const answer = await setAnswer(req, res, req.body);
     if (answer !== undefined) res.json({ ok: true, set: answer });
 });
+
+// UNLOCKED SERVERS LINK (issue #64). An unlocked server checks no key: these
+// are open as the rest of it is. A locked server refuses them (checkLinkAsk, takeShare).
+const answered = (fn) => async (req, res) => {
+    try { res.json({ ok: true, ...(await fn(req)) }); } catch (e) {
+        const status = Number.isInteger(e.status) ? e.status : 500;
+        if (status === 500) console.error(`[FLEET] ${e.message}`);
+        res.status(status).json({ ok: false, error: e.message, ...(e.reason ? { reason: e.reason } : {}), ...(e.retry_after ? { retry_after: e.retry_after } : {}) });
+    }
+};
+const secretOf = (req) => (typeof req.body?.request_secret === 'string' ? req.body.request_secret : '');
+router.post('/api/fleet/link-requests', answered((req) => askToLink(checkLinkAsk(req.body || {}), req.ip)));
+router.post('/api/fleet/link-requests/:request_id/collect', answered((req) => collectJoin(req.params.request_id, secretOf(req), 'link')));
+router.post('/api/fleet/link-requests/:request_id/cancel', answered((req) => cancelJoin(req.params.request_id, secretOf(req), 'link')));
+router.post('/api/fleet/share', answered((req) => takeShare(req.body || {})));
 
 export default router;

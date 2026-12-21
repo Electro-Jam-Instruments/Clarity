@@ -29,7 +29,7 @@ export function defineCopilotConnector(ctx) {
   return {
     source: 'copilot-cli',
     logPrefix: 'CP',
-    capabilities: { modelChange: true, effortChange: true, permissions: true, images: true, resume: true, listSessions: true, cancel: true },
+    capabilities: { model_change: true, effort_change: true, permissions: true, resume: true, list_sessions: true, cancel: true },
 
     /**
      * options.command overrides the binary (string, or [binary, ...prefixArgs]);

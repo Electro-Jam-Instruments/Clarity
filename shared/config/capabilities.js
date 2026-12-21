@@ -5,12 +5,11 @@
 // (docs/plugins.md); missing names take these defaults.
 
 export const CAPABILITY_DEFAULTS = Object.freeze({
-  modelChange: true,    // the model can be changed while a session runs
-  effortChange: true,   // the reasoning effort can be changed while a session runs
+  model_change: true,    // the model can be changed while a session runs
+  effort_change: true,   // the reasoning effort can be changed while a session runs
   permissions: true,    // the agent asks permission for tools (Clarity answers)
-  images: true,         // prompts may carry images
   resume: true,         // a previous conversation can be resumed
-  listSessions: true,   // the agent can list its sessions (resume asks it)
+  list_sessions: true,   // the agent can list its sessions (resume asks it)
   cancel: true,         // a running turn can be cancelled
   questions: false      // the agent can ask a question; the next message answers it
 });

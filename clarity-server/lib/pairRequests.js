@@ -29,6 +29,13 @@
 // separately; the same approve dialog decides them. The requester is a server,
 // not a page: it waits for its answer on POST .../collect, which answers when
 // the request is decided - the decision is the signal, not a timer.
+//
+// LINK REQUESTS (issue #64) are the same requests with kind "link": an UNLOCKED
+// server asks another unlocked server to link, so the two keep each other's
+// addresses up to date (lib/fleet.js). Asked like a join, decided in the same
+// dialog on the asked server's pages, collected the same way; approved, the
+// two are linked (lib/fleet.js linkApproved). An unlocked server has no keys,
+// so any page of it may decide.
 
 import crypto from 'crypto';
 import { isLocked } from './access.js';
@@ -52,6 +59,7 @@ const denies = new Map();     // "<kind> <address>" -> [time of each deny, last 
 const made = new Map();       // kind -> [time of each request, last hour]
 let ns = null;
 let onJoinApproved = null;    // lib/joins.js: (server, how) => what the joining server collects
+let onLinkApproved = null;    // lib/fleet.js: (server) => what the linking server collects
 
 /** The server's own record of a step nobody called a route for (an expiry). */
 const SERVER = { key_name: null, device_id: null, device_name: null, address: null, origin: null, app: false };
@@ -66,6 +74,8 @@ function newCode() {
 }
 
 const isWaiting = (r) => !r.decided;
+const WHAT = { device: 'Pairing', server: 'Join', link: 'Link' };
+const FROM_A_SERVER = new Set(['server', 'link']);   // asked by a server, which collects its answer
 
 /** Decided requests whose answer the requester never collected go once their time is up (no timer). */
 function prune(now = Date.now()) {
@@ -113,19 +123,19 @@ function makeRequest(kind, { name, device_id, address, server = null, replaces_k
     const now = Date.now();
     prune(now);
     const addr = cleanAddress(address) || 'unknown';
-    const what = kind === 'server' ? 'Join' : 'Pairing';
+    const what = WHAT[kind];
     const retry = retryAfter(kind, addr, now);
     if (retry) {
         const retry_after = new Date(retry).toISOString();
         console.warn(`[AUTH] ${what} request from ${addr} "${name}" refused by the rate limit until ${retry_after}`);
-        const e = new AuthKeyError(429, `This server isn't taking requests from this ${kind === 'server' ? 'server' : 'device'} until ${retry_after}`);
+        const e = new AuthKeyError(429, `This server isn't taking requests from this ${FROM_A_SERVER.has(kind) ? 'server' : 'device'} until ${retry_after}`);
         e.reason = 'rate-limited';
         e.retry_after = retry_after;
         throw e;
     }
     const secret = randomKey();
     const r = {
-        request_id: (kind === 'server' ? 'jr-' : 'pr-') + crypto.randomBytes(8).toString('base64url'),
+        request_id: ({ device: 'pr-', server: 'jr-', link: 'lr-' })[kind] + crypto.randomBytes(8).toString('base64url'),
         secret_hash: hashKey(secret),
         kind, name, device_id, address: addr, server, replaces_key,
         code_spoken: newCode(),
@@ -165,16 +175,29 @@ export function askToJoin(server, address = null, replaces_key = false) {
     return makeRequest('server', { name: cleanName(server.server_name, 'A server'), device_id: browser.device_id, address, server: { ...server, browser }, replaces_key });
 }
 
+/**
+ * An unlocked server asks this unlocked one to link (POST /api/fleet/link-requests, issue #64).
+ * @param {object} server  { server_id, server_name, addresses } as lib/fleet.js checked it
+ */
+export function askToLink(server, address = null) {
+    return makeRequest('link', { name: cleanName(server.server_name, 'A server'), device_id: null, address, server });
+}
+
+/** lib/fleet.js says what an approved link hands the asking server. */
+export function handleLinkApprovals(fn) {
+    onLinkApproved = fn;
+}
+
 /** lib/joins.js says what an approved join hands the joining server. */
 export function handleJoinApprovals(fn) {
     onJoinApproved = fn;
 }
 
-/** A join request, by its secret - or the 410 an unknown one, or a wrong secret, gets. */
-function joinRequest(request_id, request_secret) {
+/** A server's request (a join or a link), by its secret - or the 410 an unknown one, or a wrong secret, gets. */
+function serverRequest(request_id, request_secret, kind) {
     prune();
     const r = typeof request_id === 'string' ? requests.get(request_id) : undefined;
-    if (!r || r.kind !== 'server' || typeof request_secret !== 'string' || !tokensMatch(hashKey(request_secret), r.secret_hash)) {
+    if (!r || r.kind !== kind || typeof request_secret !== 'string' || !tokensMatch(hashKey(request_secret), r.secret_hash)) {
         const e = new AuthKeyError(410, 'This request is no longer waiting. It was decided, or it expired.');
         e.reason = 'request-unknown';
         throw e;
@@ -187,8 +210,8 @@ function joinRequest(request_id, request_secret) {
  * Answers when the request is decided - at once if it already is: approved
  * (with what it joins with, once), denied, expired or cancelled.
  */
-export function collectJoin(request_id, request_secret) {
-    const r = joinRequest(request_id, request_secret);
+export function collectJoin(request_id, request_secret, kind = 'server') {
+    const r = serverRequest(request_id, request_secret, kind);
     if (r.decided) {
         requests.delete(r.request_id);
         return Promise.resolve(r.decided);
@@ -196,9 +219,9 @@ export function collectJoin(request_id, request_secret) {
     return new Promise((resolve) => r.waiters.push(resolve));
 }
 
-/** The joining server withdraws its request (Escape on its page). */
-export function cancelJoin(request_id, request_secret) {
-    const r = joinRequest(request_id, request_secret);
+/** The joining (or linking) server withdraws its request (Escape on its page). */
+export function cancelJoin(request_id, request_secret, kind = 'server') {
+    const r = serverRequest(request_id, request_secret, kind);
     if (!r.decided) cancel(r.request_id);
     return {};
 }
@@ -217,14 +240,14 @@ function waitingOne(request_id) {
  * next connects, until the request's time is up), and every paired page hears it.
  */
 /** A join request names the server asking: a page says its joining once, whichever member tells it (rc16 item 4). */
-const joiner = (r) => (r.kind === 'server' ? { server_id: r.server?.server_id || null } : {});
+const joiner = (r) => (FROM_A_SERVER.has(r.kind) ? { server_id: r.server?.server_id || null } : {});
 
 function decide(r, forRequester, by = null, decision = forRequester?.decision || 'cancelled') {
     clearTimeout(r.timer);
     r.decided = forRequester;
     const room = `request:${r.request_id}`;
-    if (r.kind === 'server') {
-        // The joining server's collect, waiting now - or collecting later, until the request's time is up.
+    if (FROM_A_SERVER.has(r.kind)) {
+        // The joining (or linking) server's collect, waiting now - or collecting later, until the request's time is up.
         const waiters = r.waiters.splice(0);
         if (waiters.length || !forRequester) requests.delete(r.request_id);
         for (const w of waiters) w(forRequester || { decision: 'cancelled' });
@@ -235,7 +258,7 @@ function decide(r, forRequester, by = null, decision = forRequester?.decision ||
         requests.delete(r.request_id);
     }
     tellPages('pair-request-decided', {
-        request_id: r.request_id, decision, name: r.name, ...joiner(r),
+        request_id: r.request_id, kind: r.kind, decision, name: r.name, ...joiner(r),
         by: by ? { key_id: by.key_id, key_name: by.key_name } : null
     });
 }
@@ -247,6 +270,12 @@ function decide(r, forRequester, by = null, decision = forRequester?.decision ||
 export function approveRequest(request_id, approver) {
     const r = waitingOne(request_id);
     if (approver.device_id && approver.device_id === r.device_id) throw new AuthKeyError(403, "A device can't approve its own request.");
+    if (r.kind === 'link') {
+        const answer = onLinkApproved(r.server);
+        console.log(`[AUTH] Link request ${r.request_id} approved: "${r.name}" is linked`);
+        decide(r, answer, approver);
+        return { linked: { server_id: r.server.server_id, server_name: r.name } };
+    }
     if (r.kind === 'server') {
         let made;
         try {
@@ -272,7 +301,7 @@ export function denyRequest(request_id, approver) {
     const r = waitingOne(request_id);
     const at = `${r.kind} ${r.address}`;
     denies.set(at, [...(denies.get(at) || []), Date.now()]);
-    console.log(`[AUTH] Pairing request ${r.request_id} from "${r.name}" at ${r.address} denied by ${approver.key_id}`);
+    console.log(`[AUTH] ${WHAT[r.kind]} request ${r.request_id} from "${r.name}" at ${r.address} denied${approver.key_id ? ` by ${approver.key_id}` : ''}`);
     decide(r, { decision: 'denied' }, approver);
     return {};
 }

@@ -111,7 +111,7 @@ export function defineCodexConnector(ctx) {
     // usage report is Codex saying it has finished writing.
     usageClosesMessage: true,
     resumeByDefault: true,
-    capabilities: { modelChange: true, effortChange: true, permissions: true, images: true, resume: true, listSessions: true, cancel: true },
+    capabilities: { model_change: true, effort_change: true, permissions: true, resume: true, list_sessions: true, cancel: true },
 
     createClient(options, session) {
       const resolved = ctx.resolveCommand(options, DEFAULT_COMMAND);

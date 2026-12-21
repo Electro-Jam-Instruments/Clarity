@@ -12,7 +12,7 @@
 // Locked with the access file missing, damaged or unreadable: locked WITH NO
 // KEYS, and the log says how to recover. Never unlocked.
 
-import { initLocked, lockedAccess, saveListen } from './authKeys.js';
+import { initLocked, lockedAccess, saveListen, setPagesBroadcast } from './authKeys.js';
 import { AuthKeyError } from './keyStore.js';
 
 const state = { locked: false, ctx: null };
@@ -39,6 +39,7 @@ export function initAccess(ctx) {
     state.ctx = { broadcast: () => {}, ...ctx };
     const { start } = ctx;
     state.locked = !!start.locked;
+    setPagesBroadcast({ server_id: ctx.server_id, broadcast: state.ctx.broadcast });
     if (!state.locked) return;
     initLocked({ access: start.access, file: ctx.accessFile, damaged: !start.access && !!start.problem && start.problem !== 'missing', server_id: ctx.server_id, server_name: ctx.server_name, broadcast: state.ctx.broadcast });
     if (ctx.temporaryPort) {

@@ -48,7 +48,6 @@ function makeFakeIo() {
 
 // --- module boundary mocks (no real child process, no real socket server) ---
 jest.unstable_mockModule('../../src/DirectCliSessionManager.js', () => ({
-    findClaudeCli: jest.fn(() => 'claude'),
     default: jest.fn().mockImplementation(() => {
         sessionManagerInstance = {
             sessions: { s1: {}, s2: {} },
@@ -68,6 +67,7 @@ jest.unstable_mockModule('../../lib/plugins.js', () => ({
         grok: { stopAll: grokStopAll, on: jest.fn() },
     })),
     pluginDetectors: jest.fn(() => []),
+    pluginContext: jest.fn(() => ({})),
     pluginPrograms: jest.fn(async () => []),
     disposePluginProviders: jest.fn(async () => {}),
 }));
@@ -106,6 +106,7 @@ const reportSavedModelsMock = jest.fn(() => []);
 
 jest.unstable_mockModule('../../lib/modelCatalog/index.js', () => ({
     buildCatalog: jest.fn(() => ({ agents: {} })),
+    describeModel: (id) => id,
     offeredModel: jest.fn(() => null),
     onCatalogAsked: onCatalogAskedMock,
     reportSavedModelsNotOffered: reportSavedModelsMock,

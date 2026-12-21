@@ -42,6 +42,7 @@ import { initControlLog, __resetControlLogForTests } from '../../lib/controlLog.
 import { initFleet } from '../../lib/fleet.js';
 import { safeOn } from '../../lib/socket/safeOn.js';
 import DirectCliSessionManager from '../../src/DirectCliSessionManager.js';
+import { spawnAgent } from '../../lib/agentSpawn.js';
 import { unlocked, locked, record } from '../fixtures/accessState.js';
 
 const BRETT = 'b'.repeat(43);
@@ -179,6 +180,31 @@ describe('a pass is given only through a pipe', () => {
         for (const f of fs.readdirSync(dir)) expect(fs.readFileSync(path.join(dir, f), 'utf8')).not.toContain(issued.token.split('.').pop());
         // It ends with the process.
         expect(checkLocalPass(issued.token)).toBeNull();
+    });
+
+    itWin('every agent is started one way (spawnAgent): with a pass, a fourth pipe it is written to, never the environment or the arguments; without one, no fourth pipe', async () => {
+        await start({ session_control: true });
+        // A script file, as an agent is a program: a cmd.exe stands in front of a process given a pass.
+        const reader = path.join(dir, 'pass-reader.cjs');
+        fs.writeFileSync(reader, "const fs = require('fs'); let pipe = null; try { const b = Buffer.alloc(4096); const n = fs.readSync(3, b, 0, 4096, null); pipe = b.slice(0, n).toString(); } catch {} process.stdout.write(JSON.stringify({ pipe, env: JSON.stringify(process.env), argv: process.argv.join(' ') }));");
+        const shim = path.join(dir, 'agent.cmd');   // as claude.cmd is started
+        fs.writeFileSync(shim, `@node "${reader}" %*\r\n`);
+        const run = async (pass) => {
+            const child = spawnAgent(shim, [], { cwd: os.tmpdir(), pass });
+            let out = '';
+            child.stdout.on('data', d => { out += d; });
+            await new Promise(r => child.on('close', r));
+            return { child, seen: JSON.parse(out) };
+        };
+        const issued = issuePass({ session_id: 's-agent', project_id: 'gardenapp' });
+        const withPass = await run(issued);
+        expect(withPass.child.stdio).toHaveLength(4);
+        expect(issued.record.process_id).toBe(withPass.child.pid);   // written to its pipe (deliverPass)
+        expect(withPass.seen.env).not.toContain(issued.token);
+        expect(withPass.seen.argv).not.toContain(issued.token);
+        expect(JSON.parse(withPass.seen.env).CLAUDECODE).toBeUndefined();
+        const without = await run(null);
+        expect(without.child.stdio).toHaveLength(3);
     });
 
     itWin('a Claude session started with the switch on gets the pipe and a cmd.exe in front; with it off, neither', async () => {

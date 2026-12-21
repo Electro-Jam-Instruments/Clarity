@@ -22,9 +22,14 @@ import { spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
 import path from 'path';
+import { installHooks } from './install-hooks.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const isWin = process.platform === 'win32';
+
+// Every clone runs the checks by itself from here on: quick ones on commit,
+// this gate on push (.githooks).
+installHooks();
 
 // A FRESH CLONE HAS NO PACKAGES. Say so in one line, before any suite fails on
 // a missing module. (The repo root has no packages of its own.)

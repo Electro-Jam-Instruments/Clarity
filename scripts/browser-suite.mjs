@@ -85,6 +85,7 @@ export const CHECKS = [
   ['needspairing', '"This server needs pairing": Ask to pair, Check again, refused keys and links, a fresh link pairs; a second server paired from its row'],
   ['pairask', 'Ask to pair and the approve dialog: half-typed text kept, focus on the request text, no self-approval, expiry, "1 of 2", the rate limit'],
   ['joinask', 'a dev server joins a production set by name: the warning, the code, the approve dialog, its devices into the group both ways; a third server by a join link'],
+  ['unlockedlink', 'two unlocked servers link the way a person does it (issue #64): Add server says it asked, the other server\'s approve dialog with focus on its text, Approve said once, then both list each other linked and share'],
   ['c2c', 'Clarity to Clarity control: refused when off; restarts and cross-server sends logged and heard; a pass cannot pair or manage access'],
   ['clientlog', "a page's error reaches its locked server's log as a [CLIENT] error line, from another computer"],
   ['settings', "a project's saved model and effort start the CLI, whichever device starts it"],
@@ -122,7 +123,7 @@ export const MODES_BY_AREA = {
   'rail rows and their words - TreeView.jsx, railItems.js, sessionStatus.js, AppWithSidebar.jsx menus':
     ['railkeys', 'railtooltip', 'activesort', 'railpeek', 'groups', 'groupops', 'groupmenu', 'grouplook', 'focussteal', 'railnarrow', 'railsettle', 'subagents', 'addproject', 'menudialogs', 'projectstree', 'slowload', 'orderedload', 'slowlink', 'msgkeys', 'finalize-focus'],
   'keys, pairing and groups - serverKeys*.js, access.js, serverSet.js, fleet.js, routes/auth*, ServerContext.jsx, DevicesSettings.jsx, /health':
-    ['failclosed', 'thisbrowser', 'realorigins', 'localhostpeers', 'wornbrowser', 'joingap', 'pairfirst', 'foundkeys', 'listen', 'pairlink', 'needspairing', 'pairask', 'joinask', 'c2c', 'clientlog', 'servedstrict', 'wireversion', 'installfirst', 'addressmoves'],
+    ['failclosed', 'thisbrowser', 'realorigins', 'localhostpeers', 'wornbrowser', 'joingap', 'pairfirst', 'foundkeys', 'listen', 'pairlink', 'needspairing', 'unlockedlink', 'pairask', 'joinask', 'c2c', 'clientlog', 'servedstrict', 'wireversion', 'installfirst', 'addressmoves'],
   'install and update - install.ps1, update-swap.ps1, setup-service.ps1, bin/, kokoroAddon.js, the release package':
     ['installfirst', 'standalone', 'npmrefused', 'voicefirst', 'updateinuse', 'swupdate', 'versions', 'pairfirst'],
   'what is said - liveRegion.js, useSessionView.js, SessionUI.jsx, ModelSwitcher.jsx notices, speech-matrix.mjs':

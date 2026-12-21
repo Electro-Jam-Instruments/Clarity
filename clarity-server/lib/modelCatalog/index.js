@@ -317,6 +317,18 @@ export function reportSavedModelsNotOffered(projects) {
  * frontend — so it was decoration, and decoration that looks like a contract is
  * worse than none.
  */
+/** A model id in the words the app shows ("Opus 5.5 1M"), from the catalog; the id itself when it is not there. */
+export function describeModel(id) {
+    if (!id) return null;
+    try {
+        for (const entry of Object.values(buildCatalog()?.agents || {})) {
+            const m = (entry?.models || []).find(x => x.id === id);
+            if (m) return m.short_name || m.name || id;
+        }
+    } catch { /* the id itself */ }
+    return id;
+}
+
 export function buildCatalog() {
     const agents = {};
     for (const sessionType of SESSION_TYPES) {

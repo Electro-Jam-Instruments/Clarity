@@ -42,7 +42,7 @@ export default {
   id: 'example',
   displayName: 'Example Agent',
   transport: 'acp',
-  capabilities: { images: false },
+  capabilities: { cancel: false },
   projectSettings: { region: { type: 'enum', values: ['east', 'west'], default: 'east' } },
   createConnector(ctx) { return { createClient: (options, session) => new ctx.ACPClient({ command: 'example-agent', commandArgs: ['--acp'] }) }; },
 };
@@ -67,7 +67,7 @@ export default {
 Every member is stable within plugin API 2 unless it says otherwise. New members may be added. None are removed or changed within a major version.
 
 - **apiVersion:** the major plugin API version, 2.
-- **features:** the host features this Clarity has: `queryModels`, `detect`, `programs`, `launchOptions`, `pluginSettings`, `dispose`, `projectSettings`, `capabilities`, `questions`. Only ever added to.
+- **features:** the host features this Clarity has: `queryModels`, `detect`, `programs`, `launchOptions`, `pluginSettings`, `dispose`, `projectSettings`, `capabilities`, `questions`, `spawnAgent`, `clientMessages`, `ownConversation`. Only ever added to.
 - **ACPClient:** Clarity's ACP client over a child process's standard input and output. `new ctx.ACPClient({ command, commandArgs, promptTimeoutMs })`.
 - **resolveCommand(options, defaultCommand):** the command to run, from the project's `command` setting. Returns `{ command, prefixArgs }`.
 - **applyModel(client, opened, model, { session_id, log }):** sets a model after the session opens. Returns `{ running_model, model_refused }`. Never throws.
@@ -77,6 +77,10 @@ Every member is stable within plugin API 2 unless it says otherwise. New members
 - **commandInstalled(command):** whether the command is installed.
 - **queryAcpConfigModels(options):** reads models off a throwaway ACP session. For `queryModels`.
 - **agentProbe:** `READY`, `MISSING`, `UNAUTHENTICATED`, `USING_KEY`, `keySet(...names)` and helpers. For `detect`.
+- **spawnAgent(command, args, { cwd, env, pass }):** starts the agent's process the one way every agent is started: the server's environment without CLAUDECODE, `env` on top (a key set to undefined is taken out), the window hidden, and the session's pass on a fourth pipe. For a plugin that brings its own client.
+- **killTree(child, signal):** ends a process and everything it started.
+- **describeModel(id):** a model id in the words the app shows, such as "Opus 5.5 1M". The id itself when the catalog does not have it.
+- **ownConversation:** `get(project_id)`, `set(project_id, id)` and `clear(project_id)`: the conversation a project last ran, kept on disk. For `findOwnSession`.
 - **log(...args):** writes to the server log, tagged with the plugin's id.
 
 A plugin never imports Clarity's files by path. Everything it uses from Clarity comes from `ctx`.
@@ -103,6 +107,7 @@ Each hook may be `async` unless it says otherwise. `session` is the session hand
 - **agentDir(options, workingDir):** synchronous. The folder the agent works in, if not the project's folder. Resume looks for sessions there.
 - **prepare(client, init, options, session):** runs after `client.start()` and before the session opens. `init` is what `start()` returned. Use it to authenticate, or to settle anything the session needs before it opens.
 - **findSession(agentDir, session):** the id of the conversation to resume, for an agent that keeps its own records. Without it, Clarity asks the client's `listSessions()`.
+- **findOwnSession(agentDir, session, options):** for a project with `continue: false`, which shares its folder: the id of the conversation this project last ran, or nothing to start fresh. Never the folder's latest, which can be another project's. Without it, such a project always starts fresh.
 - **configure(client, opened, options, session):** runs after the session opens. `opened` is the `createSession` or `loadSession` answer. Return `{ model, model_refused, context_size }` to report what is really running, or nothing.
 - **startupError(err, options):** synchronous. A clearer message for a start that failed, such as how to install the agent. Return nothing to keep the original.
 - **hasResumableSession(workingDir):** synchronous. Whether there is anything to resume, for the page's Resume button. Without it, the answer is yes, and the start decides.
@@ -131,7 +136,7 @@ Hooks get a handle for the session, never its internal state.
 - **createSession(cwd):** resolves with `{ sessionId, availableCommands, models, configOptions }`. Only `sessionId` is required.
 - **loadSession(sessionId, cwd):** reopens a conversation. Set `replaying` to true while the agent replays it, so the replay is kept as history.
 - **listSessions():** optional. Resolves with `{ sessions: [{ sessionId, cwd, updatedAt }] }`.
-- **sendPrompt(sessionId, content):** runs one turn. `content` is a list of ACP content blocks. Resolves with `{ stopReason }` when the turn ends. `stopReason` is `end_turn`, or `cancelled` after a cancel. Rejects if the turn failed.
+- **sendPrompt(sessionId, content):** runs one turn. `content` is a list of ACP content blocks. Resolves with `{ stopReason }` when the turn ends. `stopReason` is `end_turn`, or `cancelled` after a cancel. Rejects if the turn failed. An agent that sums up its own turn adds `_meta.clarity`: `summary`, the text of the end-of-turn row, and `metadata`, added to that row's metadata.
 - **cancel(sessionId):** stops the running turn. The pending `sendPrompt` then resolves with `cancelled`.
 - **setModel(sessionId, model), setConfigOption(sessionId, key, value):** optional. Reject when the change can't be made.
 - **respondToPermission(requestId, optionId), respondWithError(requestId, code, message):** answer the agent's requests.
@@ -151,6 +156,7 @@ Hooks get a handle for the session, never its internal state.
 - **notification:** any other notification from the agent. Passed to the connector's `onNotification`.
 - **error:** the agent failed. The session ends.
 - **close (code, signal):** the agent is gone. The session ends, unless it was already stopped.
+- **messages:** a list of messages already in Clarity's shape, for a client that makes its own (Claude Code's are made by `shared/utils/messageNormalizer.js`). They go the way every message goes: an echo of the prompt is dropped, a resume's replay is kept as history. A whole text or thought is its own last piece.
 - **stderr, parse-error:** written to the server log.
 
 ## Questions
@@ -210,12 +216,11 @@ Clarity checks a project's settings when it loads the project list.
 
 Capabilities say what a plugin's sessions can do. The page shows controls from them, never from the agent's name.
 
-- **modelChange:** the model can change while a session runs. Default true. When false, the page hides the model menu while a session is running.
-- **effortChange:** the reasoning effort can change while a session runs. Default true. When false, the page hides the effort menu while a session is running, and Clarity refuses the change.
+- **model_change:** the model can change while a session runs. Default true. When false, the page hides the model menu while a session is running.
+- **effort_change:** the reasoning effort can change while a session runs. Default true. When false, the page hides the effort menu while a session is running, and Clarity refuses the change.
 - **permissions:** the agent asks permission for tools. Default true. Clarity approves each request today. The page has no permission prompt yet.
-- **images:** prompts may carry images. Default true. When false, the page doesn't take pasted or dropped images, and Clarity removes any image before the prompt reaches the client.
 - **resume:** a previous conversation can be resumed. Default true. When false, a start never resumes, and the server tells the page there is nothing to resume.
-- **listSessions:** the client's `listSessions()` finds the conversation to resume. Default true.
+- **list_sessions:** the client's `listSessions()` finds the conversation to resume. Default true.
 - **cancel:** a running turn can be stopped. Default true. When false, the page has no Stop button.
 - **questions:** the agent asks questions the next message answers. Default false. See "Questions".
 

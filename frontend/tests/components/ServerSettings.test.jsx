@@ -117,6 +117,22 @@ describe('under the table', () => {
     renderIt()
     expect(buttons()).toEqual(['Add server', 'Look for servers now', 'Copy server info'])
   })
+  it('adding an unlocked server that was asked to link says where to approve it (issue #64); a plain add says what it always did', async () => {
+    const { addServer } = require('../../src/services/fleet.js')
+    const { announce } = require('../../src/services/liveRegion')
+    const add = async (typed, answer) => {
+      addServer.mockResolvedValueOnce({ ok: true, ...answer })
+      fireEvent.change(screen.getByLabelText('Add a server by any of its addresses'), { target: { value: typed } })
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Add server' })) })
+    }
+    renderIt()
+    await add('laptop:3001', { server_id: 'laptop', name: 'laptop', link: 'asked' })
+    expect(announce).toHaveBeenLastCalledWith("Added laptop. Asked laptop to link; approve it on laptop's page.")
+    await add('http://192.168.1.60:3001', { server_id: 'laptop', name: 'laptop', already_listed: true, link: 'asked' })
+    expect(announce).toHaveBeenLastCalledWith("http://192.168.1.60:3001 is laptop, already listed. Address added to it; no second entry. Asked laptop to link; approve it on laptop's page.")
+    await add('home-server:3001', { server_id: 'home-server', name: 'home-server' })
+    expect(announce).toHaveBeenLastCalledWith('Added home-server')
+  })
 })
 
 describe('removing a member starts a fresh set (identity step 2)', () => {
