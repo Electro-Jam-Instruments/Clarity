@@ -394,6 +394,19 @@ function realTurn(msg, steps) {
   emit({ type: 'system', subtype: 'init', session_id: conversationId, model: currentModel, tools: ['Read', 'Bash'], cwd: process.cwd() })
   if (control?.next === 'hang') { hanging = true; return }
   if (steps) return play(msg, steps)
+  // RUNCMD: <command> - the turn runs it as the real CLI's Bash tool does, and
+  // replies with what it printed (clarity-control, the c2c mode).
+  const command = /RUNCMD:\s*(.+)$/s.exec(text)?.[1]?.trim()
+  if (command) {
+    exec(command, { windowsHide: true, timeout: 120000 }, (err, stdout, stderr) => {
+      const said = (String(stdout) + String(stderr)).trim() || (err ? err.message : '')
+      const message = { role: 'assistant', content: [{ type: 'text', text: said }] }
+      remember('assistant', message)
+      emit({ type: 'assistant', message, session_id: conversationId })
+      emit({ type: 'result', subtype: 'success', is_error: false, result: said, session_id: conversationId, modelUsage: { [currentModel]: { contextWindow: contextSize(currentModel) } } })
+    })
+    return
+  }
   if (/TWO\\*_COMPACTS/.test(text)) {
     const compact = [{ emit: { type: 'system', subtype: 'status', status: 'compacting' } }, { wait: 600 }, { emit: { type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'auto' } } }, { wait: 600 }]
     return play(msg, [{ wait: 600 }, ...compact, ...compact, { say: process.env.FAKE_CLI_REPLY || 'ok' }])

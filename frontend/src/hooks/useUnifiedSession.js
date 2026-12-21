@@ -23,6 +23,7 @@ import { createTransportMachine } from '../../../shared/lifecycle/transportMachi
 import { createSessionViewMachine } from '../../../shared/lifecycle/sessionViewMachine.js';
 import { keepRecent, canLoadOlder } from '../utils/messageLimit.js';
 import { HISTORY_PAGE } from '@shared/config/historyPage.js';
+import { isSubagentStart } from '@shared/utils/rowKinds.js';
 import { newClientMessageId } from '../utils/ownMessage.js';
 import { loadQueue } from '../services/loadQueue.js';
 import { watchAck, connectionLostWords } from '../utils/socketAck.js';
@@ -1320,8 +1321,15 @@ export function useUnifiedSession({
       if (!answer?.ok || !Array.isArray(answer.events)) return false;
       if (historyPageRef.current?.start !== page.start) return true;
       const older = answer.events.map(asHistory);
-      messagesRef.current = [...older, ...messagesRef.current];
-      setMessages(prev => [...older, ...prev]);
+      // A running sub-agent's launch comes ahead of the newest page when it is
+      // further back than the page reaches (clarity-server/lib/historyCap.js).
+      // Its own page brings it again: that copy, in its place, takes over - the
+      // event shown ahead goes, all of it.
+      const arrived = new Set(older.filter(isSubagentStart).map(m => m.metadata?.tool_id));
+      const eventOf = (m) => m.metadata?.parent_id ?? m.id;
+      const ahead = new Set(messagesRef.current.filter(m => isSubagentStart(m) && arrived.has(m.metadata?.tool_id)).map(eventOf));
+      messagesRef.current = [...older, ...messagesRef.current.filter(m => !ahead.has(eventOf(m)))];
+      setMessages(prev => [...older, ...prev.filter(m => !ahead.has(eventOf(m)))]);
       setHistoryPage(answer);
       return true;
     }, () => false);

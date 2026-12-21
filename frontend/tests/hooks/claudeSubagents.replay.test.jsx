@@ -134,11 +134,7 @@ describe('running sub-agents', () => {
     expect(rows.map(r => r.message.secondary_type)).toEqual(expect.arrayContaining(['user_text', 'assistant_text', 'session_result']))
   })
 
-  // SKIPPED (2026-12-20, plugin branch step 7): on the one session path the
-  // list's size M grows by 2 (165 to 167) while walking back past the kept
-  // launches - the old Claude-only hook kept it steady. Open for the owner:
-  // useUnifiedSession's older pages count the kept launches again.
-  it.skip('walking back to the launches: each is one row, in its own place, and M never changes', async () => {
+  it('walking back to the launches: each is one row, in its own place, and M never changes', async () => {
     const { result } = await opened('r3', rowsOf(runningFor('r3').slice(0, 1988)))
     const launchIds = result.current.messages.filter(isSubagentStart).map(m => m.metadata.tool_id)
     expect(launchIds).toHaveLength(3)

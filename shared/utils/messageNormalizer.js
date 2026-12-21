@@ -411,6 +411,12 @@ function getSecondaryType(event, metadata, message = null) {
     if (message && message.type === 'subagent_complete') {
       return SECONDARY_TYPES.subagent_complete
     }
+    // A sub-agent's thinking is thinking (issue #69): the Show thinking
+    // button hides it, as it does the main conversation's (rowKinds.js
+    // subagent_thinking).
+    if (message && message.type === 'thinking') {
+      return SECONDARY_TYPES.thinking
+    }
     // Check if it's a prompt to subagent or result from subagent based on event
     if (event.type === 'tool_use' || event.type === 'server_tool_use') {
       return SECONDARY_TYPES.subagent_prompt
