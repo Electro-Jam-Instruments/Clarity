@@ -1,0 +1,5 @@
+#!/bin/sh
+# Every commit message: the private-details guard checks it, as committed (no
+# comment lines, no diff below the scissors line). Set up by
+# scripts/install-hooks.mjs. Never skip it with --no-verify.
+sed '/^# -* >8 -*$/,$d' "$1" | git stripspace --strip-comments | node scripts/private-guard.mjs --text

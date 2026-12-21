@@ -1,60 +1,65 @@
 // scripts/private-guard.mjs
 //
-// THE SENSITIVE-LIST GUARD. Fails if a file git tracks, or would commit, carries private
+// THE PRIVATE-DETAILS GUARD. Fails if text going public carries private
 // details: the network map (real machine names, real private and Tailscale
-// addresses, tailnet names), account names, user paths, secrets and keys, and
-// personal email addresses.
+// addresses, tailnet names), account names, user paths, secrets and keys,
+// personal email addresses, and the owner's own private words.
 //
-// This file ships in the public repo, so it holds NO real private names.
+// This script holds no values of its own repo, so it could be copied to
+// another repo unchanged. The repo's values are in the settings file beside
+// it, private-guard.config.json. File paths there are relative to that file.
+//   words_env             the variable that names the private-words file
+//   git_config_key        the git setting that asks for patterns only
+//   allow_file            the reviewed false positives
+//   machines_everywhere   machine names any file may use
+//   machines_in_tests     more machine names that test files may use
+//   machine_placeholders  words that stand for "a machine name here": http://name:port
+//   user_placeholders     user names in paths that are placeholders
+//   test_file             a pattern for the paths of test files
+//   own_folder            a pattern for the owner's own folder layout, and its label
+//   machine_fields        the fields that hold a machine name
+//   example_names         the file of approved example names, and for each of
+//                         its lists the fields it covers and how names match
 //
-// Machine names are checked against an ALLOWED set. Where text names a machine
+// MACHINE NAMES are checked against an ALLOWED set. Where text names a machine
 // - a URL host (http://NAME:3001, NAME.local, NAME.example.ts.net) or a
-// server_name / server_id / host / hostname / machine field - only these pass:
-//   everywhere          DOCS_MACHINES (home-server, workstation, laptop)
-//   in test files only  those plus TEST_MACHINES
-//   always              localhost, 127.x addresses, ::1, dotted domains, and
-//                       the placeholders name, host and ip
-// Any other name there is flagged as 'machine name'. A server_id may add a
-// suffix to an allowed name (home-server-dev-ab2c).
+// machine field - only these pass: machines_everywhere, in test files
+// machines_in_tests too, and always localhost, 127.x addresses, ::1, dotted
+// domains and the placeholders. Any other name there is 'machine name'. A
+// field whose name ends in id may add a suffix to an allowed name
+// (home-server-dev-ab2c).
 //
-// The maintainer's own folder layout - the drive C folder named dev, any case,
-// either slash - is flagged as 'own folder' in every tracked file (Brett,
-// 2026-12-06): Clarity's examples use C:\Clarity, C:\Clarity\current,
-// C:\Clarity\versions\<v>, C:\Clarity\Projects or <root>.
+// EXAMPLE NAMES: where text names something in one of the example_names
+// fields, only a name on that list passes. Matching is "words" (each part
+// between colons, any case), "program" (a command's first word without
+// folder or extension: C:\\bin\\grok.exe is grok) or "squashed" (the part after
+// the last colon, without case, spaces or dashes: "Photo Sorter" is
+// photosorter). Any other name there is 'example name'.
 //
 // Everything else is caught by PATTERN. Allowed by pattern: addresses
 // 192.168.1.x and 100.64.0.x, example.ts.net, example.com/.org/.net, noreply
-// addresses.
+// addresses, user names starting "your" or "example", made-up secrets.
 //
-// Example names are checked against APPROVED lists too, in
-// scripts/example-names.json (made-up names only, so it is safe to publish).
-// Where text names a Copilot agent (an agent field), a launch command (a
-// command field, or the first item of a command list) or a project (a
-// project_id / projectId / serverProjectId / project / project_name /
-// projectName / sessionName field, or the project part of
-// "machine:project"), only an approved name passes. Project names match
-// without case, spaces or dashes: "Photo Sorter" is photosorter. Any other
-// name there is flagged as 'example name'. A new name means a new entry in
-// that file, which is a decision for Brett: never a real name.
+// PRIVATE WORDS come from a file OUTSIDE the repo, named by the words_env
+// variable: one word or phrase per line, blank lines and # lines ignored.
+// They match in any case. A word of 5 or more characters matches anywhere,
+// even inside a longer word. A shorter one matches only as a whole word.
+// Without the variable the guard FAILS, unless patterns only was asked for:
+// with --patterns-only, or once per clone with git config <git_config_key>
+// patterns-only. A set variable whose file is missing, unreadable or empty
+// fails too.
 //
-// As an extra check, exact private words come from a file OUTSIDE the repo:
+// A real false positive goes in the allow file: the file, optionally the exact
+// matched text, and why. An entry without text covers pattern findings only,
+// never a private word.
 //
-//   CLARITY_PRIVATE_WORDS_FILE=C:\somewhere\private-words.txt
-//     One word or phrase per line (machine names, account names, the tailnet
-//     name, project names, people's names). Blank lines and lines starting
-//     with # are ignored. Matched case-insensitively, as whole words, in any
-//     text. If the variable is not set, this part is skipped quietly (as in
-//     public CI).
+//   node scripts/private-guard.mjs                 lists findings in the working tree, exits 0
+//   node scripts/private-guard.mjs --check         the same, exits 1 if any (npm run guard:private)
+//   node scripts/private-guard.mjs --check --staged   checks what is staged for commit
+//   node scripts/private-guard.mjs --text [file]   checks a file, or stdin, exits 1 if any (npm run guard:text)
+//   add --patterns-only to run without private words when words_env is not set
 //
-// A real false positive goes in scripts/private-guard-allow.json: the file,
-// optionally the exact matched text, and why. Keep it short and explicit. An
-// entry without text covers pattern findings only, never a private word.
-//
-//   node scripts/private-guard.mjs            lists findings, exits 0
-//   node scripts/private-guard.mjs --check    lists findings, exits 1 if any
-//   npm run guard:private                     the same as --check
-//
-// Findings print masked, so a CI log never repeats what it found.
+// Findings print masked, so a log never repeats what it found.
 
 import { execFileSync } from 'child_process';
 import fs from 'fs';
@@ -62,31 +67,45 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const REPO = path.resolve(HERE, '..');
-const ALLOW_FILE = path.join(HERE, 'private-guard-allow.json');
 
-// ---- what counts as an example ------------------------------------------
+// ---- the settings -----------------------------------------------------------
 
-// Placeholder user names in paths (plus anything starting "your" or "example").
-const PLACEHOLDER_USERS = new Set([
-    'public', 'default', 'default user', 'all users', 'you', 'user', 'username', 'name', 'me', 'someone',
-    'runneradmin', 'foo', 'bar', 'test', 'app', 'src', 'scratch', 's',
-]);
-const isPlaceholderUser = (u) => PLACEHOLDER_USERS.has(u) || /^(your|example)/.test(u);
+/** A pattern for "field: 'value'", capturing the field and the quoted value. Pure. */
+const fieldRe = (fields) => new RegExp(`(?<![A-Za-z0-9_])["']?(${fields.join('|')})["']?\\s*[:=]\\s*[\\[{]?\\s*(["'\`])([^"'\`$\\r\\n]*)\\2`, 'gi');
+
+/** The settings file, ready to use. */
+export function loadConfig(file = path.join(HERE, 'private-guard.config.json')) {
+    const c = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const dir = path.dirname(file);
+    return {
+        wordsEnv: c.words_env,
+        gitKey: c.git_config_key,
+        allowFile: path.resolve(dir, c.allow_file),
+        machines: c.machines_everywhere,
+        testMachines: [...c.machines_everywhere, ...c.machines_in_tests],
+        machinePlaceholders: c.machine_placeholders,
+        userPlaceholders: new Set(c.user_placeholders),
+        testFile: new RegExp(c.test_file),
+        ownFolder: new RegExp(c.own_folder.pattern, 'gi'),
+        ownFolderLabel: c.own_folder.label,
+        machineField: fieldRe(c.machine_fields),
+        exampleNamesFile: path.resolve(dir, c.example_names.file),
+        exampleLists: c.example_names.lists,
+    };
+}
+
+const CONFIG = loadConfig();
+
+// ---- what counts as an example ----------------------------------------------
+
+const isPlaceholderUser = (u, cfg) => cfg.userPlaceholders.has(u) || /^(your|example)/.test(u);
 // Made-up secrets: runs of x, or words no real key carries.
 const PLACEHOLDER_SECRET = /x{6,}|test|fake|dummy|example|placeholder|your|changeme/i;
 const EXAMPLE_EMAIL_DOMAIN = /(^|\.)(example\.(com|org|net)|example|test|invalid|localhost)$/i;
 const NOREPLY_EMAIL = /^(no-?reply|noreply\+.*|your)@|@users\.noreply\.github\.com$|^git@github\.com$/i;
 
-// The machines the docs, README, installer and app text use as examples.
-export const DOCS_MACHINES = ['home-server', 'workstation', 'laptop'];
-// The extra machines tests may use when they need more than those three.
-export const TEST_MACHINES = ['office-server', 'server-4', 'server-5', 'server-6', 'server-7', 'server-8'];
-// Words that stand for "a machine name here" in help text: http://name:port.
-const PLACEHOLDER_MACHINES = ['name', 'host', 'ip'];
-
-/** True for a file the tests own: a tests folder, *.test.*, *.spec.*, a self-test, or a test script. Pure. */
-export const isTestFile = (file) => /(^|\/)(tests?|__tests__|e2e)\//.test(file) || /\.(test|spec)\.|selftest|testbed|devtest|browser-suite|flood-check/.test(path.basename(file));
+/** True for a file the tests own, by the settings' test_file pattern. Pure. */
+export const isTestFile = (file, cfg = CONFIG) => cfg.testFile.test(file);
 
 // ---- the patterns -----------------------------------------------------------
 
@@ -122,66 +141,74 @@ const TAILNET = /\b[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.ts\.net\b/g;
 const WIN_USER_PATH = /\b[A-Za-z]:(?:\\\\|\\|\/)Users(?:\\\\|\\|\/)([^\\/:*?"'`<>|\r\n%$]+?)(?=\\|\/|["'`\s,;)\]]|$)/gi;
 const NIX_USER_PATH = /(?<![\w.])\/(?:home|Users)\/([A-Za-z][A-Za-z0-9._-]*)/g;
 const ONEDRIVE_ORG = /\bOneDrive - [A-Za-z0-9][^\\/\r\n"'`]*/g;
-// C, a colon, slashes, dev, and then not more of a name (C:\devices is not it).
-const OWN_FOLDER = /(?<![A-Za-z0-9])c:(?:\\|\/)+dev(?![A-Za-z0-9_.-])/gi;
 const RUN_AS = /(?:\/user:|-User(?:Name)?\s+["']?)([A-Za-z0-9._-]+\\[A-Za-z0-9._$-]+)/gi;
 
 // A URL host that names a machine: one label, or a label before .local/.lan/.ts.net.
 const URL_MACHINE = /\b(?:https?|wss?):\/\/([A-Za-z][A-Za-z0-9_-]*)(?:\.(?:local|lan|home|[A-Za-z0-9-]+\.ts\.net))?(?=[:/?#"'`\s)\]},;<>]|\.?$|\.\s)/g;
-// A field that holds a machine name: server_name: 'laptop', "host": "laptop:3001".
-const FIELD_MACHINE = /(?<![A-Za-z0-9_])["']?(server_?name|server_?id|host|hostname|machine(?:_?name)?|computer_?name)["']?\s*[:=]\s*(["'`])([^"'`$\r\n]*)\2/gi;
 
 /** True when a value in a machine-name position is an allowed name. Pure. */
-export function isAllowedMachine(value, { test = false, field = '' } = {}) {
+export function isAllowedMachine(value, { test = false, field = '', cfg = CONFIG } = {}) {
     const v = value.trim().toLowerCase().replace(/:\d+$/, '');
     if (v === '' || v === 'localhost' || /^127\.\d+\.\d+\.\d+$/.test(v) || /^\[?::1\]?$/.test(v) || /^[\d.]+$/.test(v) || v.startsWith('[')) return true;
     const label = /\.(local|lan|home|[a-z0-9-]+\.ts\.net)$/.test(v) ? v.split('.')[0] : v;
     if (label.includes('.')) return true;                         // a real domain, not a machine
-    const names = test ? [...DOCS_MACHINES, ...TEST_MACHINES] : DOCS_MACHINES;
-    if (names.includes(label) || PLACEHOLDER_MACHINES.includes(label)) return true;
+    const names = test ? cfg.testMachines : cfg.machines;
+    if (names.includes(label) || cfg.machinePlaceholders.includes(label)) return true;
     return /id$/i.test(field) && names.some((n) => label.startsWith(`${n}-`));
 }
 
-// Fields that hold an example name. Each captures the field and the quoted value.
-export const AGENT_FIELD = /(?<![A-Za-z0-9_])["']?(agent)["']?\s*[:=]\s*(["'`])([^"'`$\r\n]*)\2/gi;
-export const COMMAND_FIELD = /(?<![A-Za-z0-9_])["']?(command)["']?\s*[:=]\s*\[?\s*(["'`])([^"'`$\r\n]*)\2/gi;
-export const PROJECT_FIELD = /(?<![A-Za-z0-9_])["']?(project_?id|projectId|serverProjectId|project|project_?name|projectName|sessionName)["']?\s*[:=]\s*\{?\s*(["'`])([^"'`$\r\n]*)\2/gi;
+// ---- example names ----------------------------------------------------------
 
-const NAMES_FILE = path.join(HERE, 'example-names.json');
-export const projectKey = (v) => v.toLowerCase().replace(/[^a-z0-9]/g, '');
-// A command's program: its first word, without folder or extension (C:\\bin\\grok.exe is grok).
-export const commandKey = (v) => v.trim().split(/\s+/)[0].split(/[\\/]/).pop().toLowerCase().replace(/\.(exe|cmd|bat|ps1)$/, '');
+export const squashedKey = (v) => v.toLowerCase().replace(/[^a-z0-9]/g, '');
+export const programKey = (v) => v.trim().split(/\s+/)[0].split(/[\\/]/).pop().toLowerCase().replace(/\.(exe|cmd|bat|ps1)$/, '');
+const KEYS = { words: (v) => v.toLowerCase(), program: programKey, squashed: squashedKey };
 
-/** The approved example names: { agents, commands, projects } as Sets of keys. */
-export function loadExampleNames(file = NAMES_FILE) {
-    const n = JSON.parse(fs.readFileSync(file, 'utf8'));
-    return {
-        agents: new Set(n.agents.map((a) => a.toLowerCase())),
-        commands: new Set(n.commands.map(commandKey)),
-        projects: new Set(n.projects.map(projectKey)),
-    };
+/** The approved example names: one { re, match, approved } per list in the settings. */
+export function loadExampleNames(cfg = CONFIG) {
+    const n = JSON.parse(fs.readFileSync(cfg.exampleNamesFile, 'utf8'));
+    return Object.entries(cfg.exampleLists).map(([list, { match, fields }]) => ({ re: fieldRe(fields), match, approved: new Set(n[list].map(KEYS[match])) }));
 }
 
 /** True when a value in an example-name position is approved (or empty, or a template). Pure. */
-export function isApprovedName(kind, value, names) {
+export function isApprovedName(match, value, approved) {
     const v = value.trim();
     if (v === '' || /[<>{}]/.test(v) || !/^[A-Za-z]/.test(v)) return true;   // empty, a placeholder such as <name>, or not a name (^1.0.0)
-    if (kind === 'agent') return v.split(':').every((part) => names.agents.has(part.toLowerCase()));
-    if (kind === 'command') return names.commands.has(commandKey(v));
-    return names.projects.has(projectKey(v.split(':').pop()));
+    if (match === 'words') return v.split(':').every((part) => approved.has(KEYS.words(part)));
+    if (match === 'program') return approved.has(programKey(v));
+    return approved.has(squashedKey(v.split(':').pop()));
 }
+
+// ---- private words ----------------------------------------------------------
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** Words from the private-words file, or [] if none is configured. */
-export function loadPrivateWords(file = process.env.CLARITY_PRIVATE_WORDS_FILE) {
-    if (!file) return [];
-    return fs.readFileSync(file, 'utf8').split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+/** The words in a private-words file's text: no blanks, no # lines. Pure. */
+export const parseWords = (text) => text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+
+const gitSetting = (root, key) => {
+    try { return execFileSync('git', ['config', '--get', key], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; }
+};
+
+/** The private words and a line saying where they came from. Throws, in one plain line, when they are needed and missing. */
+export function privateWords({ patternsOnly = false, env = process.env, root = process.cwd(), cfg = CONFIG } = {}) {
+    const file = env[cfg.wordsEnv];
+    if (!file) {
+        if (patternsOnly || gitSetting(root, cfg.gitKey) === 'patterns-only') return { words: [], source: 'patterns only (asked for)' };
+        throw new Error(`${cfg.wordsEnv} is not set, so private words cannot be checked. Set it to your private-words file, or ask for patterns only: add --patterns-only, or run "git config ${cfg.gitKey} patterns-only" once in this clone.`);
+    }
+    let text;
+    try { text = fs.readFileSync(file, 'utf8'); } catch (e) { throw new Error(`${cfg.wordsEnv} is set, but the file it names cannot be read (${e.code || e.message}).`); }
+    const words = parseWords(text);
+    if (!words.length) throw new Error(`${cfg.wordsEnv} is set, but the file it names has no words in it.`);
+    return { words, source: `${words.length} private words from ${cfg.wordsEnv}` };
 }
 
+// ---- scanning ---------------------------------------------------------------
+
 /** Every finding in one text, as { line, category, match }. test: the text is a test file's. Pure. */
-export function scanText(text, words = [], { test = false, names = null } = {}) {
-    const wordRes = words.map((w) => new RegExp(`(?<![A-Za-z0-9])${escapeRe(w)}(?![A-Za-z0-9])`, 'gi'));
+export function scanText(text, words = [], { test = false, names = null, cfg = CONFIG } = {}) {
+    // 5 or more characters: anywhere. Shorter: whole words only.
+    const wordRes = words.map((w) => new RegExp(w.length >= 5 ? escapeRe(w) : `(?<![A-Za-z0-9])${escapeRe(w)}(?![A-Za-z0-9])`, 'gi'));
     const out = [];
     text.split(/\r?\n/).forEach((line, i) => {
         const add = (category, match) => out.push({ line: i + 1, category, match });
@@ -191,10 +218,10 @@ export function scanText(text, words = [], { test = false, names = null } = {}) 
         }
         for (const m of line.matchAll(TAILNET)) if (!/(^|\.)example\.ts\.net$/i.test(m[0])) add('tailnet name', m[0]);
         for (const re of [WIN_USER_PATH, NIX_USER_PATH]) {
-            for (const m of line.matchAll(re)) if (!isPlaceholderUser(m[1].trim().toLowerCase())) add('user path', m[0]);
+            for (const m of line.matchAll(re)) if (!isPlaceholderUser(m[1].trim().toLowerCase(), cfg)) add('user path', m[0]);
         }
         for (const m of line.matchAll(ONEDRIVE_ORG)) add('user path', m[0]);
-        for (const m of line.matchAll(OWN_FOLDER)) add('own folder', m[0]);
+        for (const m of line.matchAll(cfg.ownFolder)) add(cfg.ownFolderLabel, m[0]);
         for (const m of line.matchAll(RUN_AS)) add('account name', m[1]);
         for (const re of SECRETS) for (const m of line.matchAll(re)) if (!PLACEHOLDER_SECRET.test(m[0])) add('secret or key', m[0]);
         const env = line.match(ENV_SECRET);
@@ -203,13 +230,9 @@ export function scanText(text, words = [], { test = false, names = null } = {}) 
             const domain = m[0].split('@')[1];
             if (!EXAMPLE_EMAIL_DOMAIN.test(domain) && !NOREPLY_EMAIL.test(m[0])) add('email address', m[0]);
         }
-        for (const m of line.matchAll(URL_MACHINE)) if (!isAllowedMachine(m[1], { test })) add('machine name', m[1]);
-        for (const m of line.matchAll(FIELD_MACHINE)) if (!isAllowedMachine(m[3], { test, field: m[1] })) add('machine name', m[3]);
-        if (names) {
-            for (const m of line.matchAll(AGENT_FIELD)) if (!isApprovedName('agent', m[3], names)) add('example name', m[3]);
-            for (const m of line.matchAll(COMMAND_FIELD)) if (!isApprovedName('command', m[3], names)) add('example name', m[3]);
-            for (const m of line.matchAll(PROJECT_FIELD)) if (!isApprovedName('project', m[3], names)) add('example name', m[3]);
-        }
+        for (const m of line.matchAll(URL_MACHINE)) if (!isAllowedMachine(m[1], { test, cfg })) add('machine name', m[1]);
+        for (const m of line.matchAll(cfg.machineField)) if (!isAllowedMachine(m[3], { test, field: m[1], cfg })) add('machine name', m[3]);
+        for (const n of names || []) for (const m of line.matchAll(n.re)) if (!isApprovedName(n.match, m[3], n.approved)) add('example name', m[3]);
         for (const re of wordRes) for (const m of line.matchAll(re)) add('private word', m[0]);
     });
     return out;
@@ -223,32 +246,56 @@ export function isAllowed(file, finding, allow) {
 /** Masks a found value so a log never repeats it. Pure. */
 export const mask = (s) => (s.length <= 4 ? '****' : `${s.slice(0, 2)}${'*'.repeat(Math.min(s.length - 2, 8))} (${s.length} chars)`);
 
-/** Scans the files under root that git tracks or would commit: new files too, so one not yet added is never skipped. */
-export function scanRepo({ root = REPO, words = loadPrivateWords(), names = loadExampleNames(), allow = JSON.parse(fs.readFileSync(ALLOW_FILE, 'utf8')).allow } = {}) {
-    const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: root, encoding: 'utf8', maxBuffer: 64 << 20 }).split('\0').filter(Boolean);
+/** A file's text: UTF-8, or UTF-16 with a byte-order mark. null for any other file with a NUL byte (binary). Pure. */
+export function decode(buf) {
+    if (buf[0] === 0xff && buf[1] === 0xfe) return buf.subarray(2).toString('utf16le');
+    if (buf[0] === 0xfe && buf[1] === 0xff) return Buffer.from(buf.subarray(2, buf.length - (buf.length % 2))).swap16().toString('utf16le');
+    return buf.subarray(0, 8000).includes(0) ? null : buf.toString('utf8');
+}
+
+const gitRoot = () => execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
+
+/**
+ * Scans the working tree's files that git tracks or would commit (new files too,
+ * so one not yet added is never skipped). staged: scans what is staged for
+ * commit instead, as staged.
+ */
+export function scanRepo({ root = gitRoot(), words = [], cfg = CONFIG, names = loadExampleNames(cfg), allow = JSON.parse(fs.readFileSync(cfg.allowFile, 'utf8')).allow, staged = false } = {}) {
+    const git = (...a) => execFileSync('git', a, { cwd: root, maxBuffer: 256 << 20 });
+    const list = staged ? git('diff', '--cached', '--name-only', '-z', '--diff-filter=ACMR') : git('ls-files', '-z', '--cached', '--others', '--exclude-standard');
+    const files = list.toString('utf8').split('\0').filter(Boolean);
     const findings = [];
     for (const file of files) {
         const full = path.join(root, file);
-        if (!fs.existsSync(full) || !fs.statSync(full).isFile()) continue;
-        const buf = fs.readFileSync(full);
-        if (buf.subarray(0, 8000).includes(0)) continue;          // binary
-        for (const f of scanText(buf.toString('utf8'), words, { test: isTestFile(file), names })) {
+        if (!staged && !(fs.existsSync(full) && fs.statSync(full).isFile())) continue;
+        const text = decode(staged ? git('show', `:${file}`) : fs.readFileSync(full));
+        if (text === null) continue;
+        for (const f of scanText(text, words, { test: isTestFile(file, cfg), names, cfg })) {
             if (!isAllowed(file, f, allow)) findings.push({ file, ...f });
         }
     }
-    return { files: files.length, findings, words: words.length };
+    return { files: files.length, findings };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-    const check = process.argv.includes('--check');
+    const args = process.argv.slice(2);
     try {
-        const { files, findings, words } = scanRepo();
+        const root = gitRoot();
+        const { words, source } = privateWords({ patternsOnly: args.includes('--patterns-only'), root });
+        if (args.includes('--text')) {
+            const file = args.find((a) => !a.startsWith('--'));
+            const findings = scanText(fs.readFileSync(file ?? 0, 'utf8'), words, { names: loadExampleNames() });
+            for (const f of findings) console.log(`${file ?? 'text'}:${f.line}  ${f.category}  ${mask(f.match)}`);
+            console.log(`Private-details guard: ${findings.length} finding(s) in the text, ${source}.`);
+            process.exit(findings.length ? 1 : 0);
+        }
+        const staged = args.includes('--staged');
+        const { files, findings } = scanRepo({ root, words, staged });
         for (const f of findings) console.log(`${f.file}:${f.line}  ${f.category}  ${mask(f.match)}`);
-        const source = words ? `${words} private words from CLARITY_PRIVATE_WORDS_FILE` : 'patterns only (CLARITY_PRIVATE_WORDS_FILE not set)';
-        console.log(`Private-details guard: ${findings.length} finding(s) in ${files} files, ${source}.`);
-        if (check && findings.length) process.exit(1);
+        console.log(`Private-details guard: ${findings.length} finding(s) in ${files} ${staged ? 'staged ' : ''}files, ${source}.`);
+        if (args.includes('--check') && findings.length) process.exit(1);
     } catch (e) {
-        console.error(`[ERROR] ${e.message}`);
+        console.error(`[ERROR] Private-details guard: ${e.message}`);
         process.exit(1);
     }
 }

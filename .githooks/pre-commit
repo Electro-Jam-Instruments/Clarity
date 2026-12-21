@@ -1,6 +1,6 @@
 #!/bin/sh
 # Before every commit: the quick checks (a few seconds). Set up by
 # scripts/install-hooks.mjs. Never skip it with --no-verify.
-node scripts/private-guard.mjs --check || exit 1
+node scripts/private-guard.mjs --check --staged || exit 1
 node scripts/docs-rules.mjs || exit 1
 node scripts/decision-gate.mjs || exit 1

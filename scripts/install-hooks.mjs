@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Points git at the repo's own hooks in .githooks, so every commit runs the
-// quick checks and every push runs npm run verify, without anyone having to
-// remember. Run by "npm run setup" and by every "npm run verify". The setting
+// quick checks, every commit message and push is checked for private details,
+// and every push runs npm run verify, without anyone having to remember. Run by "npm run setup" and by every "npm run verify". The setting
 // is shared by every worktree of the clone.
 
 import { execFileSync } from 'child_process';

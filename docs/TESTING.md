@@ -39,7 +39,7 @@ npm run verify
 
 It runs these steps one after another, and stops at the first failure:
 
-1. The private-details guard, `scripts/private-guard.mjs --check`. It checks that no file git tracks, or would commit, holds private names, paths or keys. New files count before they are added.
+1. The private-details guard, `scripts/private-guard.mjs --check`. It checks that no file git tracks, or would commit, holds private names, paths or keys. New files count before they are added. See [The private-details guard](#the-private-details-guard).
 2. The docs rules, `scripts/docs-rules.mjs`. It checks the topics the docs keep in one place, the name of the session list, and issue links.
 3. The decision gate, `scripts/decision-gate.mjs`. It checks that nothing the owner hears or sees has changed without the owner's approval. See [The decision gate](#the-decision-gate).
 4. The `clarity-server` test suite, in Jest. On Windows it also runs the self-tests of the installer, the updater and the service setup. Those are PowerShell, so on other systems they skip themselves and say so.
@@ -50,10 +50,41 @@ It passes when it exits with code 0.
 
 Git runs these checks for you. `npm run setup` and `npm run verify` point git at the hooks in `.githooks`:
 
-- Every commit runs the first three steps, which take a few seconds. A finding stops the commit.
-- Every push runs `npm run verify`. A failure stops the push.
+- Every commit runs the first three steps, which take a few seconds. The private-details guard checks the files as staged, which is what the commit holds. A finding stops the commit.
+- Every commit message goes through the private-details guard.
+- Every push checks the names of the branches and tags it sends, and the message of every commit it sends. Then it runs `npm run verify`. A failure stops the push.
 
 Never skip them with `--no-verify`.
+
+## The private-details guard
+
+`scripts/private-guard.mjs` keeps private details out of the public repo. It looks for:
+
+- real machine names, private network addresses, and the names of private networks
+- account names, user paths and the maintainer's own folder layout
+- secrets, keys and personal email addresses
+- example names that are not on the approved list in `scripts/example-names.json`
+- the owner's private words
+
+The private words come from a file outside the repo, named by the `CLARITY_PRIVATE_WORDS_FILE` setting. One word or phrase goes on each line. A word of 5 or more letters is found even inside a longer word. A shorter one is found only as a whole word.
+
+Without that setting the guard fails, and says how to go on. If you have no private-words file, as an outside contributor, ask for patterns only once in your clone:
+
+```powershell
+git config clarity.guard patterns-only
+```
+
+Or add `--patterns-only` to one run. CI and the release workflow run with patterns only. The guard also fails when the setting names a file that is missing or has no words in it.
+
+To check text before it goes on GitHub, such as an issue, a pull request, a comment or release notes:
+
+```powershell
+npm run guard:text -- notes.md
+```
+
+It also reads the text from stdin. Findings print masked, so the log never repeats them.
+
+The guard's settings for Clarity are in `scripts/private-guard.config.json`: the allowed machine names, the placeholders, the test-file pattern, the fields it checks and the name of the setting. The script itself holds none of these. A reviewed false positive goes in `scripts/private-guard-allow.json`, with the reason.
 
 Each server test file gets its own empty profile folder, from `clarity-server/tests/fixtures/jestScratchProfile.js`. No server test reads or writes your real `~\.clarity-server`, `%APPDATA%` or `%LOCALAPPDATA%`.
 

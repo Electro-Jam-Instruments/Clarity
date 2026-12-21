@@ -63,6 +63,14 @@ The decision gate fails when a change touches what Clarity says or shows, where 
 
 On a fresh clone it stops at once and says to run `npm run setup` first.
 
+The private-details guard needs the maintainer's private-words file, which you don't have. Without it the guard stops and says so. Ask for its pattern checks only, once in your clone:
+
+```powershell
+git config clarity.guard patterns-only
+```
+
+The guard also checks commit messages and, on push, branch names. To check text for an issue or pull request before you post it, run `npm run guard:text -- <file>`. [The private-details guard](../docs/TESTING.md#the-private-details-guard) has the detail.
+
 Never run two jest processes at once. On Windows they collide on temporary files and fail with EBUSY. Wait for one to finish.
 
 Changes to documentation only do not need it.
