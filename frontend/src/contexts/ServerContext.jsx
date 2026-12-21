@@ -19,6 +19,7 @@ import { noteOwnServerVersion } from '../services/appVersion.js'
 import { rememberSessionTypes, forgetOtherServers } from '../services/pluginSessionTypes.js'
 import { getApiBase } from '../config/api.js'
 import { isServerConnected, fetchFromServer, SERVER_ANSWER_LIMIT_MS, reviveSockets, holdSockets, noteServerAnswer, SERVER_SOCKET_CONNECTED, SERVER_SOCKET_REFUSED, pageRefusal } from '../services/socketConnection.js'
+import { isSaid } from '../services/accessibilityPrefs.js'
 
 const STATUS_STORAGE_KEY = 'clarity_server_status'
 // How long a check may take while NO socket to the server is connected. While
@@ -299,7 +300,7 @@ export function ServerProvider({ children }) {
     const name = nameOf(url)
     // Each step is said once as it begins (services/updatePhases.js).
     const said = updatePhaseAnnouncement(name, phase, update)
-    if (said) announce(said)
+    if (said && isSaid('server_updates')) announce(said)
   }, [updateServerStatus])
 
   // The server is back and no update is running: read how it went (the
@@ -321,9 +322,9 @@ export function ServerProvider({ children }) {
       // The run's own "started" or "running" is all it left: it did not finish.
       announce(`${name} is back on ${version || 'its version'}; its update has not reported a result`)
     } else if (result?.phase === 'agents') {
-      announce(withAgents(`${name}: agents updated, still on ${result.fromVersion || version || 'the same version'}`))
+      if (isSaid('server_updates')) announce(withAgents(`${name}: agents updated, still on ${result.fromVersion || version || 'the same version'}`))
     } else {
-      announce(withAgents(`${name} updated${(result?.toVersion || version) ? ` to ${result?.toVersion || version}` : ''}`))
+      if (isSaid('server_updates')) announce(withAgents(`${name} updated${(result?.toVersion || version) ? ` to ${result?.toVersion || version}` : ''}`))
     }
   }, [updateServerStatus])
 
@@ -358,7 +359,7 @@ export function ServerProvider({ children }) {
     // when the retries give up; again only after it has answered in between.
     if (giveUp && !saidUnreachableRef.current[url]) {
       saidUnreachableRef.current[url] = true
-      announce(`${nameOf(url)} can't be reached. Connect from its menu to try again.`)
+      if (isSaid('server_unreachable')) announce(`${nameOf(url)} can't be reached. Connect from its menu to try again.`)
     }
     // ANOTHER ADDRESS (017): a server with several addresses may still answer
     // at another one (off the home network, the Tailscale name works when
@@ -368,7 +369,7 @@ export function ServerProvider({ children }) {
     if ((otherAnswered || n >= TRY_OTHER_ADDRESS_AFTER) && server?.server_id && server.addresses?.length > 1 && !updatingRef.current[url] && !switchingRef.current[url]) {
       switchingRef.current[url] = true
       findWorkingAddress(server).then(next => {
-        if (next) announce(`${server.name || nameOf(url)} answers at ${next} now; using that address`)
+        if (next && isSaid('server_new_address')) announce(`${server.name || nameOf(url)} answers at ${next} now; using that address`)
       }).catch(() => {}).finally(() => { switchingRef.current[url] = false })
     }
   }, [updateServerStatus])
@@ -520,7 +521,7 @@ export function ServerProvider({ children }) {
           if (saidUnreachableRef.current[url]) {
             const before = statusRef.current[url]?.boot_id
             const restarted = !!(before && data.boot_id && data.boot_id !== before)
-            if (!(restarted && data.resumes_sessions)) announce(`${nameOf(url)} connected again`)
+            if (!(restarted && data.resumes_sessions) && isSaid('server_back')) announce(`${nameOf(url)} connected again`)
           }
           saidUnreachableRef.current[url] = false
           // ACCESS KEYS. /health is public, so "it answered" does not mean "it
@@ -662,7 +663,7 @@ export function ServerProvider({ children }) {
         updateServerStatus(serverUrl, { status: 'connecting', error: null })
       } else {
         updateServerStatus(serverUrl, { status: 'connecting', error: 'The server shut down' })
-        announce(`${nameOf(serverUrl)} went offline`)
+        if (isSaid('server_offline')) announce(`${nameOf(serverUrl)} went offline`)
       }
     }
     window.addEventListener('clarity-server-update-state', onUpdate)

@@ -8,6 +8,7 @@ import { isMessageShown } from '../components/messages/messageVisibility.js'
 import { subscribeToModelCatalog, getModelCatalogVersion, offeredModel } from '../services/modelCatalog.js'
 import { logger, LOG_CATEGORIES } from '@shared/utils/logging/logger.js'
 import ttsManager from '../services/tts/TTSManager.js'
+import { isSaid } from '../services/accessibilityPrefs.js'
 
 /**
  * useSessionView — the ONE home for every session-wrapper concern that used to
@@ -595,7 +596,7 @@ export function useSessionView({
   const hostWord = (() => { try { return new URL(serverUrl).hostname } catch { return serverUrl || 'the server' } })()
   useEffect(() => {
     if (!connectionError) {
-      if (saidConnectionErrorRef.current && connectionStatus === 'connected') announceToScreenReader(`Reconnected to ${hostWord}.`)
+      if (saidConnectionErrorRef.current && connectionStatus === 'connected' && isSaid('session_connection')) announceToScreenReader(`Reconnected to ${hostWord}.`)
       saidConnectionErrorRef.current = null
       droppedHiddenRef.current = false
       return
@@ -611,6 +612,8 @@ export function useSessionView({
     const said = saidConnectionErrorRef.current
     if (said && (retrying || said !== shortWords)) return
     if (retrying && (!isBusy || droppedHiddenRef.current)) return
+    // "Lost <host>, reconnecting." has a switch; the reason it stopped is always said.
+    if (retrying && !isSaid('session_connection')) return
     const words = retrying ? shortWords : `${connectionError}.`
     saidConnectionErrorRef.current = words
     logger.info(LOG_CATEGORIES.A11Y_ANNOUNCE, 'a11y_announce.connection_warning', '🔊 Announcing connection warning', { message: words })

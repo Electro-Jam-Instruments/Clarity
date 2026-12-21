@@ -47,7 +47,7 @@ afterEach(cleanup)
 
 it('the tabs are in D9\'s order, and there is no Network tab', () => {
   renderIt({})
-  expect(tabNames()).toEqual(['appearance', 'projects', 'devices', 'servers', 'security', 'voice', 'about'])
+  expect(tabNames()).toEqual(['appearance', 'accessibility', 'projects', 'devices', 'servers', 'security', 'voice', 'about'])
   expect(screen.getAllByRole('tab').map(t => t.textContent)).not.toContain(expect.stringMatching(/Network/))
 })
 

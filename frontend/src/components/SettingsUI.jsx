@@ -19,7 +19,8 @@ import {
   Speaker224Regular,
   Info24Regular,
   PhoneLaptop24Regular,
-  ShieldLock24Regular
+  ShieldLock24Regular,
+  Accessibility24Regular
 } from '@fluentui/react-icons'
 import { ServerSettings } from './Settings/ServerSettings'
 import { DevicesSettings } from './Settings/DevicesSettings'
@@ -28,6 +29,7 @@ import { useServerContext } from '../contexts/ServerContext'
 import { getApiBase } from '../config/api.js'
 import { AppearanceSettings } from './Settings/AppearanceSettings'
 import { KeyboardSettings } from './Settings/KeyboardSettings'
+import { AccessibilitySettings } from './Settings/AccessibilitySettings'
 import { AddProjectForm } from './Settings/AddProjectForm'
 import { AboutSettings } from './Settings/AboutSettings'
 import { ProjectsTree } from './Settings/ProjectsTree'
@@ -36,10 +38,11 @@ import VoiceSettingsPanel from './VoiceSettingsPanel'
 // SETTINGS IN TABS: one page at a
 // time instead of one long scroll. Tabs across the top first; the same pages
 // move into the rail later. The tab you were on is remembered.
-// THE ORDER (TODO 023, D9): Appearance, Projects, Devices, Servers, Security,
-// Voice, About. The old Network tab's server list is on Servers (5.1).
+// THE ORDER (TODO 023, D9): Appearance, Accessibility, Projects, Devices,
+// Servers, Security, Voice, About. The old Network tab's server list is on Servers (5.1).
 const TABS = [
   { id: 'appearance', name: 'Appearance', icon: <PaintBrush24Regular /> },
+  { id: 'accessibility', name: 'Accessibility', icon: <Accessibility24Regular /> },
   { id: 'projects', name: 'Projects', icon: <Folder24Regular /> },
   { id: 'devices', name: 'Devices', icon: <PhoneLaptop24Regular /> },
   { id: 'servers', name: 'Servers', icon: <Server24Regular /> },
@@ -185,6 +188,12 @@ export const SettingsUI = forwardRef(({ onBack, isVisible, onServerTest, onServe
           <KeyboardSettings />
         </SettingsSection>
       </>)}
+
+      {tab === 'accessibility' && (
+        <SettingsSection id="accessibility" title="Accessibility" heading={false}>
+          <AccessibilitySettings />
+        </SettingsSection>
+      )}
 
       {tab === 'devices' && (<>
         {lockedServers[0]

@@ -12,6 +12,7 @@ import { loadQueue } from '../services/loadQueue.js';
 import { getApiBase } from '../config/api';
 import { logger, LOG_CATEGORIES } from '@shared/utils/logging/logger.js';
 import { createTransportMachine } from '../../../shared/lifecycle/transportMachine.js';
+import { isSaid } from '../services/accessibilityPrefs.js';
 
 // ============================================================================
 // THE PAGE'S CONNECTION TO EACH SERVER
@@ -224,7 +225,7 @@ export function useServerConnections(serverUrl = getApiBase(), serverOf = null) 
         const heard = `${claim}\n${name}`;
         if (heardFreed.has(heard)) continue;
         heardFreed.add(heard);
-        announceToLiveRegion(freeNowMessage(name));
+        if (isSaid('project_free')) announceToLiveRegion(freeNowMessage(name));
       }
       window.dispatchEvent(new CustomEvent('clarity-projects-changed', {
         detail: { serverUrl: targetServerUrl, ...data }

@@ -11,6 +11,8 @@ jest.mock('../../src/services/liveRegion', () => ({ announce: jest.fn() }));
 const { announce } = require('../../src/services/liveRegion');
 const { emitAck, watchAck, SLOW_NOTICE_MS, stillWaitingWords } = require('../../src/utils/socketAck.js');
 
+const { setAccessibilityPrefs } = require('../../src/services/accessibilityPrefs.js');
+
 const SERVER = 'http://laptop:3001';
 
 // A socket with real multi-listener on/off, so the watch is added and removed
@@ -28,11 +30,25 @@ function makeSocket({ connected = true } = {}) {
   return socket;
 }
 
+let undo = [];
+const afterThis = (fn) => undo.push(fn);
+
 describe('emitAck', () => {
   beforeEach(() => { jest.clearAllMocks(); jest.useFakeTimers(); });
-  afterEach(() => { jest.useRealTimers(); });
+  afterEach(() => { jest.useRealTimers(); undo.forEach(fn => fn()); undo = []; });
 
-  it('an answer after 15 s on a connected socket resolves, with one "Still waiting" notice', async () => {
+  it('with "Still waiting" off (the default) a slow answer resolves and nothing is said', async () => {
+    const socket = makeSocket();
+    const p = emitAck(socket, 'send-input', { input: 'hi' }, { noticeFor: SERVER });
+    jest.advanceTimersByTime(15000);
+    socket.pendingAck({ success: true });
+    await expect(p).resolves.toEqual({ success: true });
+    expect(announce).not.toHaveBeenCalled();
+  });
+
+  it('with "Still waiting" switched on, an answer after 15 s resolves, with one notice', async () => {
+    setAccessibilityPrefs({ still_waiting: true });
+    afterThis(() => setAccessibilityPrefs({ still_waiting: false }));
     const socket = makeSocket();
     const p = emitAck(socket, 'send-input', { input: 'hi' }, { noticeFor: SERVER });
     jest.advanceTimersByTime(15000);

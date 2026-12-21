@@ -16,6 +16,7 @@
 
 import { announce } from '../services/liveRegion';
 import { fleetServers } from '../services/fleet.js';
+import { isSaid } from '../services/accessibilityPrefs.js';
 
 /** How long an answer may take before the user is told it is still coming. */
 export const SLOW_NOTICE_MS = 8000;
@@ -37,7 +38,7 @@ export const connectionLostWords = (serverUrl, reason) => `Connection lost to ${
 export function watchAck(socket, { noticeFor = null, onLost }) {
   let settled = false;
   const notice = noticeFor
-    ? setTimeout(() => { if (!settled) announce(stillWaitingWords(noticeFor)); }, SLOW_NOTICE_MS)
+    ? setTimeout(() => { if (!settled && isSaid('still_waiting')) announce(stillWaitingWords(noticeFor)); }, SLOW_NOTICE_MS)
     : null;
   const lost = (reason) => {
     if (settled) return;

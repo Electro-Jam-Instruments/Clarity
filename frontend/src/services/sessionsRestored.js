@@ -5,6 +5,8 @@
 // 'sessions-restored'; this is the one sentence it becomes, and when to say it.
 // The sessions themselves reach the session list the usual way.
 
+import { isSaid } from './accessibilityPrefs.js'
+
 const list = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`)
 const hhmm = (at) => {
   const d = new Date(at)
@@ -12,15 +14,18 @@ const hhmm = (at) => {
 }
 
 /** e.g. "server-a is back (restarted at 10:49): 2 sessions resumed, SongSketch and Garden App." */
-export function sessionsRestoredWords({ server_name, server_started_at, restored = [], failed = [] } = {}) {
+// `resumed` false (the "sessions resumed" switch off): only what could not
+// resume is said - a failure is always said.
+export function sessionsRestoredWords({ server_name, server_started_at, restored = [], failed = [] } = {}, { resumed = true } = {}) {
   const time = server_started_at ? hhmm(server_started_at) : null
   const server = `${server_name || 'The server'} is back${time ? ` (restarted at ${time})` : ''}`
   const parts = []
-  if (restored.length) {
+  const saidResumed = resumed && restored.length > 0
+  if (saidResumed) {
     parts.push(`${server}: ${restored.length} session${restored.length === 1 ? '' : 's'} resumed, ${list(restored.map(r => r.name))}.`)
   }
   if (failed.length) {
-    parts.push(`${restored.length ? '' : `${server}. `}Could not resume ${list(failed.map(f => `${f.name} (${f.error})`))}.`)
+    parts.push(`${saidResumed ? '' : `${server}. `}Could not resume ${list(failed.map(f => `${f.name} (${f.error})`))}.`)
   }
   return parts.join(' ')
 }
@@ -53,7 +58,7 @@ export function restoreNoticeListener(say, storageKey) {
       try { localStorage.setItem(storageKey, start) } catch { /* no storage */ }
       const recent = Date.now() - Date.parse(start) < RECENT_RESTART_MS
       if (!sawServerGo && !recent) return
-      const words = sessionsRestoredWords(data)
+      const words = sessionsRestoredWords(data, { resumed: isSaid('sessions_resumed') })
       if (words) say(words)
     }
   }
