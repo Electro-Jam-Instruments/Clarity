@@ -90,7 +90,7 @@ You hear, once: "Speaking with the Windows voice: the Kokoro voice is not instal
 
 A session is set to use the Kokoro voice, but this server doesn't have it, so Clarity speaks with the Windows voice instead. To add Kokoro, do one of these:
 
-- **In the app:** Settings, Voice, "Download the Kokoro voice".
+- **In the app:** Settings, Voice, "Install the Kokoro voice".
 - **In PowerShell:** run `C:\Clarity\current\install.ps1 -Update -WithKokoro`.
 
 Its first words take a while, because the first time it speaks it downloads a 90 MB speech model.

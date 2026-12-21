@@ -38,13 +38,15 @@ it('not installed: offers the download with its size and that it includes GPL-3 
   serverSays({ state: 'absent' })
   expect(screen.getByRole('group', { name: KOKORO_WORDS.heading })).toBeInTheDocument()
   expect(screen.getByText(KOKORO_WORDS.about)).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Download the Kokoro voice (about 6 MB, includes GPL-3 code)' })).toBeInTheDocument()
+  const button = screen.getByRole('button', { name: 'Install the Kokoro voice' })
+  // A short name; the rest is its description (Brett, 2026-12-21).
+  expect(button).toHaveAccessibleDescription('Kokoro is a more natural voice. It is not installed on this server, so Clarity speaks with the Windows voice. About 6 MB, includes GPL-3 code. The first time it speaks, your browser also downloads its speech model, about 90 MB.')
 })
 
 it('download: asks the server, says the progress at each quarter, then a done sentence', async () => {
   render(<KokoroVoiceDownload />)
   serverSays({ state: 'absent' })
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Download the Kokoro voice/ })) })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Install the Kokoro voice' })) })
   expect(global.fetch).toHaveBeenCalledWith(`${getApiBase()}/api/kokoro-voice/install`, { method: 'POST' })
 
   for (const percent of [10, 20, 30, 40, 50, 60, 70, 80, 90]) serverSays({ state: 'downloading', percent })
@@ -60,18 +62,18 @@ it('download: asks the server, says the progress at each quarter, then a done se
   ])
   expect(announce.mock.calls.every(c => c.length === 1)).toBe(true)   // polite: no assertive option
   expect(screen.getByText(KOKORO_WORDS.installed)).toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: /Download the Kokoro voice/ })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Install the Kokoro voice' })).toBeNull()
 })
 
 it('a refused download is said, and offered again', async () => {
   render(<KokoroVoiceDownload />)
   serverSays({ state: 'absent' })
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Download the Kokoro voice/ })) })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Install the Kokoro voice' })) })
   const why = 'the download is not the Kokoro voice built with this version of Clarity, so it was not installed'
   serverSays({ state: 'failed', message: why })
   expect(announce).toHaveBeenLastCalledWith(KOKORO_WORDS.failed(why))
   expect(screen.getByText(KOKORO_WORDS.failed(why))).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: /Download the Kokoro voice/ })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Install the Kokoro voice' })).toBeInTheDocument()
 })
 
 it('another page\'s download updates this page silently; another server\'s state is ignored', () => {
@@ -80,7 +82,7 @@ it('another page\'s download updates this page silently; another server\'s state
   act(() => {
     window.dispatchEvent(new CustomEvent('clarity-kokoro-voice-state', { detail: { serverUrl: 'http://workstation:3001', state: 'installed' } }))
   })
-  expect(screen.getByRole('button', { name: /Download the Kokoro voice/ })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Install the Kokoro voice' })).toBeInTheDocument()
   serverSays({ state: 'downloading', percent: 50 })
   serverSays({ state: 'installed' })
   expect(screen.getByText(KOKORO_WORDS.installed)).toBeInTheDocument()

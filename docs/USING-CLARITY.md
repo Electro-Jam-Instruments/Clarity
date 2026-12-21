@@ -213,7 +213,7 @@ This decides when the voice speaks for the session:
 ### Which voice
 
 - **The Windows voice** is always there.
-- **The Kokoro voice** sounds more natural. It's an optional download, because it includes code under the GPL-3 licence. The installer offers it; to add it later, use "Download the Kokoro voice" in Settings, Voice. The first time it speaks, it downloads a 90 MB speech model, so its first words take a while.
+- **The Kokoro voice** sounds more natural. It's an optional download, because it includes code under the GPL-3 licence. The installer offers it; to add it later, use "Install the Kokoro voice" in Settings, Voice. The first time it speaks, it downloads a 90 MB speech model, so its first words take a while.
 - **If a session is set to Kokoro on a server that doesn't have it,** Clarity uses the Windows voice and tells you once: "Speaking with the Windows voice: the Kokoro voice is not installed on this server. It can be downloaded in Settings, Voice."
 
 To stop the Windows voice at once, press Ctrl+Alt+S. It doesn't stop the Kokoro voice yet.

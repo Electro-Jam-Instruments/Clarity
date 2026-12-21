@@ -17,7 +17,10 @@ import { announce } from '../services/liveRegion'
 export const KOKORO_WORDS = {
   heading: 'Kokoro voice',
   about: 'Kokoro is a more natural voice. It is not installed on this server, so Clarity speaks with the Windows voice.',
-  download: (mb) => `Download the Kokoro voice (about ${mb} MB, includes GPL-3 code)`,
+  // A SHORT BUTTON (Brett, 2026-12-21): its name says what it does; the rest
+  // is its description (aria-describedby), read after the name.
+  install: 'Install the Kokoro voice',
+  size: (mb) => `About ${mb} MB, includes GPL-3 code.`,
   firstUse: 'The first time it speaks, your browser also downloads its speech model, about 90 MB.',
   starting: 'Downloading the Kokoro voice.',
   progress: (pct) => `Downloading the Kokoro voice, ${pct} percent.`,
@@ -86,14 +89,19 @@ export function KokoroVoiceDownload() {
       {status.state === 'unavailable' && <Text>{KOKORO_WORDS.unavailable}</Text>}
       {(status.state === 'absent' || status.state === 'failed') && (
         <>
-          <Text style={{ display: 'block', marginBottom: tokens.spacingVerticalS }}>{KOKORO_WORDS.about}</Text>
+          <Text id="kokoro-voice-about" style={{ display: 'block', marginBottom: tokens.spacingVerticalS }}>{KOKORO_WORDS.about}</Text>
           {status.state === 'failed' && (
             <Text style={{ display: 'block', marginBottom: tokens.spacingVerticalS, color: tokens.colorPaletteRedForeground1 }}>
               {KOKORO_WORDS.failed(status.message)}
             </Text>
           )}
-          <Button appearance="primary" onClick={download}>{KOKORO_WORDS.download(mbOf(status.bytes))}</Button>
-          <Text size={300} style={{ display: 'block', marginTop: tokens.spacingVerticalS, color: tokens.colorNeutralForeground3 }}>
+          <Button appearance="primary" onClick={download} aria-describedby="kokoro-voice-about kokoro-voice-size kokoro-voice-first-use">
+            {KOKORO_WORDS.install}
+          </Button>
+          <Text id="kokoro-voice-size" size={300} style={{ display: 'block', marginTop: tokens.spacingVerticalS, color: tokens.colorNeutralForeground3 }}>
+            {KOKORO_WORDS.size(mbOf(status.bytes))}
+          </Text>
+          <Text id="kokoro-voice-first-use" size={300} style={{ display: 'block', color: tokens.colorNeutralForeground3 }}>
             {KOKORO_WORDS.firstUse}
           </Text>
         </>
