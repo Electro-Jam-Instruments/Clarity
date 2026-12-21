@@ -10,7 +10,7 @@ import { execFileSync } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { classifyIp, isAllowed, isAllowedMachine, isTestFile, loadPrivateWords, mask, scanRepo, scanText } from './private-guard.mjs';
+import { classifyIp, isAllowed, isAllowedMachine, isApprovedName, isTestFile, loadExampleNames, loadPrivateWords, mask, scanRepo, scanText } from './private-guard.mjs';
 
 const j = (sep, ...parts) => parts.join(sep);
 const cats = (text, words, opts) => scanText(text, words, opts).map((f) => f.category);
@@ -137,12 +137,31 @@ test('the allowlist matches by file, and by exact text when given', () => {
     assert.equal(isAllowed('a.txt', word, [{ file: 'a.txt', text: 'zorblax' }]), true);
 });
 
+test('example names: only approved ones stand where a project, agent or command is named', () => {
+    const names = loadExampleNames();
+    const odd = j('', 'zor', 'blax');                              // built, so this file never holds it in a field
+    const found = (text) => scanText(text, [], { names }).filter((f) => f.category === 'example name').map((f) => f.match);
+    assert.deepEqual(found(`project_id: '${odd}'`), [odd]);
+    assert.deepEqual(found(`projectId="workstation:${odd}"`), [`workstation:${odd}`]);
+    assert.deepEqual(found(`sessionName: "${odd}"`), [odd]);
+    assert.deepEqual(found(`agent: '${odd}'`), [odd]);
+    assert.deepEqual(found(`command: ['${odd}', 'copilot']`), [odd]);
+    assert.deepEqual(found(`command: 'C:\\tools\\${odd}.exe --acp'`), [`C:\\tools\\${odd}.exe --acp`]);
+    // Approved: any case, spaces or dashes for a project; a known program by its name alone.
+    assert.deepEqual(found("project_id: 'photo-sorter', projectName: 'Photo Sorter', projectId=\"laptop:PhotoSorter\""), []);
+    assert.deepEqual(found("agent: 'helper:helper', command: 'C:\\bin\\grok.exe', command: ['mywrapper', 'copilot']"), []);
+    // Not names: empty, a placeholder, a version.
+    assert.deepEqual(found("project_id: '', agent: '<name>', command: '^1.0.0'"), []);
+    assert.equal(isApprovedName('project', 'Garden App', names), true);
+    assert.equal(isApprovedName('agent', `helper:${odd}`, names), false);
+});
+
 test('findings print masked', () => {
     assert.equal(mask('abcdefghijkl'), 'ab******** (12 chars)');
     assert.equal(mask('abc'), '****');
 });
 
-test('scanRepo reads tracked files only, skips binaries, applies the allowlist', () => {
+test('scanRepo reads tracked files and new ones not yet added, skips binaries, applies the allowlist', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pg-'));
     const git = (...a) => execFileSync('git', a, { cwd: dir, stdio: 'pipe' });
     git('init', '-q');
@@ -152,8 +171,8 @@ test('scanRepo reads tracked files only, skips binaries, applies the allowlist',
     fs.writeFileSync(path.join(dir, 'untracked.md'), j('.', 10, 9, 9, 9));
     git('add', 'bad.md', 'ok.md', 'bin.dat');
     const r = scanRepo({ root: dir, words: [], allow: [{ file: 'ok.md' }] });
-    assert.equal(r.files, 3);
-    assert.deepEqual(r.findings.map((f) => `${f.file}:${f.line} ${f.category}`), ['bad.md:2 email address']);
+    assert.equal(r.files, 4);                                      // a new file counts before it is added
+    assert.deepEqual(r.findings.map((f) => `${f.file}:${f.line} ${f.category}`), ['untracked.md:1 private address', 'bad.md:2 email address']);
     fs.rmSync(dir, { recursive: true, force: true });
 });
 
