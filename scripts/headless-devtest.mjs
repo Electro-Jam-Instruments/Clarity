@@ -4378,7 +4378,7 @@ async function versionsCheck() {
 
 /**
  * SETTINGSTABS (Brett, 2026-10-31; docs/research/023): Settings in tabs -
- * Appearance, Projects, Devices, Servers, Security, Voice, About (Network became
+ * Appearance, Accessibility, Projects, Devices, Servers, Security, Voice, About (Network became
  * Devices, Servers and Security with pairing). Arrow keys move between tabs and
  * show each page; the tab is remembered; About lists the app and server
  * versions.
@@ -4410,7 +4410,7 @@ async function settingsTabsCheck() {
   const tabs = await page.evaluate("JSON.stringify([...document.querySelectorAll('[role=tab]')].map(t => t.textContent.trim() + (t.getAttribute('aria-selected') === 'true' ? '*' : '')))")
   const seen = [['start', await panel()]]
   await page.evaluate("document.querySelector('[role=tab][aria-selected=true]').focus()")
-  const TABS = ['Appearance', 'Projects', 'Devices', 'Servers', 'Security', 'Voice', 'About']
+  const TABS = ['Appearance', 'Accessibility', 'Projects', 'Devices', 'Servers', 'Security', 'Voice', 'About']
   for (let i = 1; i < TABS.length; i++) { await key('ArrowRight', 'ArrowRight', 39); seen.push([await page.evaluate("document.activeElement.textContent.trim()"), await panel()]) }
   const about = await page.evaluate("(() => { const p = document.querySelector('[role=tabpanel]'); return p ? p.innerText.replace(/\\s+/g, ' ').slice(0, 200) : '' })()")
   const stored = await page.evaluate("localStorage.getItem('clarity_settings_tab')")
@@ -4419,6 +4419,27 @@ async function settingsTabsCheck() {
   await page.evaluate("(() => { const b = [...document.querySelectorAll('[role=tabpanel] button')].find(b => /Copy versions/.test(b.textContent)); if (b) b.click() })()")
   await sleep(600)
   const copied = await page.evaluate("navigator.clipboard.readText().catch(e => 'read failed: ' + e.message)")
+  // ACCESSIBILITY IS ONE LIST (Brett, 2026-12-21): one Tab stop; Down moves
+  // through the notices; Space ticks one; Tab leaves, Shift+Tab comes back.
+  const focused = () => page.evaluate("(() => { const e = document.activeElement; return e ? (e.getAttribute('role') || e.tagName) + ' ' + (e.getAttribute('aria-label') || e.textContent || '').trim().slice(0, 50) + (e.getAttribute('aria-selected') ? ' selected=' + e.getAttribute('aria-selected') : '') : 'nothing' })()")
+  await page.evaluate("document.getElementById('settings-tab-accessibility').focus()")
+  await key('Enter', 'Enter', 13)
+  const shiftTab = async () => {
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: 8 })
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: 8 })
+    await sleep(400)
+  }
+  const list = []
+  await key('Tab', 'Tab', 9); list.push(['Tab', await focused()])
+  await key('ArrowDown', 'ArrowDown', 40); list.push(['Down', await focused()])
+  await key(' ', 'Space', 32); list.push(['Space', await focused()])
+  await key('Tab', 'Tab', 9); list.push(['Tab', await focused()])
+  await shiftTab(); list.push(['Shift+Tab', await focused()])
+  const kept = await page.evaluate("localStorage.getItem('clarity_accessibility')")
+  await page.evaluate("localStorage.removeItem('clarity_accessibility')")
+  const listOk = /^option Say when a server is slow to answer selected=false$/.test(list[0][1]) && /^option Say when a server goes offline selected=true$/.test(list[1][1]) &&
+    /^option Say when a server goes offline selected=false$/.test(list[2][1]) && !/^option /.test(list[3][1]) && /^option Say when a server goes offline/.test(list[4][1]) &&
+    /"server_offline":false/.test(kept || '')
   page.close()
   say(`  landed on: ${landed}`)
   say(`  tabs: ${tabs}`)
@@ -4426,9 +4447,11 @@ async function settingsTabsCheck() {
   say(`  About: ${about}`)
   say(`  Copy versions -> clipboard: ${JSON.stringify(copied)}`)
   say(`  remembered: ${stored}`)
+  for (const [k, f] of list) say(`    Accessibility ${k}: ${f}`)
+  say(`  Accessibility list: ${listOk ? 'ok' : 'WRONG'}`)
   // Each Right arrow lands on the next tab, in order, and shows that tab's own page.
   const inOrder = seen.slice(1).every(([t, p], i) => t === TABS[i + 1] && p.startsWith(TABS[i + 1] + ': '))
-  const pass = ok && /^tab Appearance.* in Settings group$/.test(landed) && /Appearance\*/.test(tabs) && /^Appearance: Appearance \+ Keyboard$/.test(seen[0][1]) && seen.length === TABS.length && inOrder && /^Projects: All projects \+ Add or reload$/.test(seen[1][1]) && /^Voice: Voice$/.test(seen[5][1]) && /Clarity app .*\d+\.\d+\.\d+/.test(about) && stored === 'about'
+  const pass = ok && /^tab Appearance.* in Settings group$/.test(landed) && /Appearance\*/.test(tabs) && /^Appearance: Keyboard$/.test(seen[0][1]) && seen.length === TABS.length && inOrder && /^Accessibility: $/.test(seen[1][1]) && /^Projects: All projects \+ Add or reload$/.test(seen[2][1]) && /^Voice: $/.test(seen[6][1]) && listOk && /Clarity app .*\d+\.\d+\.\d+/.test(about) && stored === 'about'
   const copyOk = /^Clarity app [^\n]+\n.+: /.test(copied || '')
   say('SETTINGSTABS RESULT: ' + (pass && copyOk ? 'PASS' : 'FAIL'))
 }

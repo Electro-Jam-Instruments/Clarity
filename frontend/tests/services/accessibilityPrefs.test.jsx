@@ -2,7 +2,10 @@
  * The Accessibility page's switches: what each one stops, and what is always said.
  */
 import React from 'react'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { FluentProvider, webLightTheme } from '@fluentui/react-components'
+const page = () => render(<FluentProvider theme={webLightTheme}><AccessibilitySettings /></FluentProvider>)
 import { NOTICES, isSaid, setAccessibilityPrefs } from '../../src/services/accessibilityPrefs.js'
 import { AccessibilitySettings } from '../../src/components/Settings/AccessibilitySettings.jsx'
 import { sessionsRestoredWords } from '../../src/services/sessionsRestored.js'
@@ -22,14 +25,34 @@ it('a choice is kept for this browser', () => {
   expect(JSON.parse(localStorage.getItem('clarity_accessibility')).server_offline).toBe(false)
 })
 
-it('the page has one checkbox per notice, and ticking one turns it on', () => {
-  render(<AccessibilitySettings />)
-  for (const n of NOTICES) expect(screen.getByRole('checkbox', { name: n.name })).toBeInTheDocument()
-  const slow = screen.getByRole('checkbox', { name: 'Say when a server is slow to answer' })
-  expect(slow).not.toBeChecked()
-  fireEvent.click(slow)
+it('the page is one list: one item per notice, named by it, its example as the description', () => {
+  page()
+  const list = screen.getByRole('listbox', { name: 'Notices to say' })
+  expect(list).toHaveAttribute('aria-multiselectable', 'true')
+  const items = within(list).getAllByRole('option')
+  expect(items.map(i => i.getAttribute('aria-label'))).toEqual(NOTICES.map(n => n.name))
+  for (const [i, n] of NOTICES.entries()) {
+    expect(items[i]).toHaveAccessibleDescription(n.hint)
+    expect(items[i]).toHaveAttribute('aria-selected', String(n.on))
+  }
+})
+
+it('Space and Enter tick and untick a notice', async () => {
+  const user = userEvent.setup()
+  page()
+  const option = (name) => screen.getByRole('option', { name })
+  // Tab into the list and out again is Fluent's tabster, which jsdom can't
+  // run: the browser check covers it. Here, from the first item:
+  option('Say when a server is slow to answer').focus()
+  await user.keyboard(' ')
   expect(isSaid('still_waiting')).toBe(true)
-  expect(screen.getByRole('checkbox', { name: 'Say when a server is slow to answer' })).toBeChecked()
+  expect(option('Say when a server is slow to answer')).toHaveAttribute('aria-selected', 'true')
+  // (Arrow keys are tabster too: the browser check covers them.)
+  option('Say when a server goes offline').focus()
+  await user.keyboard('{Enter}')
+  expect(isSaid('server_offline')).toBe(false)
+  expect(option('Say when a server goes offline')).toHaveAttribute('aria-selected', 'false')
+  expect(JSON.parse(localStorage.getItem('clarity_accessibility'))).toMatchObject({ still_waiting: true, server_offline: false })
 })
 
 it('with "sessions resumed" off, a session that could not resume is still said', () => {

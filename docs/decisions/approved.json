@@ -656,6 +656,14 @@
       "approved_by": "Brett",
       "date": "2026-12-21",
       "note": "Brett 2026-12-21: yes - a section that only repeats its tab's name gets no group of its own, so the name is said once"
+    },
+    {
+      "id": "097f64644d3c",
+      "file": "frontend/src/components/Settings/AccessibilitySettings.jsx",
+      "summary": "what is shown: frontend/src/components/Settings/AccessibilitySettings.jsx line 23: now \"<Text id=\"a11y-notices-intro\">Errors and anything that failed are always said.</Text>\" and 2 more lines",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-21: \"i'd like all of the check boxes to be in a list so I can down arrow through them and use space/enter to select so that tab does not have to tab through all of them\""
     }
   ]
 }
