@@ -528,6 +528,126 @@
       "approved_by": "Brett",
       "date": "2026-12-21",
       "note": "Brett 2026-12-21: yes, keep the shared 'sent' and silence the extra one Claude Code adds"
+    },
+    {
+      "id": "a4e0809640c2",
+      "file": "frontend/src/contexts/ServerContext.jsx",
+      "summary": "what is said: frontend/src/contexts/ServerContext.jsx line 303: now \"if (said && isSaid('server_updates')) announce(said)\", was \"if (said) announce(said)\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-21: \"give them all switches based on what was in the list I last sent, I agree errors should not be turned off\"; Still waiting off by default (\"can we have that as an option please and not on by default\")"
+    },
+    {
+      "id": "8db106714c21",
+      "file": "frontend/src/contexts/ServerContext.jsx",
+      "summary": "what is said: frontend/src/contexts/ServerContext.jsx line 325: now \"if (isSaid('server_updates')) announce(withAgents(`${name}: agents updated, still on ${result.fro...\", was \"announce(withAgents(`${name}: agents updated, still on ${result.fromVersion || version || 'the sa...\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-21: \"give them all switches based on what was in the list I last sent, I agree errors should not be turned off\"; Still waiting off by default (\"can we have that as an option please and not on by default\")"
+    },
+    {
+      "id": "43e37da5404e",
+      "file": "frontend/src/contexts/ServerContext.jsx",
+      "summary": "what is said: frontend/src/contexts/ServerContext.jsx line 327: now \"if (isSaid('server_updates')) announce(withAgents(`${name} updated${(result?.toVersion || version...\", was \"announce(withAgents(`${name} updated${(result?.toVersion || version) ? ` to ${result?.toVersion |...\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-21: \"give them all switches based on what was in the list I last sent, I agree errors should not be turned off\"; Still waiting off by default (\"can we have that as an option please and not on by default\")"
+    },
+    {
+      "id": "534c0e30f07c",
+      "file": "frontend/src/contexts/ServerContext.jsx",
+      "summary": "what is said: frontend/src/contexts/ServerContext.jsx line 362: now \"if (isSaid('server_unreachable')) announce(`${nameOf(url)} can't be reached. Connect from its men...\", was \"announce(`${nameOf(url)} can't be reached. Connect from its menu to try again.`)\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-21: \"give them all switches based on what was in the list I last sent, I agree errors should not be turned off\"; Still waiting off by default (\"can we have that as an option please and not on by default\")"
+    },
+    {
+      "id": "9b7f42839334",
+      "file": "frontend/src/contexts/ServerContext.jsx",
+      "summary": "what is said: frontend/src/contexts/ServerContext.jsx line 372: now \"if (next && isSaid('server_new_address')) announce(`${server.name || nameOf(url)} answers at ${ne...\", was \"if (next) announce(`${server.name || nameOf(url)} answers at ${next} now; using that address`)\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-21: \"give them all switches based on what was in the list I last sent, I agree errors should not be turned off\"; Still waiting off by default (\"can we have that as an option please and not on by default\")"
+    },
+    {
+      "id": "f9fc075ca4b4",
+      "file": "frontend/src/contexts/ServerContext.jsx",
+      "summary": "what is said: frontend/src/contexts/ServerContext.jsx line 524: now \"if (!(restarted && data.resumes_sessions) && isSaid('server_back')) announce(`${nameOf(url)} conn...\", was \"if (!(restarted && data.resumes_sessions)) announce(`${nameOf(url)} connected again`)\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-21: \"give them all switches based on what was in the list I last sent, I agree errors should not be turned off\"; Still waiting off by default (\"can we have that as an option please and not on by default\")"
+    },
+    {
+      "id": "e5b4a0925e40",
+      "file": "frontend/src/contexts/ServerContext.jsx",
+      "summary": "what is said: frontend/src/contexts/ServerContext.jsx line 666: now \"if (isSaid('server_offline')) announce(`${nameOf(serverUrl)} went offline`)\", was \"announce(`${nameOf(serverUrl)} went offline`)\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-21: \"give them all switches based on what was in the list I last sent, I agree errors should not be turned off\"; Still waiting off by default (\"can we have that as an option please and not on by default\")"
+    },
+    {
+      "id": "5b6cc365e11b",
+      "file": "frontend/src/hooks/useServerConnections.js",
+      "summary": "what is said: frontend/src/hooks/useServerConnections.js line 228: now \"if (isSaid('project_free')) announceToLiveRegion(freeNowMessage(name));\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-21: \"give them all switches based on what was in the list I last sent, I agree errors should not be turned off\"; Still waiting off by default (\"can we have that as an option please and not on by default\")"
+    },
+    {
+      "id": "b89a3d3dab69",
+      "file": "frontend/src/hooks/useSessionView.js",
+      "summary": "what is said: frontend/src/hooks/useSessionView.js line 599: now \"if (saidConnectionErrorRef.current && connectionStatus === 'connected' && isSaid('session_connect...\", was \"if (saidConnectionErrorRef.current && connectionStatus === 'connected') announceToScreenReader(`R...\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-21: \"give them all switches based on what was in the list I last sent, I agree errors should not be turned off\"; Still waiting off by default (\"can we have that as an option please and not on by default\")"
+    },
+    {
+      "id": "b6183a1bd6b7",
+      "file": "frontend/src/utils/socketAck.js",
+      "summary": "what is said: frontend/src/utils/socketAck.js line 41: now \"? setTimeout(() => { if (!settled && isSaid('still_waiting')) announce(stillWaitingWords(noticeFo...\", was \"? setTimeout(() => { if (!settled) announce(stillWaitingWords(noticeFor)); }, SLOW_NOTICE_MS)\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-21: \"give them all switches based on what was in the list I last sent, I agree errors should not be turned off\"; Still waiting off by default (\"can we have that as an option please and not on by default\")"
+    },
+    {
+      "id": "3037acda3ff7",
+      "file": "frontend/src/services/sessionsRestored.js",
+      "summary": "the wording: frontend/src/services/sessionsRestored.js line 28: now \"parts.push(`${saidResumed ? '' : `${server}. `}Could not resume ${list(failed.map(f => `${f.name}...\", was \"parts.push(`${restored.length ? '' : `${server}. `}Could not resume ${list(failed.map(f => `${f.n...\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-21: \"give them all switches based on what was in the list I last sent, I agree errors should not be turned off\"; Still waiting off by default (\"can we have that as an option please and not on by default\")"
+    },
+    {
+      "id": "ece1e4027cff",
+      "file": "frontend/src/services/accessibilityPrefs.js",
+      "summary": "defaults: frontend/src/services/accessibilityPrefs.js line 29: now \"const DEFAULTS = Object.fromEntries(NOTICES.map(n => [n.id, n.on]))\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-21: \"give them all switches based on what was in the list I last sent, I agree errors should not be turned off\"; Still waiting off by default (\"can we have that as an option please and not on by default\")"
+    },
+    {
+      "id": "ca7317032889",
+      "file": "frontend/src/components/SettingsUI.jsx",
+      "summary": "what is shown: frontend/src/components/SettingsUI.jsx line 193: now \"<SettingsSection id=\"accessibility\" title=\"Accessibility\" heading={false}>\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-21: yes to the Accessibility tab (second, after Appearance), its sentence and the nine checkbox labels and examples"
+    },
+    {
+      "id": "fdf494a58786",
+      "file": "frontend/src/components/Settings/AccessibilitySettings.jsx",
+      "summary": "what is shown: frontend/src/components/Settings/AccessibilitySettings.jsx line 14: now \"<Text>Errors and anything that failed are always said.</Text>\" and 1 more lines",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-21: yes to the Accessibility tab (second, after Appearance), its sentence and the nine checkbox labels and examples"
+    },
+    {
+      "id": "c500ea114c2e",
+      "file": "frontend/src/services/accessibilityPrefs.js",
+      "summary": "what is shown: frontend/src/services/accessibilityPrefs.js line 18: now \"{ id: 'still_waiting', on: false, name: 'Say when a server is slow to answer', hint: '\"Still wait...\" and 8 more lines",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-21: yes to the Accessibility tab (second, after Appearance), its sentence and the nine checkbox labels and examples"
     }
   ]
 }
