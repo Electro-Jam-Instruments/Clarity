@@ -344,6 +344,22 @@
       "approved_by": "Brett",
       "date": "2026-12-20",
       "note": "Brett, 2026-12-20, asked whether the approve dialog should start focus on Deny: \"yes, deny\""
+    },
+    {
+      "id": "3362e15806e4",
+      "file": "shared/config/projectSchema.js",
+      "summary": "defaults: shared/config/projectSchema.js line 27: now \"agent:         { required: false, default: null,     description: \"Copilot custom agent → --agent...\", was \"agent:         { required: false, default: null,     description: \"Copilot custom agent → --agent...\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-20: 'ok how do we clean it all ASAP !! nothing more critical than doing that right now' (remove two private example names from the help text)"
+    },
+    {
+      "id": "c74e5ad1c413",
+      "file": "shared/config/projectSchema.js",
+      "summary": "defaults: shared/config/projectSchema.js line 30: now \"command:       { required: false, default: null,     description: \"Override the launch binary for...\", was \"command:       { required: false, default: null,     description: \"Override the launch binary for...\"",
+      "approved_by": "Brett",
+      "date": "2026-12-21",
+      "note": "Brett 2026-12-20: 'ok how do we clean it all ASAP !! nothing more critical than doing that right now' (remove two private example names from the help text)"
     }
   ]
 }
