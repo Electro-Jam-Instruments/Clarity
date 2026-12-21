@@ -1499,6 +1499,10 @@ export const UnifiedMessageDisplay = forwardRef(({
               '[No content]'
             // Safety: ensure textContent is always a string (never an object/array that would crash React)
             textContent = typeof rawContent === 'string' ? rawContent : String(rawContent || '')
+            // A PROMPT WAITING BEHIND A RUNNING TURN says so, seen and heard
+            // (#85, Brett 2026-12-21). The server sends it again unmarked, the
+            // same row, when the agent takes it: the word goes, nothing is said.
+            if (message.metadata?.queued) textContent = `Queued: ${textContent}`
           }
 
           // Prepend emoji to content for accessibility and document mode
