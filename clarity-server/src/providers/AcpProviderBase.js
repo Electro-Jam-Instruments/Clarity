@@ -30,7 +30,7 @@
  *
  * Events emitted (consumed by lib/socket/unified-handlers.js and lib/server.js):
  * - 'session-started': { session_id, project_id, working_dir, acp_session_id, available_commands, provider[, model, model_refused] }
- * - 'session-model': { session_id, model } - a live model change the agent took
+ * - 'session-model': { session_id, model } - the model now running: a live change the agent took, or the model it says it ran
  * - 'session-output': { session_id, event } (normalized message; a streamed
  *   message ends with its whole text and metadata.is_final - see _closeStream;
  *   an accepted prompt is one too, metadata.source 'user')
@@ -172,6 +172,13 @@ export function pickResumableSession(listResult, workingDir) {
   here.sort((a, b) => score(b) - score(a));
 
   return here[0]?.sessionId || here[0]?.id || null;
+}
+
+// How a model the agent reports is named (lib/modelCatalog runningModelId),
+// wired in by the server as launchModel is: the catalog starts agent CLIs.
+let runningModelId = (_sessionType, reported) => reported;
+export function setRunningModelId(fn) {
+  runningModelId = typeof fn === 'function' ? fn : (_sessionType, reported) => reported;
 }
 
 class AcpProviderBase extends EventEmitter {
@@ -354,7 +361,8 @@ class AcpProviderBase extends EventEmitter {
       working: (on) => provider.emit('session-working', {
         session_id: session.id, project_id: session.project_id, working: !!on, since: on ? new Date().toISOString() : null
       }),
-      endTurn: () => provider._closeStream(session)
+      endTurn: () => provider._closeStream(session),
+      modelRunning: (model) => provider._modelRunning(session, model)
     });
     Object.defineProperty(session, 'view', { value: view, enumerable: false, configurable: true });
     return view;
@@ -633,6 +641,18 @@ class AcpProviderBase extends EventEmitter {
   }
 
   /** A sub-agent is running now. `key` identifies it; the same key twice is one. */
+  /**
+   * THE AGENT SAYS WHICH MODEL RUNS (#87): every page names that one, as for
+   * a live change. Said only when it differs from what the session is named by.
+   */
+  _modelRunning(session, reported) {
+    if (!reported || typeof reported !== 'string') return;
+    const model = runningModelId(this.id, reported, session.running_model ?? null);
+    if (!model || model === session.running_model) return;
+    session.running_model = model;
+    this.emit('session-model', { session_id: session.id, model });
+  }
+
   _subagentStarted(session, key, name) {
     const running = session.runningSubagents || (session.runningSubagents = []);
     if (running.some((r) => r.key === key)) return;
@@ -1134,6 +1154,8 @@ class AcpProviderBase extends EventEmitter {
       this._log('PROMPT', `calling client.sendPrompt`, { session_id: sessionId, acp_session_id: session.acp_session_id });
       const result = await session.client.sendPrompt(session.acp_session_id, acpContent);
       this._log('PROMPT', `sendPrompt returned (ack)`, { session_id: sessionId, resultKeys: Object.keys(result || {}) });
+      // The model that answered, where the agent's result says it (Grok, Codex).
+      if (this.connector?.reportedModel) this._modelRunning(session, this.connector.reportedModel(result));
 
       // The end of the turn closes the message it was streaming, before
       // 'working: false' goes out, so every client has the whole of it first.

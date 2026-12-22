@@ -10,6 +10,7 @@ import { providerForManifest, runPluginConformance, recordEvents, waitFor } from
 import claude from '../../../plugins/claude/index.js';
 import { installFakeClaude, fakeClaudeBackend } from './fakeClaude.js';
 import { getConversationId, setConversationId } from '../../../src/conversationStore.js';
+import { setRunningModelId } from '../../../src/providers/AcpProviderBase.js';
 
 const fake = installFakeClaude();
 afterAll(() => fake.restore());
@@ -104,6 +105,22 @@ describe('Claude Code sessions', () => {
         expect(JSON.stringify(init)).toContain('sonnet');
         expect(JSON.stringify(init)).toContain('high');
         expect(started.acp_session_id).toBeTruthy();
+    });
+
+    test('the model Claude says it runs names the session on every page (#87)', async () => {
+        // As the catalog does: an alias Claude reports running another model.
+        setRunningModelId((_type, reported) => (reported === 'opus' ? 'claude-opus-5-5' : reported));
+        const told = [];
+        provider.on('session-model', (e) => told.push(e));
+        try {
+            const sid = id();
+            await provider.startSession(sid, workingDir, { project_id: 'notes', model: 'opus' });
+            await provider.sendPrompt(sid, 'hello');
+            await provider.sendPrompt(sid, 'again');
+            expect(told).toEqual([{ session_id: sid, model: 'claude-opus-5-5' }]);
+        } finally {
+            setRunningModelId(null);
+        }
     });
 
     test('a change the running process cannot take is refused, so the session starts again with it', async () => {

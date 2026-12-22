@@ -318,6 +318,11 @@ export function defineGrokConnector(ctx) {
      * so it is set after the session opens (applyModel). The context window comes
      * from Grok's model list.
      */
+    /** The model that answered: the prompt result's modelId (measured, 2026-12-21). */
+    reportedModel(result) {
+      return result?._meta?.modelId || null;
+    },
+
     async configure(client, opened, options, session) {
       const applied = await ctx.applyModel(client, opened, options.model, { session_id: session.session_id, log: session.log });
       return { model: applied.running_model, model_refused: applied.model_refused, context_size: ctx.contextSizeFrom(opened) };

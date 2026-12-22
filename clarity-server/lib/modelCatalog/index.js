@@ -37,7 +37,7 @@
 import { SESSION_TYPES } from '../../../shared/config/sessionTypes.js';
 import { readLocalOverrides, toModel } from './localFile.js';
 import { LIVE_QUERIES } from './liveQuery.js';
-import { offeredModelIn, sameModelIn } from '../../../shared/config/modelContext.js';
+import { offeredModelIn, sameModelIn, splitContextSuffix } from '../../../shared/config/modelContext.js';
 
 // ---------------------------------------------------------------------------
 // Layer caches
@@ -284,6 +284,28 @@ export function offeredModel(sessionType, saved = null) {
         console.warn(`[MODELS] "${saved}" is not a model ${sessionType} offers here - starting on its default (${chosen || 'chosen by the agent'}); the project keeps "${saved}".`);
     }
     return chosen;
+}
+
+/**
+ * THE MODEL A SESSION REALLY RUNS, as this server's catalog names it (#87): the
+ * id the agent reports, at the context size the session was started with. An
+ * alias can run another model than its list entry says ("opus" listed as 5.6
+ * ran claude-opus-5-5), so the toolbar names what the agent says it runs.
+ * A session on Default keeps it: that choice is the agent's to make. Not in the
+ * list: the reported id as it is.
+ *
+ * @param {string} sessionType
+ * @param {string} reported - the model the agent says it ran
+ * @param {string|null} current - the model the session is named by now
+ * @returns {string}
+ */
+export function runningModelId(sessionType, reported, current = null) {
+    const now = splitContextSuffix(current || '');
+    if (now.base === 'default') return current;
+    let entry;
+    try { entry = resolveAgent(sessionType); } catch { return reported; }
+    if (!entry.models.length) return reported;
+    return sameModelIn(entry.models, now.suffix ? `${reported}${now.suffix}` : reported) ?? reported;
 }
 
 /**

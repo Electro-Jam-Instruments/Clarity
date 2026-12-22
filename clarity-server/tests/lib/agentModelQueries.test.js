@@ -22,7 +22,7 @@ import { queryCodexModels } from '../fixtures/codexPlugin.js';
 import { queryCopilotModels } from '../fixtures/copilotPlugin.js';
 import { queryGrokModels } from '../fixtures/grokPlugin.js';
 import {
-    buildCatalog, offeredModel, refreshCatalogSources, whenAgentAsked, whenLiveQueriesSettled, __resetCatalogCachesForTests
+    buildCatalog, offeredModel, runningModelId, refreshCatalogSources, whenAgentAsked, whenLiveQueriesSettled, __resetCatalogCachesForTests
 } from '../../lib/modelCatalog/index.js';
 import { setLaunchModelResolver, launchModel, modelsReady } from '../../lib/socket/launchModel.js';
 import { claudeArgs } from '../../plugins/claude/cli.js';
@@ -323,6 +323,19 @@ describe('the model a project is started on', () => {
         __resetCatalogCachesForTests({ claude: () => queryClaudeModels({ command }) });
         await whenLiveQueriesSettled();
         setLaunchModelResolver(offeredModel);
+    });
+
+    test('a running session is named by the model Claude Code says it runs, at its size (#87)', () => {
+        // The alias that runs it: no change.
+        expect(runningModelId('claude', 'claude-opus-5-5', 'opus')).toBe('opus');
+        // Another model than the start choice: named by what runs.
+        expect(runningModelId('claude', 'claude-sonnet-4-6', 'opus')).toBe('claude-sonnet-4-6');
+        // The 200K choice stays the 200K choice.
+        expect(runningModelId('claude', 'claude-opus-5-5', 'opus[200k]')).toBe('opus[200k]');
+        // Default is the agent's choice to make: kept.
+        expect(runningModelId('claude', 'claude-opus-5-5', 'default')).toBe('default');
+        // Not in the list: as reported.
+        expect(runningModelId('claude', 'claude-new-model', 'opus')).toBe('claude-new-model');
     });
 
     test('a saved model the list has is kept', () => {

@@ -94,6 +94,7 @@ jest.unstable_mockModule('../../lib/modelCatalog/index.js', () => ({
     buildCatalog: jest.fn(() => ({ agents: {} })),
     describeModel: (id) => id,
     offeredModel: jest.fn(() => null),
+    runningModelId: (_type, reported) => reported,
     onCatalogAsked: onCatalogAskedMock,
     reportSavedModelsNotOffered: reportSavedModelsMock,
     refreshCatalogSources: jest.fn(() => Promise.resolve()),

@@ -284,6 +284,8 @@ export default class ClaudeClient extends EventEmitter {
 
         const out = this.translator.take(event);
         if (out.agents) this._noteAgents(out.agents);
+        // The model this turn runs, in Claude's own words: the toolbar names it (#87).
+        if (out.init && !this.replaying) this.session?.modelRunning?.(out.init.model);
         if (out.init && !this.pending && !this.ownTurn) {
             this.ownTurn = true;
             this.session?.working(true);

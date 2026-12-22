@@ -135,6 +135,12 @@ export function defineCodexConnector(ctx) {
      * refuses it - what Codex says is current) goes out with session-started, with
      * the refused model, so the app shows the truth.
      */
+    /** The model that answered: the last in the turn's model usage (measured, codex-acp 2.16.1). */
+    reportedModel(result) {
+      const usage = result?._meta?.quota?.model_usage;
+      return Array.isArray(usage) && usage.length ? plainCodexModel(usage[usage.length - 1]?.model) : null;
+    },
+
     /** A live model change goes as at start: the model with its effort. */
     liveModelId(opened, model, effort) {
       return codexModelId(opened, model, effort) || model;

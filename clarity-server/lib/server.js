@@ -40,7 +40,7 @@ import { initActivity, trackClient } from './activity.js';
 import { checkCurrentLink, installLayout, codeDir, oldLayoutLine } from './installLayout.js';
 import { ExitCode } from './exitCodes.js';
 import { writeAgentsInUse } from './agents/inUse.js';
-import { buildCatalog, offeredModel, onCatalogAsked, refreshCatalogSources, reportSavedModelsNotOffered, whenAgentAsked, whenLiveQueriesSettled } from './modelCatalog/index.js';
+import { buildCatalog, offeredModel, runningModelId, onCatalogAsked, refreshCatalogSources, reportSavedModelsNotOffered, whenAgentAsked, whenLiveQueriesSettled } from './modelCatalog/index.js';
 import { initFleet, requestSync, syncOnClientConnect, standAlone, sendToPeer, listChanged, linkApproved } from './fleet.js';
 import { initAllowedOrigins, refreshAllowedOrigins, corsOptions, allowedOriginsNow } from './allowedOrigins.js';
 import { requestDiscovery, stopLooking } from './tailnetDiscovery.js';
@@ -52,6 +52,7 @@ import agentsRouter from './routes/agents.js';
 // Socket handlers
 import { initializeServerSocket } from './socket/serverSocket.js';
 import { setLaunchModelResolver } from './socket/launchModel.js';
+import { setRunningModelId } from '../src/providers/AcpProviderBase.js';
 import { attachUnifiedHandlers, resumeAcpSession } from './socket/unified-handlers.js';
 import { initSessionRecord, takeRecordedSessions, recordSessionStarted, recordSessionEnded, recordSessionWorking, freezeSessionRecord, resumeRecordedSessions } from './sessionRecord.js';
 
@@ -313,6 +314,8 @@ export async function startServer(config = {}) {
     // The socket layer asks this which model a project is started on, so what a
     // session RUNS is what the app shows (2026-10-30).
     setLaunchModelResolver(offeredModel, whenAgentAsked);
+    // ...and names a running session by the model its agent says it runs (#87).
+    setRunningModelId(runningModelId);
 
     // EVERY ROUND OF ASKING THE AGENTS ENDS IN AN EVENT (2026-12-01): the first
     // at this start, and every reload after it. Each page takes the new lists

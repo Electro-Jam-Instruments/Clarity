@@ -287,3 +287,21 @@ describe('a new model on the running session', () => {
     expect(told).toEqual([]);
   });
 });
+
+// THE MODEL THE AGENT SAYS IT RAN names the session (#87), through the
+// connector's reportedModel - said once, when it differs.
+describe('the model the agent says answered', () => {
+  it('names the session, once, when it differs from the start model', async () => {
+    const told = [];
+    provider.on('session-model', (e) => told.push(e));
+    provider.connector.reportedModel = (r) => r?._meta?.modelId || null;
+    mockClientInstance = null;
+    await provider.startSession('s1', WORKING_DIR, { model: 'model-a' });
+    provider.sessions.get('s1').running_model = 'model-a';
+    mockClientInstance.sendPrompt.mockResolvedValue({ stopReason: 'end_turn', _meta: { modelId: 'model-b' } });
+    await provider.sendPrompt('s1', 'one');
+    await provider.sendPrompt('s1', 'two');
+    expect(told).toEqual([{ session_id: 's1', model: 'model-b' }]);
+    delete provider.connector.reportedModel;
+  });
+});
