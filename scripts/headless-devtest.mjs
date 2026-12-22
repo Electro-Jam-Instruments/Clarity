@@ -10799,7 +10799,9 @@ async function orderedLoadCheck() {
   await settle([v], 3000)
   const rail = (await railNow()).filter(ordName)
   const names = JSON.parse(await page.evaluate('JSON.stringify(window.__names)'))
-  const said = await v.said()
+  // The release lookup asks GitHub (issue #93): whether an update is offered
+  // depends on the releases out there, not on this page, so it is left out.
+  const said = (await v.said()).filter(l => !l.startsWith('Update available: '))
 
   // 5. The queue done, a session never visited is chosen, still throttled: what
   // its view shows in the first two frames after the click, and what is sent for it.
