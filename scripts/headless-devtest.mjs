@@ -4310,7 +4310,8 @@ async function activeSortCheck() {
  * serves it: build A is loaded and its service worker takes the page; then the
  * server is updated to build B (dist changed, server restarted - as an update
  * does) and the page is reloaded ONCE, with no tab closed. It must then be B:
- * B's page, B's worker in charge, no worker left waiting, only B's cache.
+ * B's page, B's worker in charge, no worker left waiting, only B's Clarity cache -
+ * and the page's other caches (the Kokoro voice's model) still there.
  */
 async function swUpdateCheck() {
   say('building the app (npm run build) - as the release does')
@@ -4326,6 +4327,9 @@ async function swUpdateCheck() {
   await page.send('Page.navigate', { url: 'http://localhost:3002/' })
   await sleep(10000)
   const state = () => page.evaluate(`(async () => { const r = await navigator.serviceWorker.getRegistration(); return JSON.stringify({ build: (document.querySelector('meta[name=clarity-test-build]') || {}).content || 'A', controlled: !!navigator.serviceWorker.controller, waiting: !!(r && r.waiting), caches: await caches.keys() }) })()`)
+  // Another cache of the page's, as the Kokoro voice keeps its model in: an
+  // update clears only Clarity's own old caches, never this one.
+  await page.evaluate(`caches.open('voice-test-cache').then(c => c.put('/voice-test', new Response('voice'))).then(() => true)`)
   const before = JSON.parse(await state())
   say(`  build A (${verA}) loaded: ${JSON.stringify(before)}`)
   try {
@@ -4342,7 +4346,8 @@ async function swUpdateCheck() {
     const after = JSON.parse(await state())
     say(`  after ONE reload: ${JSON.stringify(after)}`)
     const pass = ok && before.controlled && after.build === 'B' && !after.waiting && after.controlled &&
-      after.caches.length === 1 && after.caches[0] === `clarity-${verB}`
+      JSON.stringify(after.caches.filter(c => c.startsWith('clarity-'))) === JSON.stringify([`clarity-${verB}`]) &&
+      after.caches.includes('voice-test-cache')
     say('SWUPDATE RESULT: ' + (pass ? 'PASS' : 'FAIL'))
   } finally {
     page.close()

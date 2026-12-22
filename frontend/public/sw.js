@@ -85,13 +85,15 @@ self.addEventListener('fetch', event => {
 })
 
 // Activate: drop every older version's cache, then take over the open tabs.
+// Only Clarity's own (clarity-*): the Kokoro voice keeps its model in a cache
+// of its own (transformers-cache), and an update must not throw it away.
 self.addEventListener('activate', event => {
   console.log('Service Worker activating...')
   event.waitUntil(
     caches.keys().then(cacheNames => {
       return Promise.all(
         cacheNames.map(cacheName => {
-          if (cacheName !== CACHE_NAME) {
+          if (cacheName.startsWith('clarity-') && cacheName !== CACHE_NAME) {
             console.log('Deleting old cache:', cacheName)
             return caches.delete(cacheName)
           }
