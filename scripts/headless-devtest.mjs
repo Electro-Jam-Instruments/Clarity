@@ -2786,6 +2786,86 @@ async function scrollCheck() {
 }
 
 /**
+ * FOCUSEDSTAYS (Brett, 2026-12-22, issue #96: "if the current item has focus
+ * then it should not move"). A long conversation from the FAKE CLI; the page
+ * focuses the message list and moves a few rows up from the newest. Then
+ * another client sends three prompts, and each reply streams in. A recorder in
+ * the page notes every frame for 4s: the active row, where it sits on screen,
+ * and where focus is. The focused row must stay the active row, stay in view,
+ * and not move.
+ */
+async function focusedStaysCheck() {
+  const PROJECT = 'crash-lab'
+  const shim = fakeClaude()
+  const { ok } = await startStack({ env: { CLAUDE_CMD_PATH: shim } })
+  if (!ok) throw new Error('stack did not come up')
+  const a = await socketClient()
+  await joinProject(a, PROJECT)
+  const S = (await startSession(a, PROJECT, { prompt: 'Turn 1' })).session_id
+  const replies = () => a.events.filter(x => isTurnEnd(x)).length
+  for (let t = 2; t <= 12; t++) {
+    await waitEvent(a, () => replies() >= t - 1, 20000, `result ${t - 1}`)
+    await sendInput(a, S, `Turn ${t}`)
+  }
+  await waitEvent(a, () => replies() >= 12, 20000, 'the last result')
+
+  const page = await startEdge()
+  await page.send('Page.enable')
+  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
+  await sleep(9000)
+  await page.evaluate(`(() => { const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && e.innerText && e.innerText.trim() === 'Crash Lab'); if (el) el.click() })()`)
+  await sleep(4000)
+  const key = async (k, vk) => {
+    await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: k, code: k, windowsVirtualKeyCode: vk })
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code: k, windowsVirtualKeyCode: vk })
+    await sleep(150)
+  }
+  await page.evaluate(`(() => { const view = document.querySelector('.project-view.session-visible') || document; view.querySelector('[role="listbox"]').focus() })()`)
+  await key('End', 35)
+  for (let i = 0; i < 4; i++) await key('ArrowUp', 38)
+  await sleep(500)
+
+  const fails = []
+  for (let i = 1; i <= 3; i++) {
+    await page.evaluate(`(() => {
+      const view = document.querySelector('.project-view.session-visible') || document
+      const list = view.querySelector('[role="listbox"]')
+      window.__rec = []
+      const t0 = performance.now()
+      const tick = () => {
+        const id = list.getAttribute('aria-activedescendant') || ''
+        const row = id && document.getElementById(id)
+        const lb = list.getBoundingClientRect(), rb = row && row.getBoundingClientRect()
+        window.__rec.push({ t: Math.round(performance.now() - t0), id, top: rb ? Math.round(rb.top) : null,
+          inView: !!rb && rb.top >= lb.top - 1 && rb.top < lb.bottom, rows: list.querySelectorAll('[role="option"]').length,
+          last: ([...list.querySelectorAll('[role="option"]')].pop() || {}).innerText?.slice(0, 40) || '',
+          overflow: list.scrollHeight - list.clientHeight, scrollTop: Math.round(list.scrollTop),
+          focus: document.activeElement === list ? 'list' : (document.activeElement && document.activeElement.tagName) })
+        if (performance.now() - t0 < 4000) requestAnimationFrame(tick)
+      }
+      requestAnimationFrame(tick)
+    })()`)
+    await sendInput(a, S, `Another prompt ${i}`)
+    await sleep(4500)
+    const rec = JSON.parse(await page.evaluate('JSON.stringify(window.__rec)'))
+    const first = rec[0], moved = rec.filter(r => r.id !== first.id || r.top === null || Math.abs(r.top - first.top) > 2 || !r.inView || r.focus !== 'list')
+    const steps = rec.filter((r, k) => k === 0 || r.id !== rec[k - 1].id || r.top !== rec[k - 1].top || r.rows !== rec[k - 1].rows || r.last !== rec[k - 1].last || r.focus !== rec[k - 1].focus)
+    say(`  prompt ${i}: rows ${first.rows} -> ${rec[rec.length - 1].rows}; frames where the focused row moved or lost focus: ${moved.length} of ${rec.length}`)
+    say(`    steps: ${JSON.stringify(steps.slice(0, 10))}`)
+    const arrived = rec.some(r => r.last !== first.last)
+    if (!arrived) say('    the new output never reached the page')
+    // The list must be long enough to scroll, or nothing could move anyway.
+    if (first.overflow <= 0) say('    the list does not scroll: the check proves nothing')
+    if (!first.id || moved.length || !arrived || first.overflow <= 0) fails.push(i)
+    await waitEvent(a, () => replies() >= 12 + i, 20000, `reply to prompt ${i}`).catch(e => say('  ' + e.message))
+  }
+  a.disconnect()
+  page.close()
+  say(`  prompts where the focused row moved: ${JSON.stringify(fails)}`)
+  say('FOCUSEDSTAYS RESULT: ' + (ok && fails.length === 0 ? 'PASS' : 'FAIL'))
+}
+
+/**
  * SETTINGS (Brett, 2026-10-29: "set it from server-b, restart it from Server-C").
  * The project's model and effort are saved on its server; whichever device then
  * starts or restarts the session, the CLI is launched with the SAVED ones - even
@@ -12911,6 +12991,8 @@ try {
     await workingCheck()
   } else if (mode === 'scroll') {
     await scrollCheck()
+  } else if (mode === 'focusedstays') {
+    await focusedStaysCheck()
   } else if (mode === 'settings') {
     await settingsCheck()
   } else if (mode === 'menus') {

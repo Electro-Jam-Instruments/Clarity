@@ -45,7 +45,8 @@ export const CHECKS = [
   // Then the release gate for what a screen-reader user hears (docs/TESTING-SPEECH.md).
   ['speechmatrix', "what is said, locked and unlocked, on the page's own server and another, for Claude and ACP: the reply, Completed, queued, Stop, an error - never the user's own prompt, a line twice, an old reply, a session not on screen or Markdown; the same as its goldens", 40],
   ['smoke', 'the app renders; a reply pastes into the prompt box; its markdown shortcuts and add-ons work and announce'],
-  ['scroll', 'one-line sends scroll into view'],
+  ['scroll', 'one-line sends reach the list, which follows its bottom; focus stays in the editor'],
+  ['focusedstays', 'a focused message stays put, and keeps focus, while new output arrives'],
   ['compacts', 'no "Ready" between two compactions'],
   ['settingstabs', 'Settings tabs by arrow key, remembered; About'],
   ['gearkey', 'Enter on Settings lands on its chosen tab'],
@@ -133,7 +134,7 @@ export const MODES_BY_AREA = {
   'connections and loading - socketConnection.js, loadQueue.js, useServerConnections.js, useUnifiedSession.js, peerTransport.js':
     ['slowload', 'orderedload', 'slowlink', 'servedstrict', 'realorigins', 'ownecho', 'speechmatrix'],
   'messages and the prompt box - components/messages/, PromptEditor.jsx, SessionUI.jsx, SessionView.jsx':
-    ['smoke', 'scroll', 'upkey', 'msgkeys', 'msgmouse', 'finalize-focus', 'subagents', 'pastebuilt', 'icons', 'widths', 'actionrow', 'ownecho'],
+    ['smoke', 'scroll', 'focusedstays', 'upkey', 'msgkeys', 'msgmouse', 'finalize-focus', 'subagents', 'pastebuilt', 'icons', 'widths', 'actionrow', 'ownecho'],
   'settings, models and look - Settings/, ModelSwitcher.jsx, modelCatalog.js, theme and focus CSS':
     ['settingstabs', 'gearkey', 'settingsesc', 'reducedflash', 'focuscolor', 'focustrace', 'settings', 'voicetab', 'addproject', 'projectstree']
 }
