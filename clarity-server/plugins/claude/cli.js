@@ -86,7 +86,10 @@ export function claudeArgs(options = {}, { resumeId = null, conversationId = nul
     // A locked profile turns bypass mode off, and Claude Code refuses to start
     // when given the flag anyway (alwaysApprove: false).
     if (options.alwaysApprove !== false) args.push('--dangerously-skip-permissions');
-    args.push('--output-format', 'stream-json', '--input-format', 'stream-json', '--verbose');
+    // --forward-subagent-text (2.1.211+): without it Claude Code sends a
+    // foreground sub-agent's prompt but not its thinking or reply (measured,
+    // 2.1.353, #86). With it they come tagged parent_tool_use_id, as rows.
+    args.push('--output-format', 'stream-json', '--input-format', 'stream-json', '--verbose', '--forward-subagent-text');
 
     let effort = null;
     if (options.effort === 'ultracode') {

@@ -4,7 +4,7 @@
 import { describe, test, expect } from '@jest/globals';
 import { claudeArgs, findClaudeCli } from '../../../plugins/claude/cli.js';
 
-const FORMATS = ['--output-format', 'stream-json', '--input-format', 'stream-json', '--verbose'];
+const FORMATS = ['--output-format', 'stream-json', '--input-format', 'stream-json', '--verbose', '--forward-subagent-text'];
 
 describe('the launch line', () => {
     test('no settings: a new conversation by id, bypass on, the stream formats', () => {
