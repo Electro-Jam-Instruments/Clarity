@@ -8,6 +8,7 @@
         "page": {
           "said": [
             "sending",
+            "sent",
             "Result\n\nThe first part is ready. It uses code here.\n\nThe last sentence ends the reply.",
             "Completed"
           ]
@@ -20,10 +21,12 @@
         "page": {
           "said": [
             "sending",
+            "sent",
             "The first half is here.",
             "queued",
             "The second half ends it.",
             "Completed",
+            "sent",
             "A short second answer.",
             "Completed"
           ]
@@ -36,6 +39,7 @@
         "page": {
           "said": [
             "sending",
+            "sent",
             "The first half is here.",
             "Stopping",
             "Stopped"
@@ -49,8 +53,9 @@
         "page": {
           "said": [
             "sending",
+            "sent",
             "Trying that now.",
-            "The fake CLI failed on purpose. Completed"
+            "The fake CLI failed on purpose."
           ]
         }
       }

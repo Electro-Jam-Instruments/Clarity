@@ -77,7 +77,8 @@ export function judgeTurn(rec, spec, agent, previous) {
     if (MARKDOWN.test(l)) bad.push(`said Markdown syntax: ${JSON.stringify(l)}`)
   }
   if (said[0] !== 'sending') bad.push(`the first line is ${JSON.stringify(said[0])}, not "sending"`)
-  const counts = { ...spec.count, ...(agent === 'acp' ? { sent: spec.sent } : { sent: 0 }) }
+  // Every agent says "sent" the same way (one path since the Claude Code plugin, Brett 2026-12-21).
+  const counts = { ...spec.count, sent: spec.sent }
   for (const [line, want] of Object.entries(counts)) {
     if (n(line) !== want) bad.push(`"${line}" said ${n(line)} time(s), expected ${want}`)
   }
