@@ -2712,6 +2712,10 @@ async function focusShots() {
  * the FAKE CLI, then ten one-line sends through the real prompt box. After each,
  * a recorder in the page notes every frame for 4s: how far the list is from its
  * bottom, whether the sent line's row is in view, and where focus is.
+ * Each send must reach the list, the list must end at its bottom, and focus
+ * must stay in the editor. The reply may then push the sent line up and out of
+ * view (Brett, 2026-12-22: "if something closes it up and out of view that is
+ * fine"; issue #90).
  */
 async function scrollCheck() {
   const PROJECT = 'crash-lab'
@@ -2768,7 +2772,7 @@ async function scrollCheck() {
     const steps = rec.filter((r, k) => k === 0 || r.gap !== rec[k - 1].gap || r.inView !== rec[k - 1].inView || r.mine !== rec[k - 1].mine || r.focus !== rec[k - 1].focus)
     say(`  send ${i}: row appeared at ${firstMine ? firstMine.t + 'ms' : 'never'}; at 4s gap=${last.gap}px inView=${last.inView} focus=${last.focus}`)
     say(`    steps: ${JSON.stringify(steps.slice(0, 14))}`)
-    if (!last.inView || last.gap > 4) {
+    if (!firstMine || last.gap > 4 || last.focus !== 'editor') {
       misses.push(i)
       const shot = await page.send('Page.captureScreenshot', { format: 'png' })
       fs.writeFileSync(path.join(LOGS, `scroll-miss-${i}.png`), Buffer.from(shot.result.data, 'base64'))
