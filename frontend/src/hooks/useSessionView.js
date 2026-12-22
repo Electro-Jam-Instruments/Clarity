@@ -582,6 +582,13 @@ export function useSessionView({
   //     when the short line was said first and the retries then ran out;
   //   - back, after either was said: "Reconnected to <host>."
   const hostWord = (() => { try { return new URL(serverUrl).hostname } catch { return serverUrl || 'the server' } })()
+  // WAS A REPLY RUNNING WHEN IT DROPPED: the drop itself ends the turn on the
+  // page (useUnifiedSession: TRANSPORT_LOST), and the error comes later, from a
+  // failed retry. So what counts is the last busy state while still connected.
+  const busyWhenUpRef = useRef(false)
+  useEffect(() => {
+    if (connectionStatus === 'connected') busyWhenUpRef.current = isBusy
+  }, [connectionStatus, isBusy])
   useEffect(() => {
     if (!connectionError) {
       if (saidConnectionErrorRef.current && connectionStatus === 'connected' && isSaid('session_connection')) announceToScreenReader(`Reconnected to ${hostWord}.`)
@@ -599,7 +606,7 @@ export function useSessionView({
     // reason: the last word must not be "reconnecting" when nothing is.
     const said = saidConnectionErrorRef.current
     if (said && (retrying || said !== shortWords)) return
-    if (retrying && (!isBusy || droppedHiddenRef.current)) return
+    if (retrying && (!(isBusy || busyWhenUpRef.current) || droppedHiddenRef.current)) return
     // "Lost <host>, reconnecting." has a switch; the reason it stopped is always said.
     if (retrying && !isSaid('session_connection')) return
     const words = retrying ? shortWords : `${connectionError}.`

@@ -487,6 +487,20 @@ describe('D6: error announce gating', () => {
     expect(said()).toEqual(['Lost workstation, reconnecting.', 'Reconnected to workstation.'])
   })
 
+  // The drop itself ends the turn on the page, before the error arrives from a
+  // failed retry (useUnifiedSession, TRANSPORT_LOST): the reply was still running.
+  test('a drop while a reply runs is said even though the drop ended the turn on the page', () => {
+    const view = renderView({ serverUrl: 'http://workstation:3001', connectionStatus: 'connected', isBusy: true })
+    view.setProps({ connectionStatus: 'disconnected', isBusy: false })
+    view.setProps({ connectionStatus: 'reconnecting', connectionError: 'Connection lost to workstation: the server cannot be reached' })
+    expect(said()).toEqual(['Lost workstation, reconnecting.'])
+    view.setProps({ connectionStatus: 'connected', connectionError: null })
+    expect(said()).toEqual(['Lost workstation, reconnecting.', 'Reconnected to workstation.'])
+    // Back and idle: the next drop is the idle kind, and says nothing.
+    view.setProps({ connectionStatus: 'reconnecting', connectionError: 'Connection lost to workstation: the server cannot be reached' })
+    expect(said()).toEqual(['Lost workstation, reconnecting.', 'Reconnected to workstation.'])
+  })
+
   test('a drop that does not come back by itself is said once, with its reason; the next outage is said again', () => {
     const view = renderView({ serverUrl: 'http://workstation:3001', connectionStatus: 'connected' })
     view.setProps({ connectionStatus: 'disconnected', connectionError: 'Connection lost to workstation: the connection dropped' })
