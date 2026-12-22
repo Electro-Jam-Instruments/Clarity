@@ -1,6 +1,16 @@
 #!/bin/sh
-# Before every push: the full gate, npm run verify (a few minutes). Set up by
-# scripts/install-hooks.mjs. Never skip it with --no-verify.
+# Before every push: the private-details guard checks the names of the branches
+# and tags pushed, and the message of every commit pushed. Then the full gate,
+# npm run verify (a few minutes). Set up by scripts/install-hooks.mjs. Never
+# skip it with --no-verify.
+while read -r local_ref local_sha remote_ref remote_sha; do
+  echo "$local_ref $remote_ref"
+  case "$local_sha" in *[!0]*) ;; *) continue ;; esac            # a deleted ref sends nothing
+  case "$remote_sha" in
+    *[!0]*) git cat-file -e "$remote_sha" 2>/dev/null && git log --format=%B "$remote_sha..$local_sha" && continue ;;
+  esac
+  git log --format=%B "$local_sha" --not --remotes               # a new ref: the commits no remote has
+done | node scripts/private-guard.mjs --text || exit 1
 # A server's own settings in the shell would point the suites at it.
 unset SERVER_PORT HTTPS_PORT CLARITY_ROLE CLARITY_SERVICE_NAME PROJECTS_ROOT
 exec npm run verify

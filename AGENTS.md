@@ -141,6 +141,7 @@ Follow Anthropic's rules for tool results:
 - Label a cause you have not checked in the code as a guess. Call it confirmed only when you have read the lines.
 - Never call something fixed on the strength of tests alone.
 - In anything Clarity shows or speaks, and in the docs, no markdown tables.
+- Text for a GitHub issue, pull request, comment or release note goes through `npm run guard:text` before you post it. Give it a file, or the text on stdin.
 - Examples use the made-up machines home-server, workstation and laptop. Never a real machine, account, project, person, address or private path. `npm run verify` checks this.
 - Before you remove a git worktree, unlink any `node_modules` junctions in it with `cmd /c rmdir <path>`. Never `git worktree remove --force` on one: it follows the junction and empties the folder it points to.
 - Commit messages lead with the impact on the user, then the problem. See CONTRIBUTING.md.

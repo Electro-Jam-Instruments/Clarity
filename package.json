@@ -13,6 +13,7 @@
     "setup": "npm ci --prefix clarity-server && npm ci --prefix frontend && node scripts/install-hooks.mjs",
     "verify": "node scripts/verify.mjs",
     "guard:private": "node scripts/private-guard.mjs --check",
+    "guard:text": "node scripts/private-guard.mjs --text",
     "check:docs": "node scripts/docs-rules.mjs",
     "test:browser": "node scripts/browser-suite.mjs"
   }

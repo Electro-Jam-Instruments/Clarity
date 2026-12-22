@@ -69,6 +69,9 @@ jobs:
           ONNXRUNTIME_NODE_INSTALL_CUDA: skip
         run: npm run setup
 
+      - name: Private-details guard, patterns only (GitHub has no private-words file)
+        run: git config clarity.guard patterns-only
+
       - name: Verify (guards, server suite, frontend suite, frontend build)
         # The runner's own TEMP is a short (8.3) path name; the tests compare
         # paths, so they get a temp folder with a plain long name.
@@ -101,6 +104,9 @@ jobs:
         env:
           ONNXRUNTIME_NODE_INSTALL_CUDA: skip
         run: npm run setup
+
+      - name: Private-details guard, patterns only (GitHub has no private-words file)
+        run: git config clarity.guard patterns-only
 
       - name: Verify (guard, server suite, frontend suite, frontend build)
         run: npm run verify

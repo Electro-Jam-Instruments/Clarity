@@ -6,11 +6,17 @@
 // run time, so this file itself passes the guard.
 
 import assert from 'assert/strict';
-import { execFileSync } from 'child_process';
+import { execFileSync, spawnSync } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { classifyIp, isAllowed, isAllowedMachine, isApprovedName, isTestFile, loadExampleNames, loadPrivateWords, mask, scanRepo, scanText } from './private-guard.mjs';
+import { fileURLToPath } from 'url';
+import { classifyIp, decode, isAllowed, isAllowedMachine, isApprovedName, isTestFile, loadConfig, loadExampleNames, mask, parseWords, privateWords, scanRepo, scanText } from './private-guard.mjs';
+
+// A hook or another repo's git settings must not reach the scratch repos here.
+for (const k of ['GIT_DIR', 'GIT_INDEX_FILE', 'GIT_WORK_TREE']) delete process.env[k];
+const GUARD = fileURLToPath(new URL('./private-guard.mjs', import.meta.url));
+const WORDS_ENV = loadConfig().wordsEnv;
 
 const j = (sep, ...parts) => parts.join(sep);
 const cats = (text, words, opts) => scanText(text, words, opts).map((f) => f.category);
@@ -72,19 +78,123 @@ test('email addresses are caught, examples and noreply pass', () => {
     assert.deepEqual(cats(`${j('@', 'git', 'github.com')}:org/repo.git react@18.2.0 @types/node`), []);
 });
 
-test('private words match whole words, case-insensitively; examples never do', () => {
-    const words = ['zorblax', 'qa-box'];
-    assert.deepEqual(cats('ping ZORBLAX and qa-box:3001', words), ['private word', 'private word']);
-    assert.deepEqual(cats('zorblaxes, qa-boxer, home-server, laptop', words), []);
+test('private words match in any case; 5 or more characters even inside a word, shorter only whole', () => {
+    const words = ['zorblax', 'qa-box', 'quo'];
+    assert.deepEqual(cats('ping ZORBLAX and qa-box:3001 and quo', words), ['private word', 'private word', 'private word']);
+    assert.deepEqual(scanText('the bigZorblaxes and qa-boxer', words).map((f) => f.match), ['Zorblax', 'qa-box']);
+    assert.deepEqual(cats('quokkaland, aquo, home-server, laptop', words), []);
 });
 
-test('the private-words file is optional, and skips blanks and comments', () => {
-    assert.deepEqual(loadPrivateWords(undefined), []);
+test('the private-words file skips blanks and comments', () => {
+    assert.deepEqual(parseWords('# machines\nzorblax\n\n  qa-box  \r\n'), ['zorblax', 'qa-box']);
+});
+
+// A scratch git repo, removed by the caller.
+const scratchRepo = () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pg-'));
-    const f = path.join(dir, 'words.txt');
-    fs.writeFileSync(f, '# machines\nzorblax\n\n  qa-box  \r\n');
-    assert.deepEqual(loadPrivateWords(f), ['zorblax', 'qa-box']);
-    fs.rmSync(dir, { recursive: true });
+    execFileSync('git', ['init', '-q'], { cwd: dir });
+    return dir;
+};
+// The guard as a command, in a scratch repo, with only the given words setting.
+const runGuard = (dir, args, { words, input } = {}) => {
+    const env = { ...process.env };
+    delete env[WORDS_ENV];
+    if (words !== undefined) env[WORDS_ENV] = words;
+    const r = spawnSync(process.execPath, [GUARD, ...args], { cwd: dir, env, input, encoding: 'utf8' });
+    return { status: r.status, out: r.stdout + r.stderr };
+};
+
+test('without the words setting the guard fails loud, unless patterns only was asked for', () => {
+    const dir = scratchRepo();
+    fs.writeFileSync(path.join(dir, 'a.md'), 'hello\n');
+    let r = runGuard(dir, ['--check']);
+    assert.equal(r.status, 1);
+    assert.match(r.out, new RegExp(`${WORDS_ENV} is not set.*--patterns-only.*git config`));
+    r = runGuard(dir, ['--check', '--patterns-only']);
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, /0 finding\(s\) in 1 files, patterns only \(asked for\)/);
+    execFileSync('git', ['config', loadConfig().gitKey, 'patterns-only'], { cwd: dir });
+    r = runGuard(dir, ['--check']);
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, /patterns only \(asked for\)/);
+    fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('a words setting whose file is missing or empty fails loud, in one line', () => {
+    const dir = scratchRepo();
+    let r = runGuard(dir, ['--check'], { words: path.join(dir, 'missing.txt') });
+    assert.equal(r.status, 1);
+    assert.equal(r.out.trim(), `[ERROR] Private-details guard: ${WORDS_ENV} is set, but the file it names cannot be read (ENOENT).`);
+    fs.writeFileSync(path.join(dir, 'empty.txt'), '# nothing yet\n\n');
+    r = runGuard(dir, ['--check', '--patterns-only'], { words: path.join(dir, 'empty.txt') });
+    assert.equal(r.status, 1);
+    assert.equal(r.out.trim(), `[ERROR] Private-details guard: ${WORDS_ENV} is set, but the file it names has no words in it.`);
+    assert.throws(() => privateWords({ env: {}, root: dir }), /is not set/);
+    assert.deepEqual(privateWords({ env: {}, root: dir, patternsOnly: true }).words, []);
+    fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('--text checks stdin or a file, with the words, and fails on a finding', () => {
+    const dir = scratchRepo();
+    fs.writeFileSync(path.join(dir, 'w.txt'), 'zebrafish\n');
+    const words = path.join(dir, 'w.txt');
+    let r = runGuard(dir, ['--text'], { words, input: 'Fix it\nfor the Zebrafishes\n' });
+    assert.equal(r.status, 1);
+    assert.match(r.out, /text:2 {2}private word {2}Ze\*+ \(9 chars\)/);
+    assert.doesNotMatch(r.out, /ebrafish/);                        // masked
+    fs.writeFileSync(path.join(dir, 'msg.txt'), `mail ${j('@', 'pat', 'mailbox.org')}\nproject_id: '${j('', 'quokka', 'land')}'\n`);
+    r = runGuard(dir, ['--text', 'msg.txt'], { words });
+    assert.equal(r.status, 1);
+    assert.match(r.out, /msg.txt:1 {2}email address/);
+    assert.match(r.out, /msg.txt:2 {2}example name/);
+    r = runGuard(dir, ['--text', '--patterns-only'], { input: 'All fine on http://home-server:3001\n' });
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, /0 finding\(s\) in the text, patterns only/);
+    fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('--staged checks what is staged, not what is on disk', () => {
+    const dir = scratchRepo();
+    const git = (...a) => execFileSync('git', a, { cwd: dir, stdio: 'pipe' });
+    fs.writeFileSync(path.join(dir, 'a.md'), `${j('.', 10, 9, 9, 9)}\n`);
+    git('add', 'a.md');
+    fs.writeFileSync(path.join(dir, 'a.md'), 'clean now\n');                  // the disk is clean, the index is not
+    fs.writeFileSync(path.join(dir, 'b.md'), `${j('@', 'pat', 'mailbox.org')}\n`); // not staged: not in the commit
+    const staged = scanRepo({ root: dir, allow: [], staged: true });
+    assert.equal(staged.files, 1);
+    assert.deepEqual(staged.findings.map((f) => `${f.file} ${f.category}`), ['a.md private address']);
+    assert.deepEqual(scanRepo({ root: dir, allow: [] }).findings.map((f) => `${f.file} ${f.category}`), ['b.md email address']);
+    const r = runGuard(dir, ['--check', '--staged', '--patterns-only']);
+    assert.equal(r.status, 1);
+    assert.match(r.out, /1 finding\(s\) in 1 staged files/);
+    fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('UTF-16 text is read, both byte orders; other files with NUL bytes are skipped', () => {
+    const text = `x ${j('.', 10, 9, 9, 9)}`;
+    const le = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')]);
+    const be = Buffer.concat([Buffer.from([0xfe, 0xff]), Buffer.from(text, 'utf16le').swap16()]);
+    assert.equal(decode(le), text);
+    assert.equal(decode(be), text);
+    assert.equal(decode(Buffer.from([1, 0, 2])), null);
+    const dir = scratchRepo();
+    fs.writeFileSync(path.join(dir, 'u16.txt'), le);
+    assert.deepEqual(scanRepo({ root: dir, allow: [] }).findings.map((f) => `${f.file}:${f.line} ${f.category}`), ['u16.txt:1 private address']);
+    fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('the settings file decides the allowed machines and the test files', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pg-'));
+    const settings = JSON.parse(fs.readFileSync(fileURLToPath(new URL('./private-guard.config.json', import.meta.url)), 'utf8'));
+    const zf = j('', 'zebra', 'fish');                             // built, so this file never names it as a machine
+    fs.writeFileSync(path.join(dir, 'c.json'), JSON.stringify({ ...settings, machines_everywhere: [zf], test_file: '^checks/' }));
+    const cfg = loadConfig(path.join(dir, 'c.json'));
+    assert.deepEqual(cats(`http://${zf}:3001`, [], { cfg }), []);
+    assert.deepEqual(cats('http://laptop:3001', [], { cfg }), ['machine name']);
+    assert.deepEqual(cats(`http://${zf}:3001`), ['machine name']);   // Clarity's own settings
+    assert.equal(isTestFile('checks/a.js', cfg), true);
+    assert.equal(isTestFile('tests/a.js', cfg), false);
+    fs.rmSync(dir, { recursive: true, force: true });
 });
 
 // The allowed set is the main defence: these fail if the rule is taken out.
@@ -152,8 +262,9 @@ test('example names: only approved ones stand where a project, agent or command 
     assert.deepEqual(found("agent: 'helper:helper', command: 'C:\\bin\\grok.exe', command: ['mywrapper', 'copilot']"), []);
     // Not names: empty, a placeholder, a version.
     assert.deepEqual(found("project_id: '', agent: '<name>', command: '^1.0.0'"), []);
-    assert.equal(isApprovedName('project', 'Garden App', names), true);
-    assert.equal(isApprovedName('agent', `helper:${odd}`, names), false);
+    const list = (match) => names.find((n) => n.match === match).approved;
+    assert.equal(isApprovedName('squashed', 'Garden App', list('squashed')), true);
+    assert.equal(isApprovedName('words', `helper:${odd}`, list('words')), false);
 });
 
 test('findings print masked', () => {

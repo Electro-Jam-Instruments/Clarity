@@ -1,0 +1,25 @@
+{
+  "_comment": "Clarity's settings for scripts/private-guard.mjs, which holds no values of its own. File paths are relative to this file. Made-up names only: this file is public.",
+  "words_env": "CLARITY_PRIVATE_WORDS_FILE",
+  "git_config_key": "clarity.guard",
+  "allow_file": "private-guard-allow.json",
+  "machines_everywhere": ["home-server", "workstation", "laptop"],
+  "machines_in_tests": ["office-server", "server-4", "server-5", "server-6", "server-7", "server-8"],
+  "machine_placeholders": ["name", "host", "ip"],
+  "user_placeholders": ["public", "default", "default user", "all users", "you", "user", "username", "name", "me", "someone", "runneradmin", "foo", "bar", "test", "app", "src", "scratch", "s"],
+  "test_file": "(^|/)(tests?|__tests__|e2e)/|(\\.(test|spec)\\.|selftest|testbed|devtest|browser-suite|flood-check)[^/]*$",
+  "own_folder": {
+    "_comment": "The maintainer's own folder layout: the drive C folder named dev, any case, either slash (Brett, 2026-12-06). Clarity's examples use C:\\Clarity, C:\\Clarity\\current, C:\\Clarity\\versions\\<v>, C:\\Clarity\\Projects or <root>.",
+    "pattern": "(?<![A-Za-z0-9])c:(?:\\\\|/)+dev(?![A-Za-z0-9_.-])",
+    "label": "own folder"
+  },
+  "machine_fields": ["server_?name", "server_?id", "host", "hostname", "machine(?:_?name)?", "computer_?name"],
+  "example_names": {
+    "file": "example-names.json",
+    "lists": {
+      "agents": { "match": "words", "fields": ["agent"] },
+      "commands": { "match": "program", "fields": ["command"] },
+      "projects": { "match": "squashed", "fields": ["project_?id", "projectId", "serverProjectId", "project", "project_?name", "projectName", "sessionName"] }
+    }
+  }
+}
