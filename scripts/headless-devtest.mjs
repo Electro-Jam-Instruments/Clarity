@@ -5935,6 +5935,8 @@ async function listenCheck() {
 
   // A session, started by a program with its own key (the fake CLI).
   const agent = await socketClient({ auth: { token: agentKey } })
+  // Its own sockets below, as a person's other device or a pairing request.
+  const { io } = createRequire(path.join(REPO, 'frontend', 'package.json'))('socket.io-client')
   await joinProject(agent, 'crash-lab')
   await startSession(agent, 'crash-lab', { prompt: 'Turn 1' })
   await waitEvent(agent, e => isTurnEnd(e), 30000, 'the first reply')
@@ -6945,7 +6947,7 @@ dns.lookup = function (host, opts, cb) {
     const clean = {}
     for (const [i, s] of all.entries()) clean[s.id] = await tidied(tabs[i])
     say(`  ${label}: what each page holds of the old profile: ${JSON.stringify(clean)}`)
-    const nothingOld = Object.values(clean).every(c => c.version === '2' && c.refused_at === null && !c.refused_marks && !c.slots_in_no_list.length
+    const nothingOld = Object.values(clean).every(c => c.version === '3' && c.refused_at === null && !c.refused_marks && !c.slots_in_no_list.length
       && !c.leftovers.length && !c.hidden.length && !c.choices.length && !c.statuses.length)
     await stopOwned(procs())
     const checks = { joins: !!joined, everyPageEveryServer: after.ok, nothingOld }
@@ -7268,6 +7270,8 @@ async function pairAskCheck() {
 
   // A session for the editor (the fake CLI), started by a program with its own key.
   const agent = await socketClient({ auth: { token: agentKey } })
+  // Its own sockets below, as a person's other device or a pairing request.
+  const { io } = createRequire(path.join(REPO, 'frontend', 'package.json'))('socket.io-client')
   await joinProject(agent, 'crash-lab')
   await startSession(agent, 'crash-lab', { prompt: 'Turn 1' })
   await waitEvent(agent, e => isTurnEnd(e), 30000, 'the first reply')
