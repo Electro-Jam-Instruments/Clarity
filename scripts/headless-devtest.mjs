@@ -10721,7 +10721,7 @@ async function orderedLoadCheck() {
     s.disconnect()
   }
   const keyOf = new Map()   // what a join names -> the row's name
-  for (const [tag, id] of [['a', 'home-server'], ['b', 'laptop']]) for (const p of projects[tag]) keyOf.set(p.session_type ? `${id}:${p.project_id}` : p.project_id, p.name)
+  for (const [tag, id] of [['a', 'home-server'], ['b', 'laptop']]) for (const p of projects[tag]) keyOf.set(`${id}:${p.project_id}`, p.name)
 
   // Every name a rail row has had, from the first frame.
   const page = await startEdge()
@@ -10821,13 +10821,13 @@ async function orderedLoadCheck() {
   const unanswered = joins.filter(j => j.answered === null).map(j => j.name)
   const oneAtATime = overlaps.length === 0 && unanswered.length === 0
   // 2. In rail order, the open session first - ON EACH CONNECTION. A load waits
-  // for its own server's connection (Claude or ACP), and loads on connections
+  // for its own server's connection, and loads on connections
   // already up carry on meanwhile (loadQueue.js: one slow server holds no one
   // else up). So the order holds per connection, not across them.
   const railOrder = rail.map(ordName)
   const expected = [VIEWED, ...railOrder.filter(n => n !== VIEWED)]
   const firstJoins = joins.map(j => j.name).filter((n, i, all) => all.indexOf(n) === i)
-  const connectionOf = (n) => `${n.split(' ')[1]}:${/ACP/.test(n) ? 'acp' : 'claude'}`
+  const connectionOf = (n) => n.split(' ')[1]   // every agent's sessions share one connection per server
   const connections = [...new Set(expected.map(connectionOf))]
   const inOrder = firstJoins.length === expected.length && connections.every(c =>
     JSON.stringify(firstJoins.filter(n => connectionOf(n) === c)) === JSON.stringify(expected.filter(n => connectionOf(n) === c)))
