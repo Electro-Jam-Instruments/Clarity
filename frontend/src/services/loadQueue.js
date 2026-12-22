@@ -52,6 +52,7 @@ export function createLoadQueue() {
   const waiting = new Map()   // key -> { quiet, ready, run, waiters }, in request order
   let current = null          // { key, quiet, waiters }
   const failed = new Map()    // key -> why its join failed, until it is asked for again
+  const loaded = new Set()    // keys whose session has answered since its connection came up
   let order = new Map()       // key -> rail position
   let front = null            // the session on screen
   let snapshot = Object.freeze({})
@@ -137,6 +138,7 @@ export function createLoadQueue() {
       if (current?.key !== key) return
       const done = current
       current = null
+      loaded.add(key)
       if (error) failed.set(key, error)
       changed()
       emit({ type: 'finish', key, quiet: done.quiet, error })
@@ -149,6 +151,7 @@ export function createLoadQueue() {
       const dropped = []
       for (const [key, job] of [...waiting]) if (hit(key)) { waiting.delete(key); dropped.push(job) }
       for (const key of [...failed.keys()]) if (hit(key)) failed.delete(key)
+      for (const key of [...loaded]) if (hit(key)) loaded.delete(key)
       const stopped = current && hit(current.key) ? current : null
       if (stopped) current = null
       changed()
@@ -166,6 +169,8 @@ export function createLoadQueue() {
     },
     isRunning: (key) => current?.key === key,
     stateOf: (key) => snapshot[key] || null,
+    /** Its session has answered (since its connection last went): until then its row says Connecting. */
+    hasLoaded: (key) => loaded.has(key),
     getSnapshot: () => snapshot,
     /** listener({ type: 'change' | 'start' | 'finish' | 'abort', key?, quiet?, error? }); returns unsubscribe */
     subscribe(listener) {

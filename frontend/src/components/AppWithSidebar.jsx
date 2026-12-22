@@ -804,6 +804,7 @@ export const AppWithSidebar = () => {
   const treeItems = React.useMemo(() => {
     const { items, railTop } = buildRailItems({
       projects, allProjectStates, serverStatuses, serverStatus, enabledServers, activeSort, loadStates,
+      hasLoaded: loadQueue.hasLoaded,
       railLoaded: railLoadedRef.current,
       seenLive: seenLiveRef.current,
       railSnapshot: railSnapshotRef.current,

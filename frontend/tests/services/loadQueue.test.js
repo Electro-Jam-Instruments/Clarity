@@ -272,3 +272,15 @@ describe('sayViewedLoad: what is said while sessions load', () => {
     expect(said).toEqual(['Loading Alpha'])
   })
 })
+
+describe('loadQueue: hasLoaded', () => {
+  test('a key has loaded once its job answers, and not after its connection goes', async () => {
+    const { q, ask } = setup()
+    ask('a'); await flush()
+    expect(q.hasLoaded('a')).toBe(false)
+    q.finish('a'); await flush()
+    expect(q.hasLoaded('a')).toBe(true)
+    q.abort('a')
+    expect(q.hasLoaded('a')).toBe(false)
+  })
+})

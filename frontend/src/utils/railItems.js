@@ -45,6 +45,7 @@ export const settledBand = (healthStatus) => SETTLED_BAND[healthStatus] || 0
  * @param {object[]} rail.enabledServers - { url, name }
  * @param {'newest'|'name'} rail.activeSort
  * @param {object} [rail.loadStates] - key -> 'connecting' | 'loading' while a session waits its turn or loads (services/loadQueue.js)
+ * @param {(key: string) => boolean} [rail.hasLoaded] - its session has answered; until then its row says Connecting
  * @param {boolean} rail.railLoaded - the servers' first answer is in
  * @param {Set} rail.seenLive - sessions seen running live (added to here)
  * @param {object[]} rail.railSnapshot - last time's top list
@@ -55,7 +56,7 @@ export const settledBand = (healthStatus) => SETTLED_BAND[healthStatus] || 0
  * @returns {{ items: object[], railTop: object[] }} the rows, and the top list to remember
  */
 export function buildRailItems({
-  projects, allProjectStates, serverStatuses, serverStatus, enabledServers, activeSort, loadStates = {},
+  projects, allProjectStates, serverStatuses, serverStatus, enabledServers, activeSort, loadStates = {}, hasLoaded = () => true,
   railLoaded, seenLive, railSnapshot, rememberedReply, railNames, displayStatusOf, appVersion
 }) {
   const items = []
@@ -119,7 +120,8 @@ export function buildRailItems({
         // Another Clarity server on this machine runs it (rc20): a state of its
         // own, never "Error" - "In use on production, port 3001".
         project.elsewhere ? 'elsewhere' :
-        loadStates[itemId] || (project._remembered ? 'connecting' : displayStatusOf(itemId)),
+        // NO ROW WITHOUT A STATE BEFORE IT LOADS: until its session answers, Connecting.
+        loadStates[itemId] || ((project._remembered || !hasLoaded(itemId)) ? 'connecting' : displayStatusOf(itemId)),
       elsewhere: project.elsewhere || null,
       type: 'session',
       hasError: project.has_error || unavailable,

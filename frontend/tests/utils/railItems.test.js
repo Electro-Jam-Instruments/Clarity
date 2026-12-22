@@ -22,14 +22,14 @@ const displayStatusOf = (all) => (k) => (all[k]?.sessionStatus === 'active' ? 'c
 
 // One page: what it has seen live, and last time's top list, kept across builds.
 const page = (snapshot = []) => ({ seenLive: new Set(), railSnapshot: snapshot, railTop: [] })
-const build = (pg, { projects = PROJECTS, all, loaded = true } = {}) => {
+const build = (pg, { projects = PROJECTS, all, loaded = true, hasLoaded } = {}) => {
   const { items, railTop } = buildRailItems({
     projects, allProjectStates: all,
     serverStatuses: { [URL]: { status: 'connected' } },
     serverStatus: { [URL]: { status: 'connected', server_id: 'workstation', server_name: 'WORKSTATION' } },
     enabledServers: [{ url: URL }], activeSort: 'newest', railLoaded: loaded,
     seenLive: pg.seenLive, railSnapshot: pg.railSnapshot, rememberedReply: {}, railNames: {},
-    displayStatusOf: displayStatusOf(all), appVersion: 'test'
+    displayStatusOf: displayStatusOf(all), appVersion: 'test', hasLoaded
   })
   pg.railTop = railTop
   return items
@@ -195,5 +195,25 @@ describe('buildRailItems: an agent its server does not have', () => {
     expect(row.connectionStatus).toBe('error')
     expect(row.hasError).toBe(true)
     expect(row.errorMessage).toContain('this project runs "not-installed", which WORKSTATION does not have')
+  })
+})
+
+// NO ROW WITHOUT A STATE BEFORE IT LOADS (browser check orderedload): a row
+// drawn before its session has answered says Connecting - not "Ready" from the
+// project list, and not nothing.
+describe('buildRailItems: a row before its session has answered', () => {
+  const all = { 'workstation:lead': undefined }
+  const solo = [proj('lead', 'Crash Lab', { running: true }), proj('a', 'Alpha')]
+  const stateOf = (items, label) => items.find(i => i.label === label)?.connectionStatus
+
+  test('says Connecting, running or not, until it has loaded', () => {
+    const items = build(page(), { projects: solo, all, hasLoaded: () => false })
+    expect(stateOf(items, 'Crash Lab')).toBe('connecting')
+    expect(stateOf(items, 'Alpha')).toBe('connecting')
+  })
+
+  test('once loaded, says what the session says', () => {
+    const items = build(page(), { projects: solo, all: {}, hasLoaded: () => true })
+    expect(stateOf(items, 'Alpha')).toBe('unknown')
   })
 })
