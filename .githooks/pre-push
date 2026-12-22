@@ -11,6 +11,10 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   esac
   git log --format=%B "$local_sha" --not --remotes               # a new ref: the commits no remote has
 done | node scripts/private-guard.mjs --text || exit 1
+# Git points its hooks at this repository (GIT_DIR and the rest). The suites
+# make scratch repositories of their own, and with these set, their git
+# commands would act on this one instead: commits landed on the branch.
+unset $(git rev-parse --local-env-vars)
 # A server's own settings in the shell would point the suites at it.
 unset SERVER_PORT HTTPS_PORT CLARITY_ROLE CLARITY_SERVICE_NAME PROJECTS_ROOT
 exec npm run verify
