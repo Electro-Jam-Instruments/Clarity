@@ -177,6 +177,7 @@ The first argument is the mode, which names the test to run. Without one it runs
   - `1` always uses them.
   - `0` never uses them.
 - `CLARITY_NET_TESTS=1` also runs the browser suite steps that need the internet. Today that is `voicefirst`.
+- `CLARITY_TEST_CLAUDE_TOKEN_FILE` names a file outside the repo that holds a Claude Code token made for testing with `claude setup-token`. The fresh installs give it to their scratch install, for that run only, so its Claude Code is signed in. Without it, `installfirst` is skipped.
 
 ### The modes
 
@@ -220,6 +221,8 @@ The browser test runs the steps in the `CHECKS` list in `scripts/browser-suite.m
 2. Then every other harness mode that runs by itself, costs nothing and prints a PASS or FAIL line. That includes the fresh installs, `installfirst` and `voicefirst`. It also includes the pairing and access modes, `clientlog`, `settings` and `addproject`.
 
 `voicefirst` downloads the voice model from the internet, so it runs only with `CLARITY_NET_TESTS=1`. Without it, the suite prints `SKIP  voicefirst` with the reason, and the summary names it as skipped. Set it for a release.
+
+`installfirst` needs its scratch install's Claude Code signed in, so it runs only when `CLARITY_TEST_CLAUDE_TOKEN_FILE` names a token file. Without it, the suite prints `SKIP  installfirst` with the reason.
 
 The browser test ends with one list of passes and failures. Each step gets its own hidden test servers.
 

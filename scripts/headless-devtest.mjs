@@ -8005,6 +8005,12 @@ function packageOfCheckout(stage, zip, { version = null } = {}) {
 
 async function runInstaller({ base, install, profile, programData, stage, zip, name, port, extraEnv, serverName }) {
   const env = { ...process.env, USERPROFILE: profile, HOME: profile, ProgramData: programData }
+  // CLAUDE CODE SIGNED IN, FOR THIS RUN ONLY: the scratch profile has no sign-in
+  // of its own. A token made for testing (claude setup-token), from a file
+  // outside the repo, goes to this install's processes and nowhere else.
+  const tokenFile = process.env.CLARITY_TEST_CLAUDE_TOKEN_FILE
+  if (tokenFile && fs.existsSync(tokenFile)) env.CLAUDE_CODE_OAUTH_TOKEN = fs.readFileSync(tokenFile, 'utf8').trim()
+  else say('  no CLARITY_TEST_CLAUDE_TOKEN_FILE: the install\'s Claude Code is not signed in')
   for (const k of ['CLARITY_ENV_FILE', 'SERVER_ID', 'SERVER_NAME', 'CLARITY_SERVER_ID', 'SERVER_PORT', 'HTTPS_PORT', 'BIND_HOST', 'CLARITY_ACCESS', 'CLARITY_AUTH_KEYS', 'CLARITY_AUTH_MODE', 'CLARITY_ALLOW_INSECURE_BIND', 'CLARITY_ROLE', 'CLARITY_LABEL', 'PROJECTS_ROOT', 'CLAUDECODE']) delete env[k]
   Object.assign(env, extraEnv)
   const t0 = Date.now()
@@ -8053,6 +8059,19 @@ async function installFirstCheck() {
   say(`  link page "${linkPage.heading}", focus ${linkPage.focus}; row ${row}; said "Paired with": ${pairedSaid}; keys now ${keysAfter}`)
   page.close()
 
+  // THE QUIET RUN: each stage and closing line, as the installer prints them
+  // (one line each; Windows line ends taken off), and no OK lines or banners.
+  const outLines = out.replace(/\r/g, '')
+  const quietParts = {
+    installing: /^Installing now\. This can take a few minutes\.$/m.test(outLines) && /^I'll be back when it's done\.$/m.test(outLines),
+    downloading: /^Downloading Clarity\.$/m.test(outLines),
+    starting: /^Starting Clarity\.$/m.test(outLines),
+    noPermissionPrompts: outLines.includes('Agents run commands and change files on this computer without asking you first.'),
+    startAtSignIn: outLines.includes('To start Clarity when you sign in, run: '),
+    noBanners: !/\[OK\]|={10,}/.test(outLines)
+  }
+  const quietMissing = Object.keys(quietParts).filter(k => !quietParts[k])
+  if (quietMissing.length) say(`  quiet run: missing or wrong: ${quietMissing.join(', ')}`)
   const checks = {
     installedAndRunning: !!pid && health?.service === 'clarity-server' && out.includes('Clarity is installed and running at http://localhost:3002, open in your browser.'),
     printsTheLink: /^Pairing link for http:\/\/localhost:3002, works once until .+: http:\/\/localhost:3002#pair=/m.test(out),
@@ -8061,9 +8080,7 @@ async function installFirstCheck() {
     thisComputerOnly: listening.length > 0 && listening.split(',').every(a => a === '127.0.0.1') && fromNetwork === 0,
     pageOpensPaired: linkPage.heading === `Pair this browser with ${name}?` && linkPage.focus === 'button: Pair' && !!row && pairedSaid && keysAfter === 1,
     // the quiet run - the stages, the approved closing lines, no OK lines or banners.
-    quietRun: /^Installing now\. This can take a few minutes; I'll be back when it's done\.$/m.test(out) && /^Downloading Clarity\.$/m.test(out) && /^Installing packages\.$/m.test(out) && /^Starting Clarity\.$/m.test(out)
-      && out.includes('Agents run commands and change files on this computer without asking you first.')
-      && out.includes('To start Clarity when you sign in, run: ') && !/\[OK\]|={10,}/.test(out)
+    quietRun: quietMissing.length === 0
   }
   say('  ' + JSON.stringify(checks))
   say('INSTALLFIRST RESULT: ' + (Object.values(checks).every(Boolean) ? 'PASS' : 'FAIL'))

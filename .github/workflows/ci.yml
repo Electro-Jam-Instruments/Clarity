@@ -140,7 +140,8 @@ jobs:
       - name: Browser suite
         # Edge is installed on the runner; there is no machine kit, so each run
         # uses a plain throwaway profile. voicefirst needs the internet and is
-        # skipped (CLARITY_NET_TESTS=1 runs it).
+        # skipped (CLARITY_NET_TESTS=1 runs it); installfirst needs a Claude Code
+        # token file and is skipped (CLARITY_TEST_CLAUDE_TOKEN_FILE runs it).
         env:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}

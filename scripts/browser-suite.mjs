@@ -30,10 +30,20 @@ const STEP_LOGS = path.join(process.env.CLARITY_DEVTEST_ROOT || path.resolve(REP
 // A slow machine or a CI runner: CLARITY_SLOW=2 doubles each step's time limit
 // (and, in the harness, its fixed waits and hard stop).
 const SLOW = Math.max(1, Number(process.env.CLARITY_SLOW) || 1)
-// GATE STEPS THAT NEED THE INTERNET run only with CLARITY_NET_TESTS=1; otherwise
-// each is reported as SKIP, with the reason, and the suite can still pass.
-export const NEEDS_NET = {
-  voicefirst: 'downloads the Kokoro voice model from the internet'
+// GATE STEPS THAT NEED SOMETHING THIS MACHINE MAY NOT HAVE run only when it is
+// there; otherwise each is reported as SKIP, with the reason and how to give
+// it, and the suite can still pass.
+export const NEEDS = {
+  voicefirst: {
+    why: 'downloads the Kokoro voice model from the internet',
+    how: 'set CLARITY_NET_TESTS=1 to run it',
+    there: () => process.env.CLARITY_NET_TESTS === '1'
+  },
+  installfirst: {
+    why: 'its scratch install needs Claude Code signed in',
+    how: 'set CLARITY_TEST_CLAUDE_TOKEN_FILE to a file holding a token from claude setup-token',
+    there: () => !!process.env.CLARITY_TEST_CLAUDE_TOKEN_FILE && fs.existsSync(process.env.CLARITY_TEST_CLAUDE_TOKEN_FILE)
+  }
 }
 
 // [mode, what it proves, minutes it may take (12 unless given; at least the
@@ -182,9 +192,9 @@ function main () {
   fs.mkdirSync(STEP_LOGS, { recursive: true })
   const results = []
   for (const [mode, what, minutes = 12, script] of CHECKS) {
-    if (NEEDS_NET[mode] && process.env.CLARITY_NET_TESTS !== '1') {
+    if (NEEDS[mode] && !NEEDS[mode].there()) {
       results.push({ mode, what, verdict: 'SKIP' })
-      console.log(`SKIP  ${mode} - ${NEEDS_NET[mode]}; set CLARITY_NET_TESTS=1 to run it`)
+      console.log(`SKIP  ${mode} - ${NEEDS[mode].why}; ${NEEDS[mode].how}`)
       continue
     }
     const t0 = Date.now()
