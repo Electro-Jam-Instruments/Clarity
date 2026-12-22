@@ -307,6 +307,9 @@ function providerForSession(sessionId, providers) {
   return providers?.[DEFAULT_ACP_SESSION_TYPE];
 }
 
+/** The room of every page that has a project open. */
+const projectRoom = (projectId) => `unified-project-${projectId}`;
+
 /**
  * Wire a provider's events onto the unified namespace session rooms.
  * @param {import('events').EventEmitter} provider
@@ -317,6 +320,9 @@ function wireProviderEvents(provider, unifiedNs) {
 
   provider.on('session-started', (data) => {
     uhLog('EMIT', 'session-started', { session_id: data.session_id, provider: data.provider });
+    // EVERY PAGE CONNECTS TO EVERY RUNNING SESSION: a page that has this
+    // project open joins the new session too, wherever it was started.
+    if (data.project_id) unifiedNs.in(projectRoom(data.project_id)).socketsJoin(`unified-${data.session_id}`);
     unifiedNs.to(`unified-${data.session_id}`).emit('unified:session-started', data);
   });
 
@@ -430,6 +436,8 @@ export function attachUnifiedHandlers(io, providers = {}) {
         if (typeof ack === 'function') ack({ error: 'project_id required' });
         return;
       }
+      // So a session started later, from anywhere, reaches this page too.
+      socket.join(projectRoom(project_id));
 
       const running = findRunningForProject(project_id, providers);
 
