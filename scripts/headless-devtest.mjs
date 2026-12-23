@@ -2866,6 +2866,41 @@ async function focusedStaysCheck() {
 }
 
 /**
+ * TABNAME (Brett, 2026-12-22: "tab to read: session name - Clarity; prompt box
+ * to have an accessible name of session name; keep the ghost text as is for
+ * the model"). Two FAKE CLI sessions: open one from the rail, read the tab's
+ * title, the prompt box's name and its grey text; open the other, read again.
+ */
+async function tabNameCheck() {
+  const shim = fakeClaude()
+  const { ok } = await startStack({ env: { CLAUDE_CMD_PATH: shim } })
+  if (!ok) throw new Error('stack did not come up')
+  const page = await startEdge()
+  await page.send('Page.enable')
+  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
+  await sleep(9000)
+  const look = async (name) => {
+    await page.evaluate(`(() => { const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && e.innerText && e.innerText.trim() === ${JSON.stringify(name)}); if (el) el.click() })()`)
+    await sleep(4000)
+    return JSON.parse(await page.evaluate(`(() => {
+      const view = document.querySelector('.project-view.session-visible') || document
+      const ed = view.querySelector('[contenteditable=true]')
+      const ghost = view.querySelector('.prompt-editor-placeholder')
+      return JSON.stringify({ title: document.title, box: ed && ed.getAttribute('aria-label'), ghost: ghost && ghost.textContent })
+    })()`))
+  }
+  const results = []
+  for (const name of ['Crash Lab', 'Locked Lab', 'Crash Lab']) {
+    const seen = await look(name)
+    const good = seen.title === `${name} - Clarity` && seen.box === name && !!seen.ghost && seen.ghost !== name
+    say(`  ${name}: tab "${seen.title}"; prompt box named "${seen.box}"; grey text "${seen.ghost}" - ${good ? 'ok' : 'WRONG'}`)
+    results.push(good)
+  }
+  page.close()
+  say('TABNAME RESULT: ' + (ok && results.every(Boolean) ? 'PASS' : 'FAIL'))
+}
+
+/**
  * SETTINGS (Brett, 2026-10-29: "set it from server-b, restart it from Server-C").
  * The project's model and effort are saved on its server; whichever device then
  * starts or restarts the session, the CLI is launched with the SAVED ones - even
@@ -13010,6 +13045,8 @@ try {
     await scrollCheck()
   } else if (mode === 'focusedstays') {
     await focusedStaysCheck()
+  } else if (mode === 'tabname') {
+    await tabNameCheck()
   } else if (mode === 'settings') {
     await settingsCheck()
   } else if (mode === 'menus') {

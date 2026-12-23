@@ -57,6 +57,7 @@ export const CHECKS = [
   ['smoke', 'the app renders; a reply pastes into the prompt box; its markdown shortcuts and add-ons work and announce'],
   ['scroll', 'one-line sends reach the list, which follows its bottom; focus stays in the editor'],
   ['focusedstays', 'a focused message stays put, and keeps focus, while new output arrives'],
+  ['tabname', 'the tab reads "<session> - Clarity"; the prompt box is named for its session, its grey text shows the model'],
   ['compacts', 'no "Ready" between two compactions'],
   ['settingstabs', 'Settings tabs by arrow key, remembered; About'],
   ['gearkey', 'Enter on Settings lands on its chosen tab'],
@@ -144,7 +145,7 @@ export const MODES_BY_AREA = {
   'connections and loading - socketConnection.js, loadQueue.js, useServerConnections.js, useUnifiedSession.js, peerTransport.js':
     ['slowload', 'orderedload', 'slowlink', 'servedstrict', 'realorigins', 'ownecho', 'speechmatrix'],
   'messages and the prompt box - components/messages/, PromptEditor.jsx, SessionUI.jsx, SessionView.jsx':
-    ['smoke', 'scroll', 'focusedstays', 'upkey', 'msgkeys', 'msgmouse', 'finalize-focus', 'subagents', 'pastebuilt', 'icons', 'widths', 'actionrow', 'ownecho'],
+    ['smoke', 'scroll', 'focusedstays', 'tabname', 'upkey', 'msgkeys', 'msgmouse', 'finalize-focus', 'subagents', 'pastebuilt', 'icons', 'widths', 'actionrow', 'ownecho'],
   'settings, models and look - Settings/, ModelSwitcher.jsx, modelCatalog.js, theme and focus CSS':
     ['settingstabs', 'gearkey', 'settingsesc', 'reducedflash', 'focuscolor', 'focustrace', 'settings', 'voicetab', 'addproject', 'projectstree']
 }

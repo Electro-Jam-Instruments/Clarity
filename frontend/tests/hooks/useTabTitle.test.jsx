@@ -28,9 +28,9 @@ function Tab({ items, sessionId }) { useTabTitle(items, sessionId, HOME); return
 
 beforeEach(() => { document.title = 'Clarity' })
 
-it('a session on screen: its name, then its server, then Clarity', () => {
+it('a session on screen: its name, then Clarity (Brett, 2026-12-22)', () => {
   render(<Tab items={rail(PROJECTS)} sessionId="home-server:recipe-book" />)
-  expect(document.title).toBe('recipe-book - home-server - Clarity')
+  expect(document.title).toBe('recipe-book - Clarity')
 })
 
 it('no session on screen: the server the page is opened at', () => {
@@ -43,17 +43,17 @@ it('before anything is known: Clarity', () => {
   expect(document.title).toBe('Clarity')
 })
 
-it('switching to a session on another server names that server', () => {
+it('switching to a session on another server names that session', () => {
   const items = rail(PROJECTS)
   const { rerender } = render(<Tab items={items} sessionId="home-server:recipe-book" />)
   rerender(<Tab items={items} sessionId="workstation:photo-sorter" />)
-  expect(document.title).toBe('photo-sorter - workstation - Clarity')
+  expect(document.title).toBe('photo-sorter - Clarity')
   rerender(<Tab items={items} sessionId="home-server:recipe-book" />)
-  expect(document.title).toBe('recipe-book - home-server - Clarity')
+  expect(document.title).toBe('recipe-book - Clarity')
 })
 
 it('follows a name change', () => {
   const { rerender } = render(<Tab items={rail(PROJECTS)} sessionId="home-server:recipe-book" />)
   rerender(<Tab items={rail([{ ...PROJECTS[0], name: 'recipes' }, PROJECTS[1]])} sessionId="home-server:recipe-book" />)
-  expect(document.title).toBe('recipes - home-server - Clarity')
+  expect(document.title).toBe('recipes - Clarity')
 })

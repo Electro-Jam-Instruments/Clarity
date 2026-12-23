@@ -358,9 +358,10 @@ export function SessionUI({
             onSendAndKeep={() => send(false)}
             onStop={onStop}
             isStreaming={isBusy}
-            // The box is NAMED for what its grey text shows - the model - so
-            // Tab into it says which agent you are talking to (Brett, 2026-10-30).
-            ariaLabel={loading && sessionName ? LOAD_WORDS.compose(sessionName) : (modelWords || askLabel)}
+            // The box is NAMED for its session, so Tab into it says which
+            // session you are writing to (Brett, 2026-12-22); its grey text
+            // still shows the model.
+            ariaLabel={loading && sessionName ? LOAD_WORDS.compose(sessionName) : (sessionName || modelWords || askLabel)}
             onHeightChange={onEditorHeightChange}
             editorId={projectId}
             onExitTop={() => messageListRef.current?.focusList()}

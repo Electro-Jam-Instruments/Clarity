@@ -116,7 +116,8 @@ describe('the session on screen while it loads', () => {
     expect(mockList.emptyText).toBe('Loading recent messages')
     act(() => { loadQueue.finish('workstation:v') })
     rerender(view(jest.fn(), jest.fn()))
-    expect(mockEditor.ariaLabel).not.toMatch(/loading/)
+    // Loaded, the box is named for its session (Brett, 2026-12-22).
+    expect(mockEditor.ariaLabel).toBe('Crash Lab')
     expect(mockList.emptyText).toBeUndefined()
   })
 
