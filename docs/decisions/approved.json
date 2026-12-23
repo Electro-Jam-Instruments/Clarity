@@ -808,6 +808,14 @@
       "approved_by": "Brett",
       "date": "2026-12-22",
       "note": "Brett: \"yes the speech being the same across all is a good thing\" (Claude Code says sent once, and an error without Completed, as every agent)"
+    },
+    {
+      "id": "e764929efb12",
+      "file": "frontend/src/components/toolbar/ModelSwitcher.jsx",
+      "summary": "what is shown: frontend/src/components/toolbar/ModelSwitcher.jsx line 312: now \"aria-label={currentWords ? `Select model, current: ${currentWords}` : 'Select model'}\"",
+      "approved_by": "Brett",
+      "date": "2026-12-23",
+      "note": "shold look like our UI for picki gmodles alreayd -- don't make osmeone liern tow ways to do this"
     }
   ]
 }

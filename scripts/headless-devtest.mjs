@@ -9638,7 +9638,7 @@ async function addProjectCheck() {
     const dialog = () => page.evaluate(`JSON.stringify((() => {
       const d = document.querySelector('[role=dialog]'); if (!d) return null
       const a = document.activeElement
-      return { title: (d.querySelector('[id^=dialog-title], h2') || {}).textContent, focus: a && (a.tagName + ':' + (a.getAttribute('aria-label') || a.closest('label') || '' ) ), focusIsName: !!(a && a.tagName === 'INPUT' && d.contains(a)), model: ([...d.querySelectorAll('[role=combobox]')].map(c => c.value || c.textContent)).join(' | '), error: ((d.querySelector('[role=alert], .fui-Field__validationMessage') || {}).textContent) || '', fields: [...d.querySelectorAll('label')].map(l => l.textContent.trim()) }
+      return { title: (d.querySelector('[id^=dialog-title], h2') || {}).textContent, focus: a && (a.tagName + ':' + (a.getAttribute('aria-label') || a.closest('label') || '' ) ), focusIsName: !!(a && a.tagName === 'INPUT' && d.contains(a)), model: ([...d.querySelectorAll('button[aria-label^="Select model"]')].map(b => b.getAttribute('aria-label').replace(/^Select model(, current: )?/, ''))).join(' | '), error: ((d.querySelector('[role=alert], .fui-Field__validationMessage') || {}).textContent) || '', fields: [...d.querySelectorAll('label')].map(l => l.textContent.trim()) }
     })())`).then(JSON.parse)
 
     // 1. The button: the plus in the rail's toolbar, ABOVE the tree (before "Active sessions" in the page and in Tab order).

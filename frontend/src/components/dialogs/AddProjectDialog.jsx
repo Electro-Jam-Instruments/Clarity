@@ -5,9 +5,10 @@
 // server's right-click menu (for that server). A chat and a project are the same thing, so
 // this is also "a new chat". NO AGENT AND NO MODEL IS WRITTEN IN HERE (Brett, 2026-11-21: a
 // machine may have any agent, or none). The project runs the first agent that server has, on
-// that agent's own default model unless another is picked. The folder is made from the name,
-// under the server's projects folder; the bigger Settings form stays for a GitHub repo or a
-// choice of agent.
+// that agent's own default model, unless another agent or model is picked - with the same model
+// picker the toolbar has, "Change agent" and all (Brett, 2026-12-22: "don't make someone learn
+// two ways to do this"). The folder is made from the name, under the server's projects folder;
+// the bigger Settings form stays for a GitHub repo.
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {
@@ -23,6 +24,7 @@ import {
   loadAgentsForNewProject, offerableAgents, noAgentMessage, subscribeToAgents, getAgentsVersion
 } from '../../services/agents.js'
 import { sanitizeDirectoryName } from '../../utils/projectDirectory.js'
+import { ModelSwitcher } from '../toolbar/ModelSwitcher.jsx'
 
 /**
  * @param {boolean} props.open
@@ -35,6 +37,7 @@ export function AddProjectDialog({ open, servers = [], serverUrl: initialServerU
   const [name, setName] = useState('')
   const [serverUrl, setServerUrl] = useState(initialServerUrl || servers[0]?.url || '')
   const [model, setModel] = useState('')
+  const [pickedAgent, setPickedAgent] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const nameRef = useRef(null)
@@ -47,6 +50,7 @@ export function AddProjectDialog({ open, servers = [], serverUrl: initialServerU
     setBusy(false)
     setServerUrl(initialServerUrl || servers[0]?.url || '')
     setModel('')
+    setPickedAgent(null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialServerUrl])
 
@@ -60,8 +64,10 @@ export function AddProjectDialog({ open, servers = [], serverUrl: initialServerU
   }, [open, serverUrl])
 
   const serverName = servers.find(s => s.url === serverUrl)?.name || serverUrl
-  // The agent is the first one this server has; with none, nothing can be made here.
-  const agent = open ? (offerableAgents(serverUrl)[0] || null) : null
+  // The agent picked, if this server has it; else the first one this server has.
+  // With none, nothing can be made here.
+  const offerable = open ? offerableAgents(serverUrl) : []
+  const agent = offerable.includes(pickedAgent) ? pickedAgent : (offerable[0] || null)
   const noAgent = open && !agent ? noAgentMessage(serverName) : ''
   // Its models, from the agent itself. One that offers no list runs its own default.
   const models = agent ? getModelsForSessionType(agent, serverUrl) : []
@@ -127,7 +133,7 @@ export function AddProjectDialog({ open, servers = [], serverUrl: initialServerU
                   <Dropdown
                     value={serverName}
                     selectedOptions={[serverUrl]}
-                    onOptionSelect={(e, d) => { setServerUrl(d.optionValue); setModel('') }}
+                    onOptionSelect={(e, d) => { setServerUrl(d.optionValue); setModel(''); setPickedAgent(null) }}
                   >
                     {servers.map(s => <Option key={s.url} value={s.url}>{s.name || s.url}</Option>)}
                   </Dropdown>
@@ -147,15 +153,19 @@ export function AddProjectDialog({ open, servers = [], serverUrl: initialServerU
 
               {noModels && <Text id="add-project-no-models">{noModels}</Text>}
 
-              {models.length > 0 && (
+              {agent && (
                 <Field label="Model">
-                  <Dropdown
-                    value={chosenName}
-                    selectedOptions={chosen ? [chosen] : []}
-                    onOptionSelect={(e, d) => setModel(d.optionValue)}
-                  >
-                    {models.map(m => <Option key={m.id} value={m.id}>{m.name}</Option>)}
-                  </Dropdown>
+                  <ModelSwitcher
+                    inForm
+                    sessionType={agent}
+                    serverUrl={serverUrl}
+                    currentModel={chosen}
+                    onModelChange={setModel}
+                    // Another agent, and perhaps one of its models: one pick, as in the toolbar.
+                    onProviderChange={(type, modelId) => { setPickedAgent(type); setModel(modelId || '') }}
+                    // Said here by the text above, not the main live region (not heard in a modal).
+                    isVisible={false}
+                  />
                 </Field>
               )}
 

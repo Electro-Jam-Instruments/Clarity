@@ -166,7 +166,8 @@ describe('Add project makes the project on an agent this server has', () => {
     serverWith('codex')
     const onCreated = await openAddProject()
 
-    expect(screen.getByRole('combobox', { name: 'Model' })).toHaveValue('GPT 6 Astra')
+    // The toolbar's own model picker (Brett, 2026-12-22): one way to pick a model.
+    expect(screen.getByRole('button', { name: /^Select model, current: GPT 6 Astra/ })).toBeInTheDocument()
     await nameItAndCreate('Song Sketch')
 
     await waitFor(() => expect(onCreated).toHaveBeenCalled())
@@ -178,14 +179,40 @@ describe('Add project makes the project on an agent this server has', () => {
     serverWith('claude', 'grok')
     const onCreated = await openAddProject()
 
-    const model = screen.getByRole('combobox', { name: 'Model' })
-    expect(model).toHaveValue('Default (Claude Code chooses)')
-    fireEvent.click(model)
-    fireEvent.click(screen.getByRole('option', { name: 'Sonnet 5.5' }))
+    const user = userEvent.setup()
+    const model = screen.getByRole('button', { name: /^Select model, current: Default \(Claude Code chooses\)/ })
+    model.focus()
+    await user.keyboard('{Enter}')
+    await user.click(await screen.findByRole('menuitemradio', { name: /^Sonnet 5\.5/ }))
     await nameItAndCreate('Song Sketch')
 
     await waitFor(() => expect(onCreated).toHaveBeenCalled())
     expect(created).toEqual([{ name: 'Song Sketch', directory: 'Song-Sketch', session_type: 'claude', model: 'sonnet' }])
+  })
+
+  // #71: the agents this server has, chosen as in the toolbar - Change agent, then its model.
+  test('Change agent picks another agent this server has, and one of its models, in one pick', async () => {
+    serverWith('claude', 'grok')
+    const onCreated = await openAddProject()
+    const user = userEvent.setup()
+
+    screen.getByRole('button', { name: /^Select model/ }).focus()
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(menus()).toHaveLength(1))
+    const door = [...menus()[0].querySelectorAll('[role="menuitem"]')].find(i => i.textContent === 'Change agent')
+    door.focus()
+    await user.keyboard('{ArrowRight}')
+    await waitFor(() => expect(menus()).toHaveLength(2))
+    const grok = [...menus().find(m => !m.contains(door)).querySelectorAll('[role="menuitem"]')].find(i => i.textContent === 'Grok')
+    grok.focus()
+    await user.keyboard('{ArrowRight}')
+    await waitFor(() => expect(menus()).toHaveLength(3))
+    await user.click([...menus()[2].querySelectorAll('[role="menuitem"]')].find(i => i.textContent === 'Grok 4.5'))
+
+    expect(await screen.findByRole('button', { name: /^Select model, current: Grok 4\.5/ })).toBeInTheDocument()
+    await nameItAndCreate('Song Sketch')
+    await waitFor(() => expect(onCreated).toHaveBeenCalled())
+    expect(created).toEqual([{ name: 'Song Sketch', directory: 'Song-Sketch', session_type: 'grok', model: 'grok-4.5' }])
   })
 
   test('a server with no agent says so plainly, looks again, and makes nothing', async () => {
@@ -196,7 +223,7 @@ describe('Add project makes the project on an agent this server has', () => {
     await waitFor(() => expect(screen.getByText(words)).toBeInTheDocument())
     // It asked the server to look again, so installing one and reopening is enough.
     expect(global.fetch.mock.calls.some(c => String(c[0]) === `${SERVER}/api/reload-agents`)).toBe(true)
-    expect(screen.queryByRole('combobox', { name: 'Model' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Select model/ })).toBeNull()
 
     await nameItAndCreate('Song Sketch')
 

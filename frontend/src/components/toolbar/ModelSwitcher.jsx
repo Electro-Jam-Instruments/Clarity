@@ -9,6 +9,7 @@ import {
   MenuDivider,
   MenuGroupHeader,
   ToolbarButton,
+  Button,
   makeStyles
 } from '@fluentui/react-components'
 import { Brain24Regular } from '@fluentui/react-icons'
@@ -80,7 +81,10 @@ export const ModelSwitcher = ({
   projectId = null,
   projectName = null,
   savedModel = null,
-  isVisible = true
+  isVisible = true,
+  // IN A FORM (Add project): the same menu on a button that shows the chosen
+  // model as text - one way to pick a model everywhere (Brett, 2026-12-22).
+  inForm = false
 }) => {
   const classes = useStyles()
   const currentWords = currentModel ? getModelShortName(currentModel, serverUrl, answeringModel) : null
@@ -290,15 +294,28 @@ export const ModelSwitcher = ({
         onOpenChange={escape.onOpenChange}
       >
         <MenuTrigger disableButtonEnhancement>
-          <ToolbarButton
-            icon={<Brain24Regular />}
-            {...escape.triggerProps}
-            aria-label={currentWords ? `Select model, current: ${currentWords}` : 'Select model'}
-            aria-description={lockedReason || gone || undefined}
-            disabled={disabled}
-            disabledFocusable={!disabled && !!lockedReason}
-            title={lockedReason || gone || 'Select model'}
-          />
+          {inForm
+            ? (
+              <Button
+                icon={<Brain24Regular />}
+                {...escape.triggerProps}
+                aria-label={currentWords ? `Select model, current: ${currentWords}` : 'Select model'}
+                disabled={disabled}
+              >
+                {currentWords || 'Select model'}
+              </Button>
+            )
+            : (
+              <ToolbarButton
+                icon={<Brain24Regular />}
+                {...escape.triggerProps}
+                aria-label={currentWords ? `Select model, current: ${currentWords}` : 'Select model'}
+                aria-description={lockedReason || gone || undefined}
+                disabled={disabled}
+                disabledFocusable={!disabled && !!lockedReason}
+                title={lockedReason || gone || 'Select model'}
+              />
+            )}
         </MenuTrigger>
         <MenuPopover {...escape.popoverProps}>
           <MenuList>
