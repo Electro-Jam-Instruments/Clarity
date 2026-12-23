@@ -17,7 +17,7 @@ import os from 'os';
 import path from 'path';
 import {
     initSessionRecord, takeRecordedSessions, recordSessionStarted, recordSessionEnded,
-    freezeSessionRecord, resumeRecordedSessions, __sessionRecordForTests
+    freezeSessionRecord, resumeRecordedSessions, runningSessions, __sessionRecordForTests
 } from '../../lib/sessionRecord.js';
 import { setLaunchModelResolver } from '../../lib/socket/launchModel.js';
 import { resumeAcpSession } from '../../lib/socket/unified-handlers.js';
@@ -44,6 +44,17 @@ afterEach(() => {
 });
 
 describe('the record', () => {
+    it('names each running session, its conversation and whether its memory came back (#107)', () => {
+        recordSessionStarted({ project_id: 'server-a:song-sketch', agent: 'codex', session_id: 'x1', acp_session_id: 'conv-1', memory: 'resumed' });
+        recordSessionStarted({ project_id: 'server-a:photo-sorter', agent: 'copilot', session_id: 'g1', acp_session_id: 'conv-2', memory: 'fresh' });
+        expect(Object.fromEntries(runningSessions())).toEqual({
+            'song-sketch': { session_id: 'x1', conversation_id: 'conv-1', memory: 'resumed' },
+            'photo-sorter': { session_id: 'g1', conversation_id: 'conv-2', memory: 'fresh' },
+        });
+        recordSessionEnded({ session_id: 'x1', project_id: 'server-a:song-sketch' });
+        expect([...runningSessions().keys()]).toEqual(['photo-sorter']);
+    });
+
     it('is written at every start and end, one entry per project, newest wins', () => {
         recordSessionStarted({ project_id: 'server-a:song-sketch', agent: 'claude', working_dir: 'C:/p/song-sketch', session_id: 'c1' });
         recordSessionStarted({ project_id: 'server-a:site', agent: 'codex', working_dir: 'C:/p/site', session_id: 'x1' });

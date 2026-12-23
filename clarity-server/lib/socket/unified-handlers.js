@@ -614,6 +614,9 @@ export function attachUnifiedHandlers(io, providers = {}) {
                 session_type: running.type,
                 attached: true,
                 already_running: true,
+                // Joined a running session: its memory is the one it has (#107).
+                memory: 'attached',
+                acp_session_id: running.session.acp_session_id || null,
                 model: running.session.running_model || null,
                 buffered_events: bufferedEvents,
                 ...page

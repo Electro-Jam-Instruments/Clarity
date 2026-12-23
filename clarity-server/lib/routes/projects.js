@@ -15,7 +15,7 @@ import { SESSION_TYPES, pluginSessionTypes } from '../../../shared/config/sessio
 import { pluginSettingsProblem, pluginCapabilities } from '../plugins.js';
 import { DEFAULT_EFFORT, isValidEffort } from '../../../shared/config/effort.js';
 import { buildCatalog, offeredModel, whenLiveQueriesSettled } from '../modelCatalog/index.js';
-import { runningProjectIds, workingProjectIds } from '../sessionRecord.js';
+import { runningProjectIds, workingProjectIds, runningSessions } from '../sessionRecord.js';
 import { serverIdentity } from '../serverIdentity.js';
 import { requireKey } from '../auth.js';
 import { recordControl, callerFromRequest } from '../controlLog.js';
@@ -609,7 +609,11 @@ router.get('/api/projects', (req, res) => {
     // ({ project, role, port, server_name }) - the rail says "In use on
     // production, port 3001" before anyone tries (lib/folderClaims.js).
     const inUse = foldersElsewhere();
+    // session: the running session itself - its id, the agent's own
+    // conversation id, and whether that conversation came back (#107).
+    const sessions = runningSessions();
     const projects = Object.values(projectStore).map(p => ({ ...forPage(p), running: running.has(p.project_id), working: working.has(p.project_id),
+      session: sessions.get(p.project_id) || null,
       elsewhere: (p.working_dir && inUse.get(normalizeWorkingDir(p.working_dir))) || null }));
     res.json({
       success: true,

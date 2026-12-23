@@ -303,9 +303,12 @@ class AcpProviderBase extends EventEmitter {
         project_id: session.project_id,
         working_dir: workingDir,
         acp_session_id: opened.sessionId,
+        // Did the conversation come back? 'resumed' or 'fresh' (#107).
+        memory: opened.memory,
         available_commands: opened.availableCommands || [],
         provider: this.id
       };
+      session.memory = opened.memory;
       if (applied.model !== undefined) {
         started.model = applied.model;
         started.model_refused = applied.model_refused ?? null;
@@ -314,6 +317,7 @@ class AcpProviderBase extends EventEmitter {
       return {
         session_id: sessionId,
         acp_session_id: opened.sessionId,
+        memory: opened.memory,
         available_commands: started.available_commands,
         provider: this.id
       };
@@ -844,10 +848,10 @@ class AcpProviderBase extends EventEmitter {
       if (shouldResume && prior && canLoad) {
         this._log('RESUME', 'resuming via ACP session/load', { session_id: sessionId, prior });
         const loaded = await client.loadSession(prior, workingDir);
-        return loaded?.sessionId ? loaded : { ...(loaded || {}), sessionId: prior };
+        return { ...(loaded || {}), sessionId: loaded?.sessionId || prior, memory: 'resumed' };
       }
       if (prior && !canLoad) this._log('RESUME', 'agent lacks loadSession — starting fresh', { session_id: sessionId });
-      return client.createSession(workingDir);
+      return { ...(await client.createSession(workingDir)), memory: 'fresh' };
     }
     if (shouldResume) {
       const canList = !!initResult?.agentCapabilities?.sessionCapabilities?.list &&
@@ -871,7 +875,7 @@ class AcpProviderBase extends EventEmitter {
           if (prior) {
             this._log('RESUME', 'resuming via ACP session/load', { session_id: sessionId, prior, count });
             const loaded = await client.loadSession(prior, workingDir);
-            return loaded?.sessionId ? loaded : { ...(loaded || {}), sessionId: prior };
+            return { ...(loaded || {}), sessionId: loaded?.sessionId || prior, memory: 'resumed' };
           }
           // `count` separates "no sessions at all" from "sessions exist but none
           // for this folder" — i.e. our folder matching being wrong.
@@ -881,7 +885,7 @@ class AcpProviderBase extends EventEmitter {
         }
       }
     }
-    return client.createSession(workingDir);
+    return { ...(await client.createSession(workingDir)), memory: 'fresh' };
   }
 
   /**

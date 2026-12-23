@@ -565,7 +565,7 @@ describe('unified-handlers', () => {
       const ack = jest.fn();
       socket.trigger('unified:start-session', { project_id: P1, resume: true }, ack);
       await new Promise(r => setTimeout(r, 0));
-      expect(ack.mock.calls[0][0]).toMatchObject({ ok: true, attached: true });
+      expect(ack.mock.calls[0][0]).toMatchObject({ ok: true, attached: true, memory: 'attached' });
       newestPage(ack.mock.calls[0][0]);
     });
 

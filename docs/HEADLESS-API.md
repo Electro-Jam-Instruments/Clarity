@@ -211,6 +211,7 @@ On `/unified`, a project is named `<server_id>:<project_id>`.
 - Otherwise any running session is replaced, and a new one starts.
 - With `resume: true`, the new one picks up the agent's last conversation in the folder, unless the project has `continue: false`.
 - Ack: `{ ok, session_id }`, with the agent's own start details.
+- The ack's `memory` says whether the conversation came back: `resumed` (the agent reloaded it), `fresh` (a new one began, so the agent remembers nothing) or `attached` (joined a running session). `acp_session_id` is the agent's own conversation id.
 - On failure: `{ error }`. The server also sends `unified:error`.
 - If another Clarity server on this machine runs the project now, the failure also has `in_use_elsewhere`.
 

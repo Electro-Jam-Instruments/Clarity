@@ -207,6 +207,7 @@ Each project has the fields from `projects.json` with their defaults filled in, 
 - `working_dir`: the full path of its folder.
 - `running`: a session is running for it now.
 - `working`: that session is in the middle of a turn.
+- `session`: the running session, or `null`. It is `{ session_id, conversation_id, memory }`: `conversation_id` is the agent's own id for the conversation, and `memory` is `resumed` or `fresh`, as the start said.
 - `elsewhere`: another Clarity server on this machine runs its folder now, or `null`. It is `{ project, role, port, server_name }`.
 - `has_error` and `error_message`: its folder is missing or outside the projects folder.
 - `launch_error`: a launch setting is malformed. The project will not start until it is fixed.

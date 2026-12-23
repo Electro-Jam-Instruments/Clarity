@@ -74,9 +74,9 @@ export function takeRecordedSessions() {
 }
 
 /** A session started: remember its project (one per project - the newest wins). */
-export function recordSessionStarted({ project_id, agent, working_dir: workingDir = null, session_id: sessionId = null }) {
+export function recordSessionStarted({ project_id, agent, working_dir: workingDir = null, session_id: sessionId = null, acp_session_id: conversationId = null, memory = null }) {
     if (frozen || !project_id || !agent) return;
-    entries.set(project_id, { project_id, agent, workingDir, sessionId });
+    entries.set(project_id, { project_id, agent, workingDir, sessionId, conversationId, memory });
     persist();
 }
 
@@ -112,6 +112,19 @@ export function runningProjectIds() {
 /** The projects whose running session is mid-turn now, named as runningProjectIds names them. */
 export function workingProjectIds() {
     return projectIdsOf([...entries].filter(([, e]) => working.has(e.sessionId)).map(([key]) => key));
+}
+
+/**
+ * Each running project's session, by this server's own project_id: its id, the
+ * agent's own conversation id, and whether that conversation came back
+ * ('resumed' or 'fresh', #107).
+ */
+export function runningSessions() {
+    const out = new Map();
+    for (const [key, e] of entries) {
+        out.set(key.slice(key.indexOf(':') + 1), { session_id: e.sessionId || null, conversation_id: e.conversationId || null, memory: e.memory || null });
+    }
+    return out;
 }
 
 function projectIdsOf(keys) {
