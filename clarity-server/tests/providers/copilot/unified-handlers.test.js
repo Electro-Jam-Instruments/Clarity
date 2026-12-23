@@ -465,6 +465,39 @@ describe('unified-handlers', () => {
       expect(provider.sendPrompt).toHaveBeenNthCalledWith(2, 's1', 'Hi', { client_message_id: null });
     });
 
+    // A MESSAGE TO A STOPPED SESSION (#108) starts it again with its
+    // conversation, then is given to it; the ack names the new session.
+    it('a message to a stopped session starts it again with its conversation, then is sent', async () => {
+      const { initSessionRecord, recordSessionStarted, recordSessionEnded } = await import('../../../lib/sessionRecord.js');
+      initSessionRecord({ file: null });
+      recordSessionStarted({ project_id: P1, agent: 'copilot', session_id: 'rested-1' });
+      recordSessionEnded({ project_id: P1, session_id: 'rested-1', stop_reason: 'idle' });
+      provider.hasSession = jest.fn((id) => id !== 'rested-1' && provider.startSession.mock.calls.length > 0);
+      const socket = ns.simulateConnection();
+      const ack = jest.fn();
+
+      await socket.trigger('unified:send-message', { session_id: 'rested-1', prompt: 'Back again' }, ack);
+      await new Promise(r => setTimeout(r, 20));
+
+      expect(provider.startSession).toHaveBeenCalledWith(expect.any(String), '/project', expect.objectContaining({ resume: true, project_id: P1 }));
+      const woken = provider.startSession.mock.calls[0][0];
+      expect(provider.sendPrompt).toHaveBeenCalledWith(woken, 'Back again', { client_message_id: null });
+      expect(ack).toHaveBeenCalledWith({ ok: true, started: true, session_id: woken });
+      initSessionRecord({ file: null });
+    });
+
+    it('a message to a session this server never ran is still refused', async () => {
+      const { initSessionRecord } = await import('../../../lib/sessionRecord.js');
+      initSessionRecord({ file: null });
+      provider.hasSession = jest.fn().mockReturnValue(false);
+      const socket = ns.simulateConnection();
+      const ack = jest.fn();
+      await socket.trigger('unified:send-message', { session_id: 'gone-1', prompt: 'Hello?' }, ack);
+      await new Promise(r => setTimeout(r, 10));
+      expect(provider.startSession).not.toHaveBeenCalled();
+      expect(ack).toHaveBeenCalledWith(expect.objectContaining({ error: 'Session gone-1 not found' }));
+    });
+
     it('should error on missing params', async () => {
       const socket = ns.simulateConnection();
       const ack = jest.fn();

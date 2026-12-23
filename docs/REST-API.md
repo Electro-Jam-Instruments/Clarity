@@ -263,15 +263,17 @@ Invoke-RestMethod http://192.168.1.20:3001/api/projects -Method Post -Headers $h
 
 ### PATCH /api/projects/:project_id
 
-Changes a project's agent, model or effort, and saves it in `projects.json`. Every device then sees the same settings. The server starts sessions with them.
+Changes a project's agent, model, effort or idle time, and saves it in `projects.json`. Every device then sees the same settings. The server starts sessions with them.
 
-Body: any of `session_type`, `model` and `effort`. `null` for `model` or `effort` means the agent's own default.
+Body: any of `session_type`, `model`, `effort` and `stop_after_idle_minutes`. `null` for `model` or `effort` means the agent's own default.
+
+- `stop_after_idle_minutes`: minutes a quiet session waits before it stops by itself. 0 means never. `null` means the server's `CLARITY_STOP_AFTER_IDLE_MINUTES`. Anything else is refused with 400.
 
 - A new agent ends the project's running session. It also clears the model and effort, unless the body gives new ones.
 - A new model or effort does not end the session. It applies when the session next starts or restarts.
 - A new model clears a saved effort that the model does not offer.
 - A model or effort this server's catalog does not offer is refused with 400.
-- A body with none of the three fields is refused with 400.
+- A body with none of these fields is refused with 400.
 - A project with `skip_permissions: false` or `continue: false` cannot change agent here. It gets 409 `restricted`. Edit `projects.json` instead.
 - A project that is not an entry in `projects.json` cannot be changed. It gets 409 `not_in_config`.
 - A project that another Clarity server on this machine runs now cannot be changed. It gets 409 `in_use_elsewhere`.

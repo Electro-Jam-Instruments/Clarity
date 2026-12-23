@@ -217,6 +217,8 @@ On `/unified`, a project is named `<server_id>:<project_id>`.
 
 `unified:send-message`: `{ session_id, prompt, client_message_id? }`
 
+- A message to a stopped session starts it again with its conversation, then is given to it. The ack is then `{ ok: true, started: true, session_id }`, with the new session's id.
+
 - Ack: `{ ok: true }` once the prompt is taken. The reply comes as events.
 - On failure: `{ error }`.
 
@@ -265,7 +267,7 @@ Each goes to every connection in the session's room:
 - `unified:tasks`: sub-agents still running.
 - `unified:prompts-withdrawn`: a stop took waiting prompts back.
 - `unified:error`: `{ session_id, error, type }`.
-- `unified:session-ended`.
+- `unified:session-ended`: `{ session_id, project_id, stop_reason }`. `stop_reason` is `idle` when the server stopped a quiet session (`stop_after_idle_minutes`).
 
 ### What unified:message carries
 

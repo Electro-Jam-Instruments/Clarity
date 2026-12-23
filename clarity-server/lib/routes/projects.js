@@ -486,6 +486,8 @@ function loadProjectsFromConfig() {
         plugins: pluginSettingsOf(projectDef.plugins),
         // Agent groups (docs/research/024): the lead this project is grouped under.
         group_with: typeof projectDef.group_with === 'string' && projectDef.group_with ? projectDef.group_with : null,
+        // Stop when idle (#108): minutes a quiet session waits before it stops; null = the server's default, 0 = never.
+        stop_after_idle_minutes: typeof projectDef.stop_after_idle_minutes === 'number' && projectDef.stop_after_idle_minutes >= 0 ? projectDef.stop_after_idle_minutes : null,
         // Set when any of the above is malformed, its agent is not here, or
         // its plugin settings do not fit that plugin's projectSettings schema.
         // resolveLaunchParams refuses to start such a project rather than
@@ -829,8 +831,12 @@ async function patchProject(req, res) {
     });
   }
 
-  if (!has('session_type') && !has('model') && !has('effort')) {
-    return res.status(400).json({ success: false, error: 'validation_error', message: 'Nothing to change: give session_type, model or effort' });
+  if (!has('session_type') && !has('model') && !has('effort') && !has('stop_after_idle_minutes')) {
+    return res.status(400).json({ success: false, error: 'validation_error', message: 'Nothing to change: give session_type, model, effort or stop_after_idle_minutes' });
+  }
+  // Stop when idle (#108): minutes, 0 for never, null for the server's default.
+  if (has('stop_after_idle_minutes') && body.stop_after_idle_minutes !== null && !(typeof body.stop_after_idle_minutes === 'number' && body.stop_after_idle_minutes >= 0)) {
+    return res.status(400).json({ success: false, error: 'validation_error', message: 'stop_after_idle_minutes must be a number of minutes (0 for never) or null for the server default' });
   }
   if (has('session_type') && !SESSION_TYPES.includes(body.session_type)) {
     return res.status(400).json({
@@ -923,7 +929,8 @@ async function patchProject(req, res) {
       return res.status(400).json({ success: false, error: 'validation_error', message: refused });
     }
 
-    const changed = agentChanged || next.model !== (entry.model || null) || next.effort !== (entry.effort || null);
+    const idle = has('stop_after_idle_minutes') ? body.stop_after_idle_minutes : (entry.stop_after_idle_minutes ?? null);
+    const changed = agentChanged || next.model !== (entry.model || null) || next.effort !== (entry.effort || null) || idle !== (entry.stop_after_idle_minutes ?? null);
     if (!changed) {
       return res.json({ success: true, project: forPage(projectStore[projectId]), changed: false });
     }
@@ -933,12 +940,14 @@ async function patchProject(req, res) {
       if (next[k]) entry[k] = next[k];
       else delete entry[k];
     }
+    if (idle === null) delete entry.stop_after_idle_minutes;
+    else entry.stop_after_idle_minutes = idle;
 
     // Rewritten whole, preserving every other key — including the `_doc` block
     // and anything a human added — because this file is hand-edited and losing
     // someone's comments to a UI click would be unforgivable.
     writeProjectsFile(configPath, config);
-    console.log(`[API] Project '${projectId}': ${previous} -> ${agent}, model ${next.model || 'default'}, effort ${next.effort || 'default'}`);
+    console.log(`[API] Project '${projectId}': ${previous} -> ${agent}, model ${next.model || 'default'}, effort ${next.effort || 'default'}, stop when idle ${idle ?? 'default'}`);
 
     // END THE OLD AGENT'S SESSION HERE, on the server — but only once the change
     // is actually on disk.

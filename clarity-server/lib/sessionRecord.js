@@ -70,7 +70,8 @@ export function takeRecordedSessions() {
     entries.clear();
     for (const e of previous) entries.set(e.project_id, { ...e });
     persist();
-    return previous;
+    // A STOPPED session is kept (#108), not resumed: a message to it starts it again.
+    return previous.filter(e => !e.ended);
 }
 
 /** A session started: remember its project (one per project - the newest wins). */
@@ -86,17 +87,28 @@ export function recordSessionWorking({ session_id: sessionId, working: isWorking
     if (isWorking) working.add(sessionId); else working.delete(sessionId);
 }
 
-/** A session ended: forget it - unless the project has moved on to a newer one. */
+/**
+ * A session ended: kept, marked ended, so a message sent to it later starts
+ * its project again with its conversation (#108) - unless the project has
+ * moved on to a newer one.
+ */
 export function recordSessionEnded({ project_id = null, session_id: sessionId = null }) {
     if (sessionId) working.delete(sessionId);
     if (frozen) return;
     for (const [key, e] of entries) {
+        if (e.ended) continue;
         if ((sessionId && e.sessionId === sessionId) || (!sessionId && key === project_id)) {
-            entries.delete(key);
+            entries.set(key, { ...e, ended: true });
             persist();
             return;
         }
     }
+}
+
+/** The stopped session with this id, its project's newest, or null: { project_id, agent, workingDir, sessionId }. */
+export function stoppedSession(sessionId) {
+    for (const e of entries.values()) if (e.ended && e.sessionId === sessionId) return e;
+    return null;
 }
 
 /**
@@ -106,7 +118,7 @@ export function recordSessionEnded({ project_id = null, session_id: sessionId = 
  * of moving each up as it learns it is running.
  */
 export function runningProjectIds() {
-    return projectIdsOf([...entries.keys()]);
+    return projectIdsOf([...entries].filter(([, e]) => !e.ended).map(([key]) => key));
 }
 
 /** The projects whose running session is mid-turn now, named as runningProjectIds names them. */
@@ -122,6 +134,7 @@ export function workingProjectIds() {
 export function runningSessions() {
     const out = new Map();
     for (const [key, e] of entries) {
+        if (e.ended) continue;
         out.set(key.slice(key.indexOf(':') + 1), { session_id: e.sessionId || null, conversation_id: e.conversationId || null, memory: e.memory || null });
     }
     return out;

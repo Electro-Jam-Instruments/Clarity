@@ -17,7 +17,7 @@ import os from 'os';
 import path from 'path';
 import {
     initSessionRecord, takeRecordedSessions, recordSessionStarted, recordSessionEnded,
-    freezeSessionRecord, resumeRecordedSessions, runningSessions, __sessionRecordForTests
+    freezeSessionRecord, resumeRecordedSessions, runningSessions, stoppedSession, runningProjectIds, __sessionRecordForTests
 } from '../../lib/sessionRecord.js';
 import { setLaunchModelResolver } from '../../lib/socket/launchModel.js';
 import { resumeAcpSession } from '../../lib/socket/unified-handlers.js';
@@ -44,6 +44,19 @@ afterEach(() => {
 });
 
 describe('the record', () => {
+    it('a stopped session is kept, marked ended: not running, found for a message to it, not resumed by a restart (#108)', () => {
+        recordSessionStarted({ project_id: 'server-a:song-sketch', agent: 'codex', session_id: 'x1' });
+        recordSessionEnded({ project_id: 'server-a:song-sketch', session_id: 'x1', stop_reason: 'idle' });
+        expect([...runningProjectIds()]).toEqual([]);
+        expect(stoppedSession('x1')).toMatchObject({ project_id: 'server-a:song-sketch', agent: 'codex' });
+        initSessionRecord({ file });   // the next process
+        expect(takeRecordedSessions()).toEqual([]);
+        expect(stoppedSession('x1')).toMatchObject({ project_id: 'server-a:song-sketch' });
+        recordSessionStarted({ project_id: 'server-a:song-sketch', agent: 'codex', session_id: 'x2' });   // started again
+        expect(stoppedSession('x1')).toBe(null);
+        expect([...runningProjectIds()]).toEqual(['song-sketch']);
+    });
+
     it('names each running session, its conversation and whether its memory came back (#107)', () => {
         recordSessionStarted({ project_id: 'server-a:song-sketch', agent: 'codex', session_id: 'x1', acp_session_id: 'conv-1', memory: 'resumed' });
         recordSessionStarted({ project_id: 'server-a:photo-sorter', agent: 'copilot', session_id: 'g1', acp_session_id: 'conv-2', memory: 'fresh' });
@@ -62,7 +75,7 @@ describe('the record', () => {
         recordSessionStarted({ project_id: 'server-a:song-sketch', agent: 'claude', working_dir: 'C:/p/song-sketch', session_id: 'c2' });
         expect(onDisk().filter(e => e.project_id === 'server-a:song-sketch').map(e => e.sessionId)).toEqual(['c2']);
         recordSessionEnded({ session_id: 'x1', project_id: 'server-a:site' });
-        expect(onDisk().map(e => e.project_id)).toEqual(['server-a:song-sketch']);
+        expect(onDisk().filter(e => !e.ended).map(e => e.project_id)).toEqual(['server-a:song-sketch']);
     });
 
     it('an older session ending does not erase the project\'s newer one', () => {
@@ -227,7 +240,7 @@ describe('a restart during or just after a restore keeps the sessions (2026-11-3
             }
         };
     }
-    const recordedIds = () => onDisk().map(e => e.project_id).sort();
+    const recordedIds = () => onDisk().filter(e => !e.ended).map(e => e.project_id).sort();   // the ones a restart resumes
     const BOTH = [GARDEN, PHOTOS].sort();
 
     it('a shutdown after a restore, and one before the next restore ran, still bring both back', async () => {

@@ -60,6 +60,7 @@ import { assertNotRunningOnSibling } from '../siblingGuard.js';
 import { claimFolder, releaseFolder } from '../folderClaims.js';
 import { issuePass } from '../sessionPass.js';
 import { pluginLaunchOptions, pluginProjectSettings } from '../plugins.js';
+import { stoppedSession } from '../sessionRecord.js';
 
 /**
  * Every registered ACP provider, in ACP_SESSION_TYPES order.
@@ -674,8 +675,29 @@ export function attachUnifiedHandlers(io, providers = {}) {
       // 'unified:working', and a failed turn's unified:error from the provider -
       // so the sender learns them exactly as another device does. A send that
       // is not accepted is told only to its sender, in this ack.
-      const provider = providerForSession(sessionId, providers);
+      let provider = providerForSession(sessionId, providers);
+      let target = sessionId;
+      let started = false;
       if (!provider?.hasSession(sessionId)) {
+        // A MESSAGE TO A STOPPED SESSION STARTS IT AGAIN (#108), with its
+        // conversation, then is given to it - as the page does when you type
+        // to a stopped session. The ack names the new session.
+        const stopped = stoppedSession(sessionId);
+        if (stopped) {
+          try {
+            target = (await resumeAcpSession(providers, { project_id: stopped.project_id })).session_id;
+            provider = providerForSession(target, providers);
+            socket.join(`unified-${target}`);
+            started = true;
+            uhLog('RCV', 'send-message started a stopped session again', { session_id: sessionId, now: target });
+          } catch (err) {
+            uhLog('RCV', 'send-message could not start a stopped session again', { session_id: sessionId, error: err.message });
+            if (typeof ack === 'function') ack({ session_id: sessionId, error: err.message, type: 'prompt' });
+            return;
+          }
+        }
+      }
+      if (!provider?.hasSession(target)) {
         const error = `Session ${sessionId} not found`;
         uhLog('RCV', 'send-message REFUSED', { session_id: sessionId, error });
         if (typeof ack === 'function') ack({ session_id: sessionId, error, type: 'prompt' });
@@ -684,11 +706,11 @@ export function attachUnifiedHandlers(io, providers = {}) {
       // The sender's own id for this prompt, carried back on it (a short string
       // or nothing - it is only ever compared, never shown).
       const ownId = typeof clientMessageId === 'string' && clientMessageId.length <= 100 ? clientMessageId : null;
-      provider.sendPrompt(sessionId, prompt, { client_message_id: ownId }).then(
-        (result) => uhLog('RCV', 'send-message turn over', { session_id: sessionId, stop_reason: result?.stop_reason }),
-        (err) => uhLog('RCV', 'send-message turn FAILED', { session_id: sessionId, error: err.message })
+      provider.sendPrompt(target, prompt, { client_message_id: ownId }).then(
+        (result) => uhLog('RCV', 'send-message turn over', { session_id: target, stop_reason: result?.stop_reason }),
+        (err) => uhLog('RCV', 'send-message turn FAILED', { session_id: target, error: err.message })
       );
-      if (typeof ack === 'function') ack({ ok: true });
+      if (typeof ack === 'function') ack(started ? { ok: true, started: true, session_id: target } : { ok: true });
     });
 
     // CHANGE EFFORT ON A LIVE SESSION, IF THE AGENT ALLOWS IT.

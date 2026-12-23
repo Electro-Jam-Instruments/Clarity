@@ -259,6 +259,26 @@ describe('GET /api/projects', () => {
 
 // ---------- 3a. Create ----------
 
+describe('stop_after_idle_minutes (#108)', () => {
+  test('read from projects.json, set and cleared through PATCH, and refused when not a number', async () => {
+    makeProjectDir('alpha');
+    writeProjectsJson([{ project_id: 'alpha', name: 'Alpha', relative_path: 'alpha', stop_after_idle_minutes: 30 }]);
+    loadProjectsFromConfig();
+    const idleOf = async () => (await api('GET', '/api/projects')).body.projects.find(p => p.project_id === 'alpha').stop_after_idle_minutes;
+    expect(await idleOf()).toBe(30);
+
+    expect((await api('PATCH', '/api/projects/alpha', { stop_after_idle_minutes: 0 })).status).toBe(200);
+    expect(await idleOf()).toBe(0);
+    expect((await api('PATCH', '/api/projects/alpha', { stop_after_idle_minutes: null })).status).toBe(200);
+    expect(await idleOf()).toBe(null);
+    const onDisk = JSON.parse(fs.readFileSync(path.join(rootDir, 'projects.json'), 'utf-8')).projects[0];
+    expect('stop_after_idle_minutes' in onDisk).toBe(false);
+
+    const bad = await api('PATCH', '/api/projects/alpha', { stop_after_idle_minutes: 'soon' });
+    expect(bad.status).toBe(400);
+  });
+});
+
 describe('POST /api/projects (create)', () => {
   test('creates the directory + projects.json entry and returns 201 with the loaded project', async () => {
     writeProjectsJson([]);

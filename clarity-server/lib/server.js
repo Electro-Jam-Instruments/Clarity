@@ -36,7 +36,8 @@ import activityRouter from './routes/activity.js';
 import { createFrontendRouter, createLocalhostRedirect } from './frontendStatic.js';
 import kokoroVoiceRouter, { createKokoroAddonStatic } from './routes/kokoroVoice.js';
 import { setKokoroBroadcaster, kokoroStatus, fetchIfWantedAtStart } from './kokoroAddon.js';
-import { initActivity, trackClient } from './activity.js';
+import { initActivity, trackClient, readActivity } from './activity.js';
+import { initIdleStop } from './idleStop.js';
 import { checkCurrentLink, installLayout, codeDir, oldLayoutLine } from './installLayout.js';
 import { ExitCode } from './exitCodes.js';
 import { writeAgentsInUse } from './agents/inUse.js';
@@ -80,7 +81,7 @@ import { loadPlugins, createPluginProviders, disposePluginProviders } from './pl
 
 // Config for HTTPS and loading configuration
 // Note: config.js handles dotenv loading early to ensure CORS_ORIGINS is available
-import { getCertPath, getKeyPath, certsExist, loadConfig, projectsRoot, checkNetworkExposure, envFileFor, getConfigDir, isTemporaryRun, isTestRun, testReconnectAttempts, testRefusesCors, launcherBindHost, launcherOpensPage, forgetStartSettings } from './config.js';
+import { getCertPath, getKeyPath, certsExist, loadConfig, projectsRoot, checkNetworkExposure, envFileFor, getConfigDir, isTemporaryRun, isTestRun, testReconnectAttempts, testRefusesCors, launcherBindHost, launcherOpensPage, forgetStartSettings, idleStopMinutesDefault } from './config.js';
 
 // Update checker
 import { logUpdateNotice, getCurrentVersion } from './update-checker.js';
@@ -446,6 +447,17 @@ export async function startServer(config = {}) {
     };
     attachUnifiedHandlers(io, acpProviders);
     initActivity({ acpProviders });
+    // STOP WHEN IDLE (#108): a quiet session stops after its project's idle time.
+    initIdleStop({
+        providers: acpProviders,
+        idleMs: (key) => {
+            const p = projectStore[String(key).slice(String(key).indexOf(':') + 1)];
+            const own = p?.stop_after_idle_minutes;
+            const minutes = typeof own === 'number' && own >= 0 ? own : idleStopMinutesDefault();
+            return minutes > 0 ? minutes * 60000 : null;
+        },
+        hasBackgroundCommand: async (key) => (await readActivity()).processes.some(p => p.project_id === key && p.reason === 'task'),
+    });
 
     // Changing a project's agent must END that project's session, and only the
     // server can guarantee it — the browser that asked may be closed, offline,

@@ -148,6 +148,16 @@ function onProductionPort() {
 }
 
 /**
+ * STOP WHEN IDLE (#108): minutes a quiet session waits before it stops, for a
+ * project with no stop_after_idle_minutes of its own.
+ * CLARITY_STOP_AFTER_IDLE_MINUTES; unset or 0 = never. Decimals allowed.
+ */
+export function idleStopMinutesDefault() {
+    const n = Number(process.env.CLARITY_STOP_AFTER_IDLE_MINUTES);
+    return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/**
  * A SLOW PROJECT LIST, for a test run only: CLARITY_TEST_PROJECTS_DELAY_MS
  * holds every answer to GET /api/projects back that long, as a server on a
  * slow or recovering link answers - so a harness can check that the page stays

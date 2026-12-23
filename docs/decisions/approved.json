@@ -816,6 +816,14 @@
       "approved_by": "Brett",
       "date": "2026-12-23",
       "note": "shold look like our UI for picki gmodles alreayd -- don't make osmeone liern tow ways to do this"
+    },
+    {
+      "id": "6d9314a48759",
+      "file": "shared/config/projectSchema.js",
+      "summary": "defaults: shared/config/projectSchema.js line 37: now \"stop_after_idle_minutes: { required: false, default: null, description: \"Minutes a quiet session ...\"",
+      "approved_by": "Brett",
+      "date": "2026-12-23",
+      "note": "Owner, 2026-12-23, on stopping idle sessions by default: \"file an issue for us to see if we want to have efault tineouts - righ tnow, no\" (off by default)"
     }
   ]
 }

@@ -174,6 +174,7 @@ On an unlocked server, `CLARITY_ALLOWED_HOSTS` covers every request. On a locked
 - `CLAUDE_CMD_PATH`: the full path to Claude Code, if it isn't in its usual place or on `PATH`.
 - If the environment and `.env` both set `CLAUDE_CMD_PATH` to different paths, the environment's is used. The log says so once at start.
 - `CLAUDE_CONFIG_DIR`: Claude Code's own settings folder. The default is `.claude` in your user profile.
+- `CLARITY_STOP_AFTER_IDLE_MINUTES`: how many minutes a quiet session waits before it stops by itself, for a project that sets no `stop_after_idle_minutes` of its own. Unset or 0 means never. It is then simply stopped and keeps its conversation; the next message starts it again.
 
 The agents' API keys are in the next section.
 

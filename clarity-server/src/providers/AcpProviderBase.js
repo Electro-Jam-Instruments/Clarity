@@ -602,15 +602,17 @@ class AcpProviderBase extends EventEmitter {
   /**
    * Stop a session and clean up (including any ACP terminals it spawned)
    * @param {string} sessionId - Session ID
+   * @param {{ reason?: string }} [options] - the stop_reason session-ended carries
    */
-  stopSession(sessionId) {
+  stopSession(sessionId, { reason = 'stopped' } = {}) {
     const session = this.sessions.get(sessionId);
     if (!session) return;
 
     session.endReason ??= 'stop';
     // All teardown (deregister-first, sweep, destroy, emit-once) lives in the
     // machine's ended-entry action — ONE home, every terminal path (011 §3.2).
-    session.machine.send('STOP', { stop_reason: 'stopped' });
+    // reason 'idle' (#108): a quiet session stopped by lib/idleStop.js.
+    session.machine.send('STOP', { stop_reason: reason });
   }
 
   /**

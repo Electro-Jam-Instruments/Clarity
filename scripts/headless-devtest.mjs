@@ -10606,6 +10606,60 @@ async function songSketchCheck() {
  * and the reply. TODAY B does not show A's prompt live (the server keeps it in
  * history but does not send it); that is reported as KNOWN, not failed.
  */
+/**
+ * IDLESTOP (#108): a quiet session stops by itself, and the next message starts
+ * it again with its conversation. ACP Lab (the free fake agent, which offers a
+ * conversation to reload) gets stop_after_idle_minutes 0.1 (6 seconds). One
+ * turn; then, with nothing sent, the server stops it: its rail row reads as any
+ * stopped session's (the owner, 2026-12-23: "it is either stopped or running"),
+ * and nothing is read aloud. A second message is answered, the row is no
+ * Ready again, and the server says the conversation came back (resumed).
+ */
+async function idleStopCheck() {
+  const PROJECT = ensureAcpProject()
+  const cfg = JSON.parse(fs.readFileSync(projectsJson, 'utf-8'))
+  cfg.projects = cfg.projects.map(p => p.project_id === PROJECT ? { ...p, stop_after_idle_minutes: 0.1 } : p)
+  fs.writeFileSync(projectsJson, JSON.stringify(cfg, null, 2))
+  const script = JSON.parse(fs.readFileSync(ACP_ENV.FAKE_ACP_SCRIPT, 'utf8'))
+  const scriptFile = path.join(LOGS, 'fake-acp-idlestop.json')
+  fs.writeFileSync(scriptFile, JSON.stringify({ ...script, load: { session_id: 'conv-idle', replay: [] } }))
+  const { ok } = await startStack({ env: { FAKE_ACP_SCRIPT: scriptFile } })
+  if (!ok) throw new Error('stack did not come up')
+  const page = await startEdge()
+  const a = await acpViewer(page, 'A')
+  const listed = async () => ((await fetch('http://127.0.0.1:3002/api/projects').then(r => r.json()).catch(() => ({}))).projects || []).find(p => p.project_id === PROJECT) || {}
+  const row = () => page.evaluate(`(() => { const r = [...document.querySelectorAll('[role=treeitem]')].find(e => /ACP Lab/.test(e.getAttribute('aria-label') || '')); return r ? r.getAttribute('aria-label') : null })()`)
+
+  say('STEP 1 - one turn')
+  const first = await acpTurn(a, [a], ...ACP_TURNS[0])
+  const saidBefore = (await a.said()).length
+  const t0 = Date.now()
+  say('STEP 2 - nothing sent: wait for the server to stop it')
+  let stoppedNow = {}
+  await until(async () => { stoppedNow = await listed(); return stoppedNow.running === false }, 60000, 'the session to stop').catch(e => say('  ' + e.message))
+  await sleep(1500)
+  const stoppedRow = await row()
+  const stoppedAfterMs = Date.now() - t0
+  const saidWhileStopping = (await a.said()).slice(saidBefore)
+  say(`  after ${stoppedAfterMs} ms the row says "${stoppedRow}"; said meanwhile ${JSON.stringify(saidWhileStopping)}; the server lists running ${stoppedNow.running}`)
+
+  say('STEP 3 - the next message wakes it')
+  const second = await acpTurn(a, [a], ...ACP_TURNS[0])
+  const wokeRow = await row()
+  const after = await listed()
+  say(`  answered: ${second.pages.A.reached}; the row says "${wokeRow}"; the server lists ${JSON.stringify({ running: after.running, session: after.session })}`)
+  page.close()
+  const checks = {
+    firstTurnAnswered: !!first.pages.A.reached,
+    stopsOnItsOwn: stoppedNow.running === false && /^ACP Lab/.test(stoppedRow || ''),
+    nothingSaidAsItStops: saidWhileStopping.length === 0,
+    startsOnTheNextMessage: !!second.pages.A.reached && /^Ready, ACP Lab/.test(wokeRow || ''),
+    memoryCameBack: after.running === true && after.session?.memory === 'resumed' && after.session?.conversation_id === 'conv-idle'
+  }
+  say(`  ${JSON.stringify(checks)}`)
+  say('IDLESTOP RESULT: ' + (Object.values(checks).every(Boolean) ? 'PASS' : 'FAIL'))
+}
+
 async function acpViewersCheck() {
   ensureAcpProject()
   const { ok } = await startStack({ env: ACP_ENV })
@@ -13216,6 +13270,8 @@ try {
     await focusedStaysCheck()
   } else if (mode === 'tabname') {
     await tabNameCheck()
+  } else if (mode === 'idlestop') {
+    await idleStopCheck()
   } else if (mode === 'showkept') {
     await showKeptCheck()
   } else if (mode === 'addprojecttwo') {
