@@ -15,7 +15,7 @@ import { SESSION_TYPES, pluginSessionTypes } from '../../../shared/config/sessio
 import { pluginSettingsProblem, pluginCapabilities } from '../plugins.js';
 import { DEFAULT_EFFORT, isValidEffort } from '../../../shared/config/effort.js';
 import { buildCatalog, offeredModel, whenLiveQueriesSettled } from '../modelCatalog/index.js';
-import { runningProjectIds, workingProjectIds, runningSessions } from '../sessionRecord.js';
+import { runningProjectIds, workingProjectIds, runningSessions, forgetProjectSessions } from '../sessionRecord.js';
 import { serverIdentity } from '../serverIdentity.js';
 import { requireKey } from '../auth.js';
 import { recordControl, callerFromRequest } from '../controlLog.js';
@@ -1386,6 +1386,7 @@ router.delete('/api/projects/:project_id', async (req, res) => {
 
     // Reload projectStore
     loadProjectsFromConfig();
+    forgetProjectSessions(projectId);   // off the list for good: nothing to start again
     // Recorded with the name it had (it is gone from the list now).
     recordControl(deleteFiles ? 'project-delete' : 'project-remove', callerFromRequest(req), { project_id: projectId, project_name: project.name, files_deleted: !!filesDeleted });
 

@@ -19,8 +19,11 @@
 // session is back or could not come back (2026-11-30: the record was emptied at
 // startup and the resume waited seconds for the agents' model lists; a restart
 // in that gap froze the empty record, and both sessions were lost for good).
-// So an entry leaves the record only when its session ends while the server is
-// running: a person stopped it, or it finished.
+// When a session ends while the server is running (a person stopped it, it
+// finished, or it stopped when quiet) its entry stays, marked ended, so a
+// message to it starts the project again with its conversation (#108). An
+// entry leaves the record when its project is removed or deleted; an archived
+// project keeps it, so it can come back.
 //
 // What a resumed session shows comes from the agent's own conversation
 // (session/load; Claude Code's transcript), not from a copy kept here.
@@ -32,6 +35,7 @@ let filePath = null;
 let frozen = false;
 const entries = new Map();   // project_id -> { project_id, agent, workingDir, sessionId }
 const working = new Set();   // session ids mid-turn now (memory only: a restart ends every turn)
+const waking = new Set();    // project keys read at startup, not back yet (memory only)
 
 function persist() {
     if (!filePath) return;
@@ -50,6 +54,7 @@ export function initSessionRecord({ file = null } = {}) {
     filePath = file;
     frozen = false;
     entries.clear();
+    waking.clear();
 }
 
 /**
@@ -68,7 +73,11 @@ export function takeRecordedSessions() {
         }
     }
     entries.clear();
-    for (const e of previous) entries.set(e.project_id, { ...e });
+    waking.clear();
+    for (const e of previous) {
+        entries.set(e.project_id, { ...e });
+        if (!e.ended) waking.add(e.project_id);   // its old session id names no session until it is back
+    }
     persist();
     // A STOPPED session is kept (#108), not resumed: a message to it starts it again.
     return previous.filter(e => !e.ended);
@@ -78,6 +87,7 @@ export function takeRecordedSessions() {
 export function recordSessionStarted({ project_id, agent, working_dir: workingDir = null, session_id: sessionId = null, acp_session_id: conversationId = null, memory = null }) {
     if (frozen || !project_id || !agent) return;
     entries.set(project_id, { project_id, agent, workingDir, sessionId, conversationId, memory });
+    waking.delete(project_id);
     persist();
 }
 
@@ -95,6 +105,7 @@ export function recordSessionWorking({ session_id: sessionId, working: isWorking
 export function recordSessionEnded({ project_id = null, session_id: sessionId = null }) {
     if (sessionId) working.delete(sessionId);
     if (frozen) return;
+    if (!sessionId && project_id) waking.delete(project_id);
     for (const [key, e] of entries) {
         if (e.ended) continue;
         if ((sessionId && e.sessionId === sessionId) || (!sessionId && key === project_id)) {
@@ -105,10 +116,24 @@ export function recordSessionEnded({ project_id = null, session_id: sessionId = 
     }
 }
 
-/** The stopped session with this id, its project's newest, or null: { project_id, agent, workingDir, sessionId }. */
+/**
+ * The stopped session with this id, its project's newest, or null:
+ * { project_id, agent, workingDir, sessionId }. A session from before a restart
+ * that is not back yet counts as stopped: a message to it starts it (or waits
+ * for the start already under way).
+ */
 export function stoppedSession(sessionId) {
-    for (const e of entries.values()) if (e.ended && e.sessionId === sessionId) return e;
+    for (const [key, e] of entries) if ((e.ended || waking.has(key)) && e.sessionId === sessionId) return e;
     return null;
+}
+
+/** A project was removed or deleted: its stopped session is forgotten. Takes the plain project id. */
+export function forgetProjectSessions(projectId) {
+    let changed = false;
+    for (const [key, e] of entries) {
+        if (e.ended && key.slice(key.indexOf(':') + 1) === projectId) { entries.delete(key); changed = true; }
+    }
+    if (changed) persist();
 }
 
 /**
@@ -134,7 +159,7 @@ export function workingProjectIds() {
 export function runningSessions() {
     const out = new Map();
     for (const [key, e] of entries) {
-        if (e.ended) continue;
+        if (e.ended || waking.has(key)) continue;   // a session from before a restart is not running until it is back
         out.set(key.slice(key.indexOf(':') + 1), { session_id: e.sessionId || null, conversation_id: e.conversationId || null, memory: e.memory || null });
     }
     return out;
@@ -171,7 +196,7 @@ export async function resumeRecordedSessions(entries, { resume, nameOf, broadcas
             restored.push({ project_id: e.project_id, agent: e.agent, name, session_id: r.session_id });
             console.log(`[RESTORE] ${name} (${e.agent}) resumed as ${r.session_id}${r.already_running ? ' - a client had already resumed it' : ''}`);
         } catch (err) {
-            recordSessionEnded({ project_id: e.project_id });   // not coming back: out of the record
+            recordSessionEnded({ project_id: e.project_id });   // not back: marked ended, so a later message tries again
             failed.push({ project_id: e.project_id, agent: e.agent, name, error: err.message });
             console.warn(`[RESTORE] ${name} (${e.agent}) could not be resumed: ${err.message}`);
         }

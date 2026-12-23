@@ -17,7 +17,7 @@ import os from 'os';
 import path from 'path';
 import {
     initSessionRecord, takeRecordedSessions, recordSessionStarted, recordSessionEnded,
-    freezeSessionRecord, resumeRecordedSessions, runningSessions, stoppedSession, runningProjectIds, __sessionRecordForTests
+    freezeSessionRecord, resumeRecordedSessions, runningSessions, stoppedSession, runningProjectIds, forgetProjectSessions, __sessionRecordForTests
 } from '../../lib/sessionRecord.js';
 import { setLaunchModelResolver } from '../../lib/socket/launchModel.js';
 import { resumeAcpSession } from '../../lib/socket/unified-handlers.js';
@@ -106,6 +106,32 @@ describe('the record', () => {
         // Its resumed session takes its place.
         recordSessionStarted({ project_id: 'server-a:song-sketch', agent: 'claude', session_id: 'c2' });
         expect(onDisk().map(e => e.sessionId)).toEqual(['c2']);
+    });
+
+    // Review 2026-12-23: until a session from before the restart is back, its old
+    // id names no session. The project list must not offer it as running, and a
+    // message to it must start it (or wait for the start under way).
+    it('a session from before a restart is not listed as running until it is back; a message to its old id finds it', () => {
+        recordSessionStarted({ project_id: 'server-a:song-sketch', agent: 'claude', session_id: 'c1' });
+        freezeSessionRecord();
+        initSessionRecord({ file });
+        takeRecordedSessions();
+        expect(runningSessions().has('song-sketch')).toBe(false);
+        expect(stoppedSession('c1')).toMatchObject({ project_id: 'server-a:song-sketch' });
+        recordSessionStarted({ project_id: 'server-a:song-sketch', agent: 'claude', session_id: 'c2' });
+        expect(runningSessions().get('song-sketch')).toMatchObject({ session_id: 'c2' });
+        expect(stoppedSession('c1')).toBe(null);
+    });
+
+    it('a removed project\'s stopped session is forgotten; another project\'s is kept', () => {
+        recordSessionStarted({ project_id: 'server-a:song-sketch', agent: 'claude', session_id: 'c1' });
+        recordSessionStarted({ project_id: 'server-a:garden-app', agent: 'copilot', session_id: 'g1' });
+        recordSessionEnded({ session_id: 'c1' });
+        recordSessionEnded({ session_id: 'g1' });
+        forgetProjectSessions('song-sketch');
+        expect(stoppedSession('c1')).toBe(null);
+        expect(stoppedSession('g1')).toMatchObject({ project_id: 'server-a:garden-app' });
+        expect(onDisk().map(e => e.project_id)).toEqual(['server-a:garden-app']);
     });
 
     it('keeps nothing without a file (tests, temporary runs) and survives a bad file', () => {

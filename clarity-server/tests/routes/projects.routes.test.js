@@ -28,6 +28,7 @@ import projectsRouter, {
   ProjectConfigError
 } from '../../lib/routes/projects.js';
 import { ExitCode } from '../../lib/exitCodes.js';
+import { initSessionRecord, recordSessionStarted, recordSessionEnded, stoppedSession } from '../../lib/sessionRecord.js';
 import { loadPlugins, PLUGIN_API_VERSION } from '../../lib/plugins.js';
 import { __resetCatalogCachesForTests, whenLiveQueriesSettled } from '../../lib/modelCatalog/index.js';
 
@@ -328,6 +329,28 @@ describe('archive and restore (#110)', () => {
       expect((await api('POST', '/api/projects/photo-sorter/archive')).status).toBe(200);
     } finally { setProjectSessionStopper(null); }
     expect(asked).toEqual([{ project_id: 'photo-sorter' }]);
+  });
+
+  // Review 2026-12-23: a removed project's stopped session is forgotten, so the
+  // record does not grow forever; an archived one is kept, so it can come back.
+  test('remove forgets the project\'s stopped session; archive keeps it', async () => {
+    makeProjectDir('recipe-book');
+    makeProjectDir('photo-sorter');
+    writeProjectsJson([
+      { project_id: 'recipe-book', name: 'Recipe Book', relative_path: 'recipe-book' },
+      { project_id: 'photo-sorter', name: 'Photo Sorter', relative_path: 'photo-sorter' }
+    ]);
+    loadProjectsFromConfig();
+    initSessionRecord({ file: null });
+    for (const [p, id] of [['recipe-book', 'r1'], ['photo-sorter', 'p1']]) {
+      recordSessionStarted({ project_id: `home-server:${p}`, agent: 'copilot', session_id: id });
+      recordSessionEnded({ session_id: id });
+    }
+    await api('POST', '/api/projects/photo-sorter/archive');
+    await api('DELETE', '/api/projects/recipe-book');
+    expect(stoppedSession('r1')).toBe(null);
+    expect(stoppedSession('p1')).toMatchObject({ project_id: 'home-server:photo-sorter' });
+    initSessionRecord({ file: null });
   });
 
   test('restore refuses when its folder is gone, and drops a group whose lead is gone', async () => {
