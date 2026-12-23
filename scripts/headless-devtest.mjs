@@ -10755,6 +10755,103 @@ async function fleetOfTwo({ auth, label, projects = null, warm = [[3002, 'crash-
 }
 
 /**
+ * ADDPROJECTTWO (issue #71): Add project offers the agents of the server the
+ * project is made ON, not the page's. Two servers; only the second (laptop)
+ * loads a small test agent plugin, "Test agent", with two models. From the
+ * first server's page: Add project, Server laptop, the model menu's Change
+ * agent lists Test agent; Test agent > Test Model B; Create makes a Test agent
+ * project with that model on laptop. Server home-server, Change agent does not
+ * list it. Free: the plugin runs nothing.
+ */
+async function addProjectTwoCheck() {
+  const pluginDir = path.join(ROOT, 'addprojecttwo-plugin')
+  fs.mkdirSync(pluginDir, { recursive: true })
+  fs.writeFileSync(path.join(pluginDir, 'package.json'), JSON.stringify({ type: 'module' }))
+  fs.writeFileSync(path.join(pluginDir, 'index.js'), `export default {
+  apiVersion: 2, id: 'testagent', displayName: 'Test agent', transport: 'acp',
+  createConnector(ctx) { return { createClient() { return new ctx.ACPClient() } } },
+  detect(ctx) { return { state: ctx.agentProbe.READY } },
+  queryModels() { return { models: ['test-model-a', 'test-model-b'], default_model: 'test-model-a' } }
+}
+`)
+  const fleet = await fleetOfTwo({ auth: 'unlocked', label: 'addprojecttwo', envB: { CLARITY_PLUGINS: pluginDir } })
+  // Its own name each run: the scratch projects folder outlives a run.
+  const NAME = `Two Server ${Date.now() % 100000}`
+  const page = await startEdge()
+  await page.send('Page.enable')
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
+  await page.send('Page.navigate', { url: fleet.url })
+  await sleep(12000)
+  const click = (js) => page.evaluate(`(() => { const el = ${js}; if (el) { el.click(); return true } return false })()`)
+  const inDialog = (sel) => `document.querySelector('[role=dialog]')?.querySelector(${JSON.stringify(sel)})`
+  const items = (text) => `[...document.querySelectorAll('[role^=menuitem]')].find(i => i.textContent.trim() === ${JSON.stringify(text)})`
+  const pickServer = async (name) => {
+    await click(inDialog('[role=combobox]'))
+    await sleep(600)
+    await click(`[...document.querySelectorAll('[role=option]')].find(o => o.textContent.trim() === ${JSON.stringify(name)})`)
+    await sleep(2500)
+  }
+  // The agents listed under Change agent, for the server picked now.
+  const agentsListed = async () => {
+    await click(inDialog('button[aria-label^="Select model"]'))
+    await sleep(800)
+    await click(items('Change agent'))
+    await sleep(800)
+    const list = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+      const menus = [...document.querySelectorAll('[role=menu]')]
+      const sub = menus[menus.length - 1]
+      return [...sub.querySelectorAll(':scope > [role^=menuitem]')].map(i => i.textContent.trim()).filter(t => t !== 'Refresh agent list')
+    })())`))
+    return list
+  }
+  const closeMenus = async () => { for (let i = 0; i < 4 && await page.evaluate("!!document.querySelector('[role=menu]')"); i++) { await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); await sleep(200) } }
+
+  await click(`document.querySelector('[role=toolbar][aria-label="Sidebar actions"] button[aria-label="Add project"]')`)
+  await sleep(1500)
+  await pickServer('home-server')
+  const onA = await agentsListed()
+  say(`  home-server: Change agent lists ${JSON.stringify(onA)}`)
+  await closeMenus()
+  const dialogStillOpen = await page.evaluate("!!document.querySelector('[role=dialog]')")
+  if (!dialogStillOpen) await click(`document.querySelector('[role=toolbar][aria-label="Sidebar actions"] button[aria-label="Add project"]')`)
+  await pickServer('laptop')
+  const onB = await agentsListed()
+  say(`  laptop: Change agent lists ${JSON.stringify(onB)}`)
+  await click(items('Test agent'))
+  await sleep(1500)
+  await click(`[...document.querySelectorAll('[role^=menuitem]')].find(i => i.textContent.trim() === 'Test Model B')`)
+  await sleep(800)
+  const chosen = await page.evaluate(`(${inDialog('button[aria-label^="Select model"]')} || {}).getAttribute?.('aria-label') || null`)
+  say(`  after Test agent > Test Model B: the model button says "${chosen}"`)
+  const nameBox = inDialog('input')
+  await page.evaluate(`(() => { const i = ${nameBox}; i.focus() })()`)
+  await page.send('Input.insertText', { text: NAME })
+  await sleep(300)
+  const createLabel = await page.evaluate(`(() => { const b = [...document.querySelector('[role=dialog]').querySelectorAll('button')].find(b => /^Create/.test(b.getAttribute('aria-label') || b.textContent)); if (!b) return null; b.click(); return b.getAttribute('aria-label') })()`)
+  say(`  clicked "${createLabel}"`)
+  await sleep(4000)
+  const dialogOpen = await page.evaluate("!!document.querySelector('[role=dialog]')")
+  const onLaptop = await fetch('http://127.0.0.1:3003/api/projects').then(r => r.json()).catch(() => null)
+  const list = onLaptop?.projects || onLaptop || []
+  const made = (Array.isArray(list) ? list : []).find(p => p.name === NAME)
+  const onHome = await fetch('http://127.0.0.1:3002/api/projects').then(r => r.json()).catch(() => null)
+  const homeList = onHome?.projects || onHome || []
+  const leaked = (Array.isArray(homeList) ? homeList : []).some(p => p.name === NAME)
+  say(`  laptop has it: ${JSON.stringify(made && { session_type: made.session_type, model: made.model })}; home-server has it: ${leaked}`)
+  if (made) await fetch(`http://127.0.0.1:3003/api/projects/${made.project_id}?deleteFiles=true`, { method: 'DELETE' }).catch(() => {})
+  page.close()
+  await fleet.close()
+  const checks = {
+    homeLacksTestAgent: onA.length > 0 && !onA.includes('Test agent'),
+    laptopOffersTestAgent: onB.includes('Test agent'),
+    modelPicked: /current: Test Model B/.test(chosen || ''),
+    madeOnLaptop: !dialogOpen && !!made && made.session_type === 'testagent' && made.model === 'test-model-b' && !leaked
+  }
+  say(`  ${JSON.stringify(checks)}`)
+  say('ADDPROJECTTWO RESULT: ' + (Object.values(checks).every(Boolean) ? 'PASS' : 'FAIL'))
+}
+
+/**
  * OWNECHO (Brett, 2026-11-17: "I hear my own message read back"). Two LOCKED
  * servers in one set, the page served by A and paired with it (covering both) - as
  * a real fleet runs. On each server a Claude session (fake CLI) and an ACP
@@ -13047,6 +13144,8 @@ try {
     await focusedStaysCheck()
   } else if (mode === 'tabname') {
     await tabNameCheck()
+  } else if (mode === 'addprojecttwo') {
+    await addProjectTwoCheck()
   } else if (mode === 'settings') {
     await settingsCheck()
   } else if (mode === 'menus') {

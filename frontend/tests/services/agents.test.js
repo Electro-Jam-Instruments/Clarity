@@ -14,6 +14,7 @@
 import {
   getAgentAvailability,
   isAgentOfferable,
+  offerableAgents,
   agentNeedsAttention,
   loadAgents,
   revalidateAgents,
@@ -100,13 +101,15 @@ describe('once a server answers', () => {
     expect(isAgentOfferable('copilot', SERVER)).toBe(true)
   })
 
-  test('an agent the server never mentioned is offered anyway', async () => {
-    // An older server that does not know about a newer agent must not be able to
-    // hide it — that would make upgrading the client alone look like a no-op.
+  test('an agent the server never mentioned is not offered (#71)', async () => {
+    // The answer names every agent the server knows, plugins included. One it
+    // leaves out - a plugin agent another server added to this page - cannot
+    // run there, so offering it only makes a project that will not start.
     mockFetchOnce({ json: { agents: { claude: { state: 'ready', detail: 'signed in' } } } })
     await loadAgents(SERVER)
 
-    expect(isAgentOfferable('codex', SERVER)).toBe(true)
+    expect(isAgentOfferable('codex', SERVER)).toBe(false)
+    expect(offerableAgents(SERVER)).toEqual(['claude'])
   })
 })
 

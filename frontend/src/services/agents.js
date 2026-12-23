@@ -78,8 +78,12 @@ export function getAgentAvailability(serverUrl) {
  * an agent. An installed-but-signed-out agent stays on the menu — signing in is
  * a few seconds' work, and hiding it means never finding out it is there.
  *
- * UNKNOWN IS OFFERABLE. No answer from the server (old build, offline, failed
- * fetch) must not shrink the menu.
+ * NO ANSWER IS OFFERABLE. No answer from the server (offline, failed fetch)
+ * must not shrink the menu.
+ *
+ * AN AGENT THE ANSWER LEAVES OUT IS NOT (#71). The answer names every agent
+ * the server knows, built-in and plugin, so one it leaves out is not there -
+ * typically a plugin agent another server added to this page's list.
  *
  * @param {string} sessionType
  * @param {string} [serverUrl]
@@ -88,8 +92,7 @@ export function isAgentOfferable(sessionType, serverUrl) {
   const agents = getAgentAvailability(serverUrl)
   if (!agents) return true
   const entry = agents[sessionType]
-  if (!entry) return true
-  return entry.state !== 'missing'
+  return Boolean(entry) && entry.state !== 'missing'
 }
 
 /**

@@ -113,6 +113,7 @@ export const CHECKS = [
   ['projectstree', 'Settings > Projects tree: a row per project, groups nested, details on Right, delete with confirm, said as the app'],
   ['subagents', 'a turn ends while a sub-agent runs: the rail row and status bar say Ready with the sub-agent, plain Ready after it finishes'],
   ['addproject', 'Add project above the rail: name + model (the agent\'s default), Create, the new row focused; the same from the server right-click menu; a duplicate name says why'],
+  ['addprojecttwo', 'Add project on a second server offers THAT server\'s agents: a plugin agent only laptop has is listed for laptop, not for home-server, and Create makes it there with its model'],
   ['menudialogs', 'every dialog a rail menu opens (Add project, Remove, Delete), opened by keyboard: focus inside it and staying, then back on the row'],
   ['railsettle', 'rows from a slow second server arrive above a chosen row mid-list: the row stays put on screen, nothing is said, focus stays'],
   ['wireversion', 'a server of another build (another wire_version): its row says "different version, open its own page", none of its sessions load, no socket to it; the same build connects as normal'],
@@ -133,7 +134,7 @@ export const CHECKS = [
 // gate. Every gate step is in at least one area (browserSuite.test.js).
 export const MODES_BY_AREA = {
   'rail rows and their words - TreeView.jsx, railItems.js, sessionStatus.js, AppWithSidebar.jsx menus':
-    ['railkeys', 'railtooltip', 'activesort', 'railpeek', 'groups', 'groupops', 'groupmenu', 'grouplook', 'focussteal', 'railnarrow', 'railsettle', 'subagents', 'addproject', 'menudialogs', 'projectstree', 'slowload', 'orderedload', 'slowlink', 'msgkeys', 'finalize-focus'],
+    ['railkeys', 'railtooltip', 'activesort', 'railpeek', 'groups', 'groupops', 'groupmenu', 'grouplook', 'focussteal', 'railnarrow', 'railsettle', 'subagents', 'addproject', 'addprojecttwo', 'menudialogs', 'projectstree', 'slowload', 'orderedload', 'slowlink', 'msgkeys', 'finalize-focus'],
   'keys, pairing and groups - serverKeys*.js, access.js, serverSet.js, fleet.js, routes/auth*, ServerContext.jsx, DevicesSettings.jsx, /health':
     ['failclosed', 'thisbrowser', 'realorigins', 'localhostpeers', 'wornbrowser', 'joingap', 'pairfirst', 'foundkeys', 'listen', 'pairlink', 'needspairing', 'unlockedlink', 'pairask', 'joinask', 'c2c', 'clientlog', 'servedstrict', 'wireversion', 'installfirst', 'addressmoves'],
   'install and update - install.ps1, update-swap.ps1, setup-service.ps1, bin/, kokoroAddon.js, the release package':
