@@ -74,6 +74,19 @@ describe('pluginPaths', () => {
             .toEqual([inside, path.join(dir, 'outside')]);
         err.mockRestore();
     });
+    test('a plugin folder not made yet, inside a root reached by another name, is still refused', () => {
+        // The root through a junction (on Windows, a short name does the same):
+        // the root resolves to its real name, and a folder an agent has not made
+        // yet must be compared under that name too, not left as written.
+        const real = fs.mkdtempSync(path.join(dir, 'real-'));
+        const root = path.join(dir, `link-${path.basename(real)}`);
+        fs.symlinkSync(real, root, 'junction');
+        const err = jest.spyOn(console, 'error').mockImplementation(() => {});
+        expect(pluginPaths({ env: { CLARITY_PLUGINS: path.join(root, 'not-made', 'example-plugin') }, root, configDir: null })).toEqual([]);
+        expect(err).toHaveBeenCalledTimes(1);
+        err.mockRestore();
+        fs.unlinkSync(root); // the link only, never what it points to
+    });
 });
 
 describe('manifestProblem', () => {

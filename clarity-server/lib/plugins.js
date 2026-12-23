@@ -117,10 +117,27 @@ export function pluginContext(id) {
     };
 }
 
-/** A path as the file system has it (junctions and links followed), for comparing. */
+/**
+ * A path as the file system has it (junctions, links and Windows short names
+ * followed), for comparing. A path that does not exist yet - a plugin folder an
+ * agent could still make - is its nearest existing folder made real, plus the
+ * rest, so it compares the same way as one that does.
+ */
 function realOf(p) {
-    let r;
-    try { r = fs.realpathSync.native(p); } catch { r = path.resolve(p); }
+    let head = path.resolve(p);
+    const rest = [];
+    for (;;) {
+        try {
+            const r = path.join(fs.realpathSync.native(head), ...rest);
+            return process.platform === 'win32' ? r.toLowerCase() : r;
+        } catch {
+            const up = path.dirname(head);
+            if (up === head) break;
+            rest.unshift(path.basename(head));
+            head = up;
+        }
+    }
+    const r = path.resolve(p);
     return process.platform === 'win32' ? r.toLowerCase() : r;
 }
 
