@@ -37,7 +37,7 @@ import { createFrontendRouter, createLocalhostRedirect } from './frontendStatic.
 import kokoroVoiceRouter, { createKokoroAddonStatic } from './routes/kokoroVoice.js';
 import { setKokoroBroadcaster, kokoroStatus, fetchIfWantedAtStart } from './kokoroAddon.js';
 import { initActivity, trackClient, readActivity } from './activity.js';
-import { initIdleStop } from './idleStop.js';
+import { initIdleStop, idleMsFor } from './idleStop.js';
 import { checkCurrentLink, installLayout, codeDir, oldLayoutLine } from './installLayout.js';
 import { ExitCode } from './exitCodes.js';
 import { writeAgentsInUse } from './agents/inUse.js';
@@ -450,12 +450,7 @@ export async function startServer(config = {}) {
     // STOP WHEN IDLE (#108): a quiet session stops after its project's idle time.
     initIdleStop({
         providers: acpProviders,
-        idleMs: (key) => {
-            const p = projectStore[String(key).slice(String(key).indexOf(':') + 1)];
-            const own = p?.stop_after_idle_minutes;
-            const minutes = typeof own === 'number' && own >= 0 ? own : idleStopMinutesDefault();
-            return minutes > 0 ? minutes * 60000 : null;
-        },
+        idleMs: (key) => idleMsFor(projectStore, key, idleStopMinutesDefault()),
         hasBackgroundCommand: async (key) => (await readActivity()).processes.some(p => p.project_id === key && p.reason === 'task'),
     });
 

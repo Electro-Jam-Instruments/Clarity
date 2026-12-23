@@ -21,6 +21,18 @@ const quiet = new Map();    // session id -> { working, agents }
 let opts = null;
 
 /**
+ * How long a project's session may be quiet before it stops, in ms, or null
+ * for never. The session key is "serverId:projectId"; the project's own
+ * stop_after_idle_minutes wins, else the server default. 0 means never.
+ */
+export function idleMsFor(projectStore, key, serverDefaultMinutes) {
+    const p = projectStore[String(key).slice(String(key).indexOf(':') + 1)];
+    const own = p?.stop_after_idle_minutes;
+    const minutes = typeof own === 'number' && own >= 0 ? own : serverDefaultMinutes;
+    return minutes > 0 ? minutes * 60000 : null;
+}
+
+/**
  * @param {object} o
  * @param {Object<string, object>} o.providers - session type -> provider
  * @param {(projectKey: string) => number|null} o.idleMs - ms of quiet before it stops, or null for never

@@ -5,7 +5,7 @@
  */
 import { jest } from '@jest/globals';
 import { EventEmitter } from 'events';
-import { initIdleStop, clearIdleStop } from '../../lib/idleStop.js';
+import { initIdleStop, clearIdleStop, idleMsFor } from '../../lib/idleStop.js';
 
 const P = 'server-a:recipe-book';
 const MIN = 60000;
@@ -110,4 +110,20 @@ test('a session that ended its own way leaves no timer behind', async () => {
   jest.advanceTimersByTime(60 * MIN);
   await flush();
   expect(provider.stopSession).not.toHaveBeenCalled();
+});
+
+// Review 2026-12-23: the wiring from a session's key to its project's idle time.
+describe('idle time for a session', () => {
+    const store = { 'photo-sorter': { stop_after_idle_minutes: 5 }, 'recipe-book': { stop_after_idle_minutes: 0 }, 'garden-app': {} };
+    it('the project\'s own time wins, found from the "serverId:projectId" key', () => {
+        expect(idleMsFor(store, 'home-server:photo-sorter', 30)).toBe(5 * 60000);
+    });
+    it('0 on the project means never, even with a server default', () => {
+        expect(idleMsFor(store, 'home-server:recipe-book', 30)).toBe(null);
+    });
+    it('a project with no time of its own takes the server default; none means never', () => {
+        expect(idleMsFor(store, 'home-server:garden-app', 30)).toBe(30 * 60000);
+        expect(idleMsFor(store, 'home-server:garden-app', 0)).toBe(null);
+        expect(idleMsFor(store, 'home-server:no-such', 0)).toBe(null);
+    });
 });
