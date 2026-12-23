@@ -1414,7 +1414,7 @@ export const AppWithSidebar = () => {
     }
     const candidates = sameServer
       .filter(p => p.project_id !== target.project_id && p.project_id !== target.group_with && !insideTarget(p))
-      .map(p => ({ id: p.project_id, name: p.name }))
+      .map(p => ({ id: p.project_id, name: p.name, lead: p.group_with || null }))
       .sort((a, b) => a.name.localeCompare(b.name))
     const lead = target.group_with ? sameServer.find(p => p.project_id === target.group_with) : null
     return { candidates, groupedWith: lead ? lead.name : (target.group_with || null), target }

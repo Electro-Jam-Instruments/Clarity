@@ -864,6 +864,14 @@
       "approved_by": "Brett",
       "date": "2026-12-23",
       "note": "Brett, 2026-12-23, to \"My suggestion: focus stays on the project you moved, and its new group opens, along with any group above it... Should focus stay on the moved project like that, or go to the group it joined?\": \"ok, fix it please\""
+    },
+    {
+      "id": "7f2c11f1b80b",
+      "file": "frontend/src/components/SessionContextMenu.jsx",
+      "summary": "what is shown: frontend/src/components/SessionContextMenu.jsx line 89: now \"<MenuItem aria-label=\"Sub projects\" />\" and 1 more lines",
+      "approved_by": "Brett",
+      "date": "2026-12-23",
+      "note": "Brett, 2026-12-23, on the Group with menu showing groups as split items (proposed arrow \"Projects in the X group\", submenu \"X group\"): \"the arrow can be sub projects / let's start there\""
     }
   ]
 }

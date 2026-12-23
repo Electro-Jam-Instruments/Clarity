@@ -7,7 +7,8 @@ import {
   MenuItem,
   MenuDivider,
   MenuGroup,
-  MenuGroupHeader
+  MenuGroupHeader,
+  MenuSplitGroup
 } from '@fluentui/react-components'
 import {
   Play16Regular,
@@ -69,6 +70,35 @@ import { useMenuFocusOnOpen } from '../hooks/useMenuFocusOnOpen.js'
  * @param {Function} props.onDelete - Delete project and all files permanently
  * @param {Function} props.onOpenFolder - Open project folder in system file explorer
  */
+// GROUP WITH, AS THE GROUPS STAND (Brett, 2026-12-23: "the menu should show
+// that notes is under Clarity"). Each choice that leads a group is a split
+// item: pick its name to join it, or open its arrow for the projects in its
+// group, each a choice too, nested as deep as the groups are.
+function groupChoices(candidates, lead, onGroupWith) {
+  const ids = new Set(candidates.map(c => c.id))
+  const here = candidates.filter(c => (ids.has(c.lead) ? c.lead : null) === lead)
+  return here.map(c => {
+    const inner = candidates.some(m => m.lead === c.id)
+    const pick = <MenuItem onClick={() => onGroupWith?.(c.id)}>{c.name}</MenuItem>
+    if (!inner) return <MenuItem key={c.id} onClick={() => onGroupWith?.(c.id)}>{c.name}</MenuItem>
+    return (
+      <Menu key={c.id}>
+        <MenuSplitGroup>
+          {pick}
+          <MenuTrigger disableButtonEnhancement>
+            <MenuItem aria-label="Sub projects" />
+          </MenuTrigger>
+        </MenuSplitGroup>
+        <MenuPopover>
+          <MenuList aria-label={`${c.name} group`}>
+            {groupChoices(candidates, c.id, onGroupWith)}
+          </MenuList>
+        </MenuPopover>
+      </Menu>
+    )
+  })
+}
+
 export const SessionContextMenu = ({
   open,
   onOpenChange,
@@ -398,9 +428,7 @@ export const SessionContextMenu = ({
                   </MenuTrigger>
                   <MenuPopover>
                     <MenuList aria-label="Group with">
-                      {groupCandidates.map(c => (
-                        <MenuItem key={c.id} onClick={() => onGroupWith?.(c.id)}>{c.name}</MenuItem>
-                      ))}
+                      {groupChoices(groupCandidates, null, onGroupWith)}
                     </MenuList>
                   </MenuPopover>
                 </Menu>

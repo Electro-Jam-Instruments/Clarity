@@ -5019,7 +5019,14 @@ async function groupMenuCheck() {
     await page.evaluate("(() => { const i = [...document.querySelectorAll('[role=menuitem]')].find(i => i.textContent.trim() === 'Group with'); i.focus(); i.click() })()")
     await sleep(800)
     const nestedOffered = await page.evaluate("JSON.stringify([...([...document.querySelectorAll('[role=menu]')].find(l => (l.getAttribute('aria-label') || '') === 'Group with')?.querySelectorAll('[role=menuitem]') || [])].map(i => i.textContent.trim()))")
-    const nestedClicked = await page.evaluate("(() => { const sub = [...document.querySelectorAll('[role=menu]')].find(l => (l.getAttribute('aria-label') || '') === 'Group with'); const i = sub && [...sub.querySelectorAll('[role=menuitem]')].find(i => i.textContent.trim() === 'Codex Lab'); if (i) { i.click(); return true } return false })()")
+    // The menu shows the groups as they stand (Brett, 2026-12-23): Codex Lab is
+    // under Crash Lab - a split item: its name joins Crash Lab, its arrow opens
+    // the projects in its group.
+    const arrow = await page.evaluate("(() => { const t = [...document.querySelectorAll('[role=menuitem]')].find(i => i.getAttribute('aria-label') === 'Sub projects' && i.closest('[role=group], .fui-MenuSplitGroup')?.textContent.includes('Crash Lab')); if (t) { t.focus(); t.click(); return true } return false })()")
+    await sleep(800)
+    const inner = await page.evaluate("JSON.stringify([...([...document.querySelectorAll('[role=menu]')].find(l => (l.getAttribute('aria-label') || '') === 'Crash Lab group')?.querySelectorAll('[role=menuitem]') || [])].map(i => i.textContent.trim()))")
+    say(`  Crash Lab's arrow opened: ${arrow}; inside: ${inner}`)
+    const nestedClicked = await page.evaluate("(() => { const sub = [...document.querySelectorAll('[role=menu]')].find(l => (l.getAttribute('aria-label') || '') === 'Crash Lab group'); const i = sub && [...sub.querySelectorAll('[role=menuitem]')].find(i => i.textContent.trim() === 'Codex Lab'); if (i) { i.click(); return true } return false })()")
     await sleep(2500)
     const nestedSaved = (await fetch('http://127.0.0.1:3002/api/projects').then(r => r.json())).projects.find(p => p.project_id === 'locked-lab')?.group_with ?? null
     // Two levels down: both groups open, and focus is on the moved project.
@@ -5035,7 +5042,7 @@ async function groupMenuCheck() {
     page.close()
     say(`  nested: offered ${nestedOffered}; clicked Codex Lab: ${nestedClicked}; server saved group_with: ${nestedSaved}`)
     say(`  nested rail: ${nestedRail}`)
-    pass = pass && nestedClicked && nestedSaved === 'codex-lab' && /2:Crash Lab group, \d+ of 3 running/.test(nestedRail) && /3:Codex Lab group, \d+ of 2 running/.test(nestedRail)
+    pass = pass && arrow && !JSON.parse(nestedOffered).includes('Codex Lab') && nestedClicked && nestedSaved === 'codex-lab' && /2:Crash Lab group, \d+ of 3 running/.test(nestedRail) && /3:Codex Lab group, \d+ of 2 running/.test(nestedRail)
     say(`  menu: ${items1}`)
     say(`  after Group with: ${items2}`)
     say(`  clicked Crash Lab in the submenu: ${clicked}; server saved group_with: ${saved}`)
