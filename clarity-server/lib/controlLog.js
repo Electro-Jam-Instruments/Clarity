@@ -111,11 +111,10 @@ export function callerFromSocket(socket) {
 
 // What a session did, in the words Settings > Security and the pages use.
 const PASS_ACTION_WORDS = {
-    'start-session': 'started', 'unified:start-session': 'started',
-    'stop-session': 'stopped', 'unified:stop-session': 'stopped',
-    'restart-session': 'restarted',
-    'interrupt-session': 'interrupted', 'unified:cancel': 'interrupted',
-    'send-input': 'sent a message to', 'unified:send-message': 'sent a message to'
+    'unified:start-session': 'started',
+    'unified:stop-session': 'stopped',
+    'unified:cancel': 'interrupted',
+    'unified:send-message': 'sent a message to'
 };
 
 /** Who sent an HTTP request (after the key middleware set req.auth_key_name). */

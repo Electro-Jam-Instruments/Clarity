@@ -848,6 +848,14 @@
       "approved_by": "Brett",
       "date": "2026-12-23",
       "note": "Brett, 2026-12-23, to the proposal \"server: who did what to which session; who is the program name from a header, else something other than the app; short same verbs (started, stopped, archived, brought back, created, changed); drop with no key\": \"sounds good and ye yes\""
+    },
+    {
+      "id": "35e402acc191",
+      "file": "clarity-server/lib/controlLog.js",
+      "summary": "the wording: clarity-server/lib/controlLog.js line 117: now \"'unified:send-message': 'sent a message to'\", was \"'send-input': 'sent a message to', 'unified:send-message': 'sent a message to'\"",
+      "approved_by": "Brett",
+      "date": "2026-12-23",
+      "note": "Brett, 2026-12-23, asked \"may I remove the five words for the old Claude calls from the activity log?\": \"yes\""
     }
   ]
 }
