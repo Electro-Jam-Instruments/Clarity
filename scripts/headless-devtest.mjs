@@ -5022,7 +5022,17 @@ async function groupMenuCheck() {
     // The menu shows the groups as they stand (Brett, 2026-12-23): Codex Lab is
     // under Crash Lab - a split item: its name joins Crash Lab, its arrow opens
     // the projects in its group.
-    const arrow = await page.evaluate("(() => { const t = [...document.querySelectorAll('[role=menuitem]')].find(i => i.getAttribute('aria-label') === 'Sub projects' && i.closest('[role=group], .fui-MenuSplitGroup')?.textContent.includes('Crash Lab')); if (t) { t.focus(); t.click(); return true } return false })()")
+    // Left on the arrow goes back to the name, and the menu stays open (Brett,
+    // 2026-12-23: Left closed the whole menu).
+    const subArrow = "[...document.querySelectorAll('[role=menuitem]')].find(i => i.getAttribute('aria-label') === 'Sub projects' && i.closest('[role=group], .fui-MenuSplitGroup')?.textContent.includes('Crash Lab'))"
+    await page.evaluate(`${subArrow}.focus()`)
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 })
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 })
+    await sleep(500)
+    const afterLeft = await page.evaluate("(() => { const a = document.activeElement; const open = !![...document.querySelectorAll('[role=menu]')].find(l => (l.getAttribute('aria-label') || '') === 'Group with'); return (a && a.getAttribute('role') === 'menuitem' ? (a.getAttribute('aria-label') || a.textContent.trim()) : 'not a menu item') + (open ? ', Group with still open' : ', Group with closed') })()")
+    say(`  Left on Sub projects: focus ${afterLeft}`)
+    pass = pass && afterLeft === 'Crash Lab, Group with still open'
+    const arrow = await page.evaluate(`(() => { const t = ${subArrow}; if (t) { t.focus(); t.click(); return true } return false })()`)
     await sleep(800)
     const inner = await page.evaluate("JSON.stringify([...([...document.querySelectorAll('[role=menu]')].find(l => (l.getAttribute('aria-label') || '') === 'Crash Lab group')?.querySelectorAll('[role=menuitem]') || [])].map(i => i.textContent.trim()))")
     say(`  Crash Lab's arrow opened: ${arrow}; inside: ${inner}`)

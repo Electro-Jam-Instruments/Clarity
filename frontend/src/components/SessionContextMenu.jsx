@@ -86,7 +86,10 @@ function groupChoices(candidates, lead, onGroupWith) {
         <MenuSplitGroup>
           {pick}
           <MenuTrigger disableButtonEnhancement>
-            <MenuItem aria-label="Sub projects" />
+            {/* #128: Left on the arrow goes back to the name (the split group moves
+                it). preventDefault tells the submenu around it the key is handled,
+                so the submenu stays open (MenuPopover skips a handled key). */}
+            <MenuItem aria-label="Sub projects" onKeyDown={(e) => { if (e.key === 'ArrowLeft') e.preventDefault() }} />
           </MenuTrigger>
         </MenuSplitGroup>
         <MenuPopover>
