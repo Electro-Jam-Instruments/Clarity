@@ -1413,4 +1413,102 @@ router.delete('/api/projects/:project_id', async (req, res) => {
   }
 });
 
+// ARCHIVE AND RESTORE (#110). Archiving takes a project off the list and keeps
+// everything else: its folder, its conversation, and its settings and group,
+// in projects.json's "archived" list. Restoring puts it back as it was, and
+// its next session resumes the conversation in that folder. No one edits
+// projects.json by hand, and every change goes through the one write queue.
+
+/** Archived projects, newest first; ?name= finds them by name (any part, any case). */
+router.get('/api/archived-projects', async (req, res) => {
+  const rootFolder = projectsRoot();
+  const configPath = rootFolder ? path.join(rootFolder, 'projects.json') : null;
+  let archived = [];
+  try {
+    if (configPath && fs.existsSync(configPath)) archived = JSON.parse(stripBom(await readFile(configPath, 'utf-8'))).archived || [];
+  } catch (e) {
+    return res.status(500).json({ success: false, error: 'server_error', message: e.message });
+  }
+  const want = typeof req.query.name === 'string' ? req.query.name.trim().toLowerCase() : '';
+  const list = archived
+    .filter(p => !want || String(p.name || '').toLowerCase().includes(want))
+    .sort((a, b) => String(b.archived_at || '').localeCompare(String(a.archived_at || '')));
+  res.json({ success: true, projects: list });
+});
+
+router.post('/api/projects/:project_id/archive', async (req, res) => {
+  const { project_id: projectId } = req.params;
+  const project = projectStore[projectId];
+  if (!project) return res.status(404).json({ success: false, error: 'not_found', message: `Project '${projectId}' not found` });
+  if (project.relative_path === null) return res.status(400).json({ success: false, error: 'validation_error', message: 'Cannot archive the root project' });
+  if (Object.values(projectStore).some(p => p.group_with === projectId)) {
+    return res.status(409).json({ success: false, error: 'leads_group', message: `'${project.name}' leads a group: take its projects out of the group first` });
+  }
+  const runner = heldElsewhere(project.working_dir);
+  if (runner) return res.status(409).json({ success: false, error: 'in_use_elsewhere', in_use_elsewhere: runner, message: changeItThereMessage(runner) });
+  const rootFolder = projectsRoot();
+  if (!rootFolder) return res.status(500).json({ success: false, error: 'server_error', message: 'PROJECTS_ROOT not configured on server' });
+  const configPath = path.join(rootFolder, 'projects.json');
+  try {
+    let found = false;
+    await inProjectWrites(async () => {
+      const config = JSON.parse(stripBom(await readFile(configPath, 'utf-8')));
+      const entry = (config.projects || []).find(p => p.project_id === projectId);
+      if (!entry) return;
+      found = true;
+      config.projects = config.projects.filter(p => p.project_id !== projectId);
+      config.archived = (config.archived || []).filter(p => p.project_id !== projectId).concat({ ...entry, archived_at: new Date().toISOString() });
+      writeProjectsFile(configPath, config);
+    });
+    if (!found) return res.status(409).json({ success: false, error: 'not_in_config', message: `Project '${projectId}' is not an entry in projects.json and cannot be archived` });
+    // Its session ends: the project is off the list. The conversation stays in its folder.
+    const stopped = sessionStopper?.(project.working_dir) ?? 0;
+    loadProjectsFromConfig();
+    recordControl('project-archive', callerFromRequest(req), { project_id: projectId });
+    console.log(`[PROJECTS] Archived "${project.name}" (${projectId})${stopped ? `, its session stopped` : ''}`);
+    res.json({ success: true, project_id: projectId });
+  } catch (error) {
+    console.error(`[API] Failed to archive '${projectId}':`, error);
+    res.status(500).json({ success: false, error: 'archive_failed', message: error.message || 'Failed to archive project' });
+  }
+});
+
+router.post('/api/projects/:project_id/restore', async (req, res) => {
+  const { project_id: projectId } = req.params;
+  if (projectStore[projectId]) return res.status(409).json({ success: false, error: 'project_exists', message: `Project '${projectId}' is on the list already` });
+  const rootFolder = projectsRoot();
+  if (!rootFolder) return res.status(500).json({ success: false, error: 'server_error', message: 'PROJECTS_ROOT not configured on server' });
+  const configPath = path.join(rootFolder, 'projects.json');
+  try {
+    let refused = null;
+    await inProjectWrites(async () => {
+      const config = JSON.parse(stripBom(await readFile(configPath, 'utf-8')));
+      const entry = (config.archived || []).find(p => p.project_id === projectId);
+      if (!entry) { refused = [404, 'not_found', `No archived project with id '${projectId}'`]; return; }
+      if ((config.projects || []).some(p => String(p.name).toLowerCase() === String(entry.name).toLowerCase())) {
+        refused = [409, 'project_exists', `A project named '${entry.name}' is on the list already`]; return;
+      }
+      if (!fs.existsSync(path.join(rootFolder, entry.relative_path || ''))) {
+        refused = [409, 'folder_missing', `Its folder '${entry.relative_path}' is gone`]; return;
+      }
+      const { archived_at: _archivedAt, ...restored } = entry;
+      // Its group comes back only while its lead is still a lead it can join.
+      const lead = restored.group_with ? (config.projects || []).find(p => p.project_id === restored.group_with) : null;
+      if (restored.group_with && (!lead || lead.group_with)) delete restored.group_with;
+      config.archived = config.archived.filter(p => p.project_id !== projectId);
+      if (!config.archived.length) delete config.archived;
+      config.projects = (config.projects || []).concat(restored);
+      writeProjectsFile(configPath, config);
+    });
+    if (refused) return res.status(refused[0]).json({ success: false, error: refused[1], message: refused[2] });
+    loadProjectsFromConfig();
+    recordControl('project-restore', callerFromRequest(req), { project_id: projectId });
+    console.log(`[PROJECTS] Restored "${projectStore[projectId]?.name || projectId}" (${projectId})`);
+    res.json({ success: true, project: forPage(projectStore[projectId]) });
+  } catch (error) {
+    console.error(`[API] Failed to restore '${projectId}':`, error);
+    res.status(500).json({ success: false, error: 'restore_failed', message: error.message || 'Failed to restore project' });
+  }
+});
+
 export default router;

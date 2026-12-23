@@ -106,6 +106,7 @@ export const CHECKS = [
   ['slowload', `a reload on a slow link (throttled): two locked servers, twelve projects each, long running histories - the rail right and the open session's newest message in time, and half the bytes it took before`],
   ['orderedload', 'sessions load one at a time, in rail order: after a throttled reload, no join is sent before the one before is answered, the open session goes first, each row says Connecting (the open one "Connecting, getting messages") while it waits, "N sessions found" is said once, then only "Loading <name>" and "<name> ready"'],
   ['slowlink', 'a slow link is not a dead server: throttled hard, the other server answering 12 s late - join, send, stop and start complete, "Still waiting" said at most once each, never "unresponsive", the rail steady; a server killed mid-request IS reported'],
+  ['archive', 'a project archived through the API leaves the rail by itself, comes back by itself when restored, and its agent remembers the conversation'],
   ['idlestop', 'a quiet session stops by itself after its idle time (its row reads as any stopped session, nothing is read aloud), and the next message starts it again with its conversation'],
   ['showkept', 'each session keeps its own show buttons (thinking, tool calls) through a socket drop, a server restart and a reload, and never takes another session\'s'],
   ['taskreread', `a sub-agent's tasks are said once: while it runs on a slow link, a reload, a socket drop and rejoin, and a switch away and back (also with the history one frame per event, as 0.8.21 sent it) say no earlier task again, new tasks still, nothing hidden; background sub-agents with no row on screen, or hidden, say nothing`],
@@ -142,7 +143,7 @@ export const MODES_BY_AREA = {
   'install and update - install.ps1, update-swap.ps1, setup-service.ps1, bin/, kokoroAddon.js, the release package':
     ['installfirst', 'standalone', 'npmrefused', 'voicefirst', 'updateinuse', 'swupdate', 'versions', 'pairfirst'],
   'what is said - liveRegion.js, useSessionView.js, SessionUI.jsx, ModelSwitcher.jsx notices, speech-matrix.mjs':
-    ['speechmatrix', 'ownecho', 'compacts', 'taskreread', 'showkept', 'idlestop', 'song-sketch', 'voicetab', 'slowlink', 'orderedload'],
+    ['speechmatrix', 'ownecho', 'compacts', 'taskreread', 'showkept', 'idlestop', 'archive', 'song-sketch', 'voicetab', 'slowlink', 'orderedload'],
   'which pages a server takes - auth.js, requestGuard.js, allowedOrigins.js, localhostPeers.js, localTrust.js':
     ['localhostpeers', 'realorigins', 'failclosed', 'servedstrict', 'thisbrowser'],
   'connections and loading - socketConnection.js, loadQueue.js, useServerConnections.js, useUnifiedSession.js, peerTransport.js':

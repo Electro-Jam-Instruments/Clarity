@@ -279,6 +279,61 @@ describe('stop_after_idle_minutes (#108)', () => {
   });
 });
 
+describe('archive and restore (#110)', () => {
+  test('archive keeps folder and settings off the list; restore brings it back as it was; found by name', async () => {
+    makeProjectDir('recipe-book');
+    makeProjectDir('photo-sorter');
+    fs.writeFileSync(path.join(rootDir, 'photo-sorter', 'notes.txt'), 'kept');
+    writeProjectsJson([
+      { project_id: 'recipe-book', name: 'Recipe Book', relative_path: 'recipe-book' },
+      { project_id: 'photo-sorter', name: 'Photo Sorter', relative_path: 'photo-sorter', model: 'claude-sonnet-5-5', effort: 'high', group_with: 'recipe-book' }
+    ]);
+    loadProjectsFromConfig();
+    const listed = async () => (await api('GET', '/api/projects')).body.projects.map(p => p.project_id).sort();
+
+    // A lead with its group stays: its projects first.
+    expect((await api('POST', '/api/projects/recipe-book/archive')).status).toBe(409);
+
+    expect((await api('POST', '/api/projects/photo-sorter/archive')).status).toBe(200);
+    expect(await listed()).toEqual(['recipe-book']);
+    expect(fs.readFileSync(path.join(rootDir, 'photo-sorter', 'notes.txt'), 'utf-8')).toBe('kept');
+    const found = await api('GET', '/api/archived-projects?name=photo');
+    expect(found.body.projects.map(p => [p.project_id, p.model, p.effort, p.group_with])).toEqual([['photo-sorter', 'claude-sonnet-5-5', 'high', 'recipe-book']]);
+    expect((await api('GET', '/api/archived-projects?name=garden')).body.projects).toEqual([]);
+
+    const back = await api('POST', '/api/projects/photo-sorter/restore');
+    expect(back.status).toBe(200);
+    expect(back.body.project).toMatchObject({ project_id: 'photo-sorter', model: 'claude-sonnet-5-5', effort: 'high', group_with: 'recipe-book' });
+    expect(await listed()).toEqual(['photo-sorter', 'recipe-book']);
+    const onDisk = JSON.parse(fs.readFileSync(path.join(rootDir, 'projects.json'), 'utf-8'));
+    expect(onDisk.archived).toBeUndefined();
+    expect('archived_at' in onDisk.projects.find(p => p.project_id === 'photo-sorter')).toBe(false);
+
+    expect((await api('POST', '/api/projects/photo-sorter/restore')).status).toBe(409);   // on the list already
+    expect((await api('POST', '/api/projects/no-such/restore')).status).toBe(404);
+  });
+
+  test('restore refuses when its folder is gone, and drops a group whose lead is gone', async () => {
+    makeProjectDir('recipe-book');
+    makeProjectDir('photo-sorter');
+    writeProjectsJson([
+      { project_id: 'recipe-book', name: 'Recipe Book', relative_path: 'recipe-book' },
+      { project_id: 'photo-sorter', name: 'Photo Sorter', relative_path: 'photo-sorter', group_with: 'recipe-book' }
+    ]);
+    loadProjectsFromConfig();
+    await api('POST', '/api/projects/photo-sorter/archive');
+    await api('DELETE', '/api/projects/recipe-book');
+    const back = await api('POST', '/api/projects/photo-sorter/restore');
+    expect(back.status).toBe(200);
+    expect(back.body.project.group_with).toBe(null);
+
+    await api('POST', '/api/projects/photo-sorter/archive');
+    fs.rmSync(path.join(rootDir, 'photo-sorter'), { recursive: true });
+    const gone = await api('POST', '/api/projects/photo-sorter/restore');
+    expect([gone.status, gone.body.error]).toEqual([409, 'folder_missing']);
+  });
+});
+
 describe('POST /api/projects (create)', () => {
   test('creates the directory + projects.json entry and returns 201 with the loaded project', async () => {
     writeProjectsJson([]);

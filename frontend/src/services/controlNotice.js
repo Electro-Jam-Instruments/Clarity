@@ -10,6 +10,7 @@
 // The same notice twice in a row is said once: an agent typing into a session
 // sends one notice per message, and the first one is the news.
 
+// Short, same verbs (Brett, 2026-12-23: "server: who did what to which session").
 const VERBS = {
   'unified:start-session': 'started',
   'unified:stop-session': 'stopped',
@@ -21,26 +22,32 @@ const VERBS = {
   'key-retire': 'retired an access key on',
   'pair-code-issued': 'made a pairing code for',
   'pair-code-redeemed': 'used a pairing code on',
-  // Projects (Brett, 2026-11-01: a project appeared on Server-C and nothing said who made it).
-  'project-create': 'created the project',
-  'project-change': 'changed the settings of',
-  'project-remove': 'removed from the list the project',
-  'project-delete': 'deleted, with its folder, the project',
-  'project-group': 'put into a group the project',
-  'project-ungroup': 'took out of its group the project'
+  'project-create': 'created',
+  'project-change': 'changed',
+  'project-remove': 'removed',
+  'project-delete': 'deleted with its folder',
+  'project-group': 'grouped',
+  'project-ungroup': 'took out of its group',
+  'project-archive': 'archived',
+  'project-restore': 'brought back'
 }
 
 // Actions on the server itself rather than one session.
 const SERVER_ACTIONS = new Set(['update', 'key-retire', 'pair-code-issued', 'pair-code-redeemed'])
 
-/** One sentence for a notice from the server named serverName. */
+/**
+ * One sentence for a notice from the server named serverName:
+ * "server: who did what to which session". Who is the program's own name when
+ * it gave one; the key is named only when one was used.
+ */
 export function describeControlNotice(serverName, notice = {}) {
+  const who = notice.client_name || 'something other than the app'
   const verb = VERBS[notice.action] || `did ${notice.action || 'something'} to`
   const target = SERVER_ACTIONS.has(notice.action)
     ? 'this server'
     : (notice.project_name || notice.project_id || 'a session')
-  const key = notice.key_name ? `, with key ${notice.key_name}` : ', with no key'
-  return `${serverName}: something other than the app ${verb} ${target}${key}.`
+  const key = notice.key_name ? `, with key ${notice.key_name}` : ''
+  return `${serverName}: ${who} ${verb} ${target}${key}.`
 }
 
 /** Says each notice once, and a repeat of the last one not at all. */

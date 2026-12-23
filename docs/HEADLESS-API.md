@@ -44,6 +44,7 @@ The handshake's `auth` can carry:
 - `device_id`: a label for the server's log. 8 to 64 of `A-Z a-z 0-9 - _`.
 - `device_name`: a name for the server's log.
 - `server_id`: optional. The `server_id` you expect. A server with another id refuses the connection. This catches an address that now belongs to a different server.
+- `client_name`: optional. Your program's name, such as `night-runner`. When your program starts, stops or changes a session, every page says so with this name: "home-server: night-runner stopped recipe-site." Without it, pages say "something other than the app". Up to 40 letters, digits, spaces, dots, dashes and underscores. Over HTTP, send it in the `X-Clarity-Client` header. It is a label only and grants nothing.
 
 ### Access
 

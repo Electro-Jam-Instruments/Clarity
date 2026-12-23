@@ -213,6 +213,25 @@ Each project has the fields from `projects.json` with their defaults filled in, 
 - `launch_error`: a launch setting is malformed. The project will not start until it is fixed.
 - `git_branch` and `git_repo`: filled in shortly after the server starts.
 
+### POST /api/projects/:project_id/archive
+
+Takes a project off the list and keeps everything else: its folder, its conversation, and its settings and group, in `projects.json`'s `archived` list. Its running session stops.
+
+- A project that leads a group is refused with 409 `leads_group`. Take its projects out of the group first.
+- The answer: `{ success, project_id }`.
+
+### POST /api/projects/:project_id/restore
+
+Puts an archived project back on the list as it was. Its next session resumes the conversation in its folder.
+
+- Its group comes back only if its lead is still on the list and not in a group itself.
+- 404 when no archived project has that id. 409 `project_exists` when it, or a project with its name, is on the list. 409 `folder_missing` when its folder is gone.
+- The answer: `{ success, project }`.
+
+### GET /api/archived-projects
+
+The archived projects, newest first: `{ success, projects }`. Each has its settings and `archived_at`. `?name=` finds them by any part of the name, in any case.
+
 ### GET /api/projects/:project_id
 
 One project: `{ success, project }`. An unknown id gets 404.

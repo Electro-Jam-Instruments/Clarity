@@ -824,6 +824,30 @@
       "approved_by": "Brett",
       "date": "2026-12-23",
       "note": "Owner, 2026-12-23, on stopping idle sessions by default: \"file an issue for us to see if we want to have efault tineouts - righ tnow, no\" (off by default)"
+    },
+    {
+      "id": "eb2ec07fde4a",
+      "file": "frontend/src/services/controlNotice.js",
+      "summary": "the wording: frontend/src/services/controlNotice.js line 28: now \"'project-delete': 'deleted with its folder',\" and 2 more lines, was \"'project-create': 'created the project',\"",
+      "approved_by": "Brett",
+      "date": "2026-12-23",
+      "note": "Brett, 2026-12-23, to the proposal \"server: who did what to which session; who is the program name from a header, else something other than the app; short same verbs (started, stopped, archived, brought back, created, changed); drop with no key\": \"sounds good and ye yes\""
+    },
+    {
+      "id": "f0c941fb5112",
+      "file": "frontend/src/services/controlNotice.js",
+      "summary": "the wording: frontend/src/services/controlNotice.js line 44: now \"const who = notice.client_name || 'something other than the app'\"",
+      "approved_by": "Brett",
+      "date": "2026-12-23",
+      "note": "Brett, 2026-12-23, to the proposal \"server: who did what to which session; who is the program name from a header, else something other than the app; short same verbs (started, stopped, archived, brought back, created, changed); drop with no key\": \"sounds good and ye yes\""
+    },
+    {
+      "id": "b87bc7638af0",
+      "file": "frontend/src/services/controlNotice.js",
+      "summary": "the wording: frontend/src/services/controlNotice.js line 49: now \"const key = notice.key_name ? `, with key ${notice.key_name}` : ''\" and 1 more lines, was \"const key = notice.key_name ? `, with key ${notice.key_name}` : ', with no key'\"",
+      "approved_by": "Brett",
+      "date": "2026-12-23",
+      "note": "Brett, 2026-12-23, to the proposal \"server: who did what to which session; who is the program name from a header, else something other than the app; short same verbs (started, stopped, archived, brought back, created, changed); drop with no key\": \"sounds good and ye yes\""
     }
   ]
 }

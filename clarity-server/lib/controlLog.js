@@ -83,6 +83,14 @@ function header(headers, name) {
     return typeof v === 'string' && v ? v : null;
 }
 
+// A program may say its own name, so pages can say who acted (#117). It is a
+// label only, never trusted for anything: letters, digits, spaces, . _ - only.
+function clientName(v) {
+    if (typeof v !== 'string') return null;
+    const name = v.replace(/[^\p{L}\p{N} ._-]/gu, '').trim().slice(0, 40);
+    return name || null;
+}
+
 /** Who is on the other end of a socket. */
 export function callerFromSocket(socket) {
     const h = socket?.handshake || {};
@@ -95,6 +103,7 @@ export function callerFromSocket(socket) {
         device_name: socket?.data?.device_name || null,
         address: cleanAddress(h.address),
         origin,
+        client_name: clientName(header(h.headers, 'x-clarity-client') || h.auth?.client_name),
         app: !pass && !!(origin && device_id),
         ...(pass ? { session_pass: { session_name: pass.session_name, server_id: pass.server_id, server_name: pass.server_name } } : {})
     };
@@ -121,6 +130,7 @@ export function callerFromRequest(req) {
         device_name: null,
         address: cleanAddress(req?.ip),
         origin,
+        client_name: clientName(header(headers, 'x-clarity-client')),
         app: !!(browser && device_id)
     };
 }
@@ -183,7 +193,7 @@ function write(entry) {
 function describeCaller(c) {
     if (c.member) return `the member ${c.member}`;
     if (c.session_pass) return `the session ${c.session_pass.session_name} on ${c.session_pass.server_name}, with its pass, from ${c.address || 'unknown'}`;
-    const who = c.app ? (c.device_name || c.device_id || 'the app') : 'not the app';
+    const who = c.app ? (c.device_name || c.device_id || 'the app') : (c.client_name || 'not the app');
     const key = c.key_name ? `key "${c.key_name}"` : 'no key';
     return `${who}, ${key}, from ${c.address || 'unknown'}${c.origin ? ` (${c.origin})` : ''}`;
 }
@@ -206,7 +216,7 @@ export function recordControl(action, caller, target = {}) {
     // A session acting with its pass is told to pages per connection (noteSocketControl).
     if (!caller.session_pass && !caller.app && !OWN_NOTICE.has(action)) {
         try {
-            state.broadcast(NOTICE_EVENT, { action, project_id, project_name, key_name: caller.key_name, address: caller.address, at: entry.at });
+            state.broadcast(NOTICE_EVENT, { action, project_id, project_name, client_name: caller.client_name || null, key_name: caller.key_name, address: caller.address, at: entry.at });
         } catch { /* telling the pages must never fail the action */ }
     }
     return entry;

@@ -66,6 +66,25 @@ describe('who is calling', () => {
     });
 });
 
+// #117: a program can say its name, so pages say who stopped a session.
+describe('a program that names itself', () => {
+    it('is named on the socket, over HTTP, and in the notice pages hear', () => {
+        const named = scriptSocket();
+        named.handshake.headers['x-clarity-client'] = 'night-runner';
+        expect(callerFromSocket(named)).toMatchObject({ app: false, client_name: 'night-runner' });
+        expect(callerFromRequest({ headers: { 'x-clarity-client': 'night-runner' }, ip: '127.0.0.1' }).client_name).toBe('night-runner');
+        noteSocketControl(named, 'unified:stop-session', { session_id: 's' });
+        expect(broadcast).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ client_name: 'night-runner' }));
+    });
+
+    it('a name is a label: odd characters are dropped and it is kept short', () => {
+        const odd = callerFromRequest({ headers: { 'x-clarity-client': '<b>night\u0007runner</b>' + 'x'.repeat(80) }, ip: '127.0.0.1' });
+        expect(odd.client_name).toMatch(/^[\w .-]+$/);
+        expect(odd.client_name.length).toBeLessThanOrEqual(40);
+        expect(callerFromRequest({ headers: { 'x-clarity-client': '<>' }, ip: '127.0.0.1' }).client_name).toBeNull();
+    });
+});
+
 describe('what is recorded', () => {
     it('every session action, with the project it acted on and who did it', () => {
         addSessionLookup((id) => (id === 'sess-1' ? 'sample-app' : null));

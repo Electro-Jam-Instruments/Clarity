@@ -10660,6 +10660,50 @@ async function idleStopCheck() {
   say('IDLESTOP RESULT: ' + (Object.values(checks).every(Boolean) ? 'PASS' : 'FAIL'))
 }
 
+/**
+ * ARCHIVE (#110): a project archived and brought back keeps its conversation.
+ * ACP Lab (the free fake agent, which offers a conversation to reload): one
+ * turn; archive it through the API - its row leaves the rail, by itself;
+ * restore it - the row comes back, by itself; a message is answered and the
+ * server says the conversation came back (resumed).
+ */
+async function archiveCheck() {
+  const PROJECT = ensureAcpProject()
+  const script = JSON.parse(fs.readFileSync(ACP_ENV.FAKE_ACP_SCRIPT, 'utf8'))
+  const scriptFile = path.join(LOGS, 'fake-acp-archive.json')
+  fs.writeFileSync(scriptFile, JSON.stringify({ ...script, load: { session_id: 'conv-archive', replay: [] } }))
+  const { ok } = await startStack({ env: { FAKE_ACP_SCRIPT: scriptFile } })
+  if (!ok) throw new Error('stack did not come up')
+  const page = await startEdge()
+  const a = await acpViewer(page, 'A')
+  const api = (method, route) => fetch(`http://127.0.0.1:3002${route}`, { method }).then(async r => ({ status: r.status, body: await r.json().catch(() => null) }))
+  const rowThere = () => page.evaluate(`!![...document.querySelectorAll('[role=treeitem]')].find(e => /ACP Lab/.test(e.getAttribute('aria-label') || ''))`)
+
+  const first = await acpTurn(a, [a], ...ACP_TURNS[0])
+  const archived = await api('POST', `/api/projects/${PROJECT}/archive`)
+  let rowGone = false
+  await until(async () => (rowGone = !(await rowThere())), 30000, 'the row to leave the rail').catch(e => say('  ' + e.message))
+  const found = await api('GET', '/api/archived-projects?name=acp')
+  say(`  archived: ${archived.status}; row gone: ${rowGone}; found by name: ${JSON.stringify((found.body?.projects || []).map(p => p.project_id))}`)
+
+  const restored = await api('POST', `/api/projects/${PROJECT}/restore`)
+  let rowBack = false
+  await until(async () => (rowBack = await rowThere()), 30000, 'the row to come back').catch(e => say('  ' + e.message))
+  await a.open('ACP Lab')
+  const second = await acpTurn(a, [a], ...ACP_TURNS[0])
+  const after = ((await api('GET', '/api/projects')).body?.projects || []).find(p => p.project_id === PROJECT) || {}
+  say(`  restored: ${restored.status}; row back: ${rowBack}; answered: ${second.pages.A.reached}; session ${JSON.stringify(after.session)}`)
+  page.close()
+  const checks = {
+    firstTurnAnswered: !!first.pages.A.reached,
+    archivedOffTheList: archived.status === 200 && rowGone && (found.body?.projects || []).some(p => p.project_id === PROJECT),
+    restoredOnTheList: restored.status === 200 && rowBack,
+    rememberedAfterRestore: !!second.pages.A.reached && after.session?.memory === 'resumed' && after.session?.conversation_id === 'conv-archive'
+  }
+  say(`  ${JSON.stringify(checks)}`)
+  say('ARCHIVE RESULT: ' + (Object.values(checks).every(Boolean) ? 'PASS' : 'FAIL'))
+}
+
 async function acpViewersCheck() {
   ensureAcpProject()
   const { ok } = await startStack({ env: ACP_ENV })
@@ -13270,6 +13314,8 @@ try {
     await focusedStaysCheck()
   } else if (mode === 'tabname') {
     await tabNameCheck()
+  } else if (mode === 'archive') {
+    await archiveCheck()
   } else if (mode === 'idlestop') {
     await idleStopCheck()
   } else if (mode === 'showkept') {
