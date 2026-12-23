@@ -8,15 +8,10 @@
  * comes from Claude Code's own transcripts (transcripts.js).
  */
 
-import fs from 'fs';
 import ClaudeClient from './ClaudeClient.js';
 import { findClaudeCli } from './cli.js';
 import { latestConversation, transcriptFile } from './transcripts.js';
 import { queryClaudeModels } from '../../lib/modelCatalog/liveQuery.js';
-
-const isDirEmpty = (dir) => {
-    try { return fs.readdirSync(dir).length === 0; } catch { return true; }
-};
 
 export function defineClaudeConnector(ctx) {
     return {
@@ -31,9 +26,12 @@ export function defineClaudeConnector(ctx) {
             return new ClaudeClient({ command, prefixArgs, options, session, ctx });
         },
 
-        /** The folder's most recent conversation, as `claude --continue` picks it. A new, empty folder has none. */
+        /**
+         * The folder's most recent conversation, as `claude --continue` picks it.
+         * Claude Code keeps it in its own folder, so a project folder with no
+         * files can still have one (#120).
+         */
         findSession(workingDir) {
-            if (isDirEmpty(workingDir)) return null;
             return latestConversation(workingDir);
         },
 

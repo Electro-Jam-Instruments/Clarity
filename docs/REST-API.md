@@ -189,6 +189,7 @@ Says whether the server is quiet. Quiet means no session is in the middle of a t
 The answer: `{ ok, quiet, app_in_use, clients, checked_at, sessions, processes, task_outputs }`.
 
 - `sessions`: one entry per session, with its project, its agent, and a `state` of `working` or `idle`.
+- Projects are named as on `/unified`: `<server_id>:<project_id>`, for every agent.
 - `processes`: programs the sessions started that are still running. Each has `pid`, `name`, `command`, `project_id`, `agent` and `reason`. The reason is `task` or `helper`.
 - `task_outputs`: background-task output files written in the last two minutes.
 - `clients`: the apps connected now.
