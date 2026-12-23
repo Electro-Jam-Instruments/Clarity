@@ -553,7 +553,8 @@ function createDefaultProjects(rootFolder) {
 
 // Module-level project store (mutable to allow reloading when projects.json changes)
 // NOTE: This must be declared before loadProjectsFromConfig() which modifies it
-let projectStore = {};
+// No prototype: an id such as "constructor" or "__proto__" is not a project.
+let projectStore = Object.create(null);
 
 // Callback for when git info fetch completes (set by server.js after io is ready)
 let onGitInfoCompleteCallback = null;
@@ -1488,8 +1489,19 @@ router.post('/api/projects/:project_id/restore', async (req, res) => {
       const config = JSON.parse(stripBom(await readFile(configPath, 'utf-8')));
       const entry = (config.archived || []).find(p => p.project_id === projectId);
       if (!entry) { refused = [404, 'not_found', `No archived project with id '${projectId}'`]; return; }
+      if ((config.projects || []).some(p => p.project_id === projectId)) {
+        refused = [409, 'project_exists', `Project '${projectId}' is on the list already`]; return;
+      }
       if ((config.projects || []).some(p => String(p.name).toLowerCase() === String(entry.name).toLowerCase())) {
         refused = [409, 'project_exists', `A project named '${entry.name}' is on the list already`]; return;
+      }
+      // Two projects in one folder would both resume its latest conversation,
+      // unless both keep to their own (continue: false), as a shared folder must.
+      const folderOf = (rel) => String(rel || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+      const sharing = (config.projects || []).find(p => p.relative_path != null && folderOf(p.relative_path) === folderOf(entry.relative_path)
+        && !(p.continue === false && entry.continue === false));
+      if (sharing) {
+        refused = [409, 'folder_in_use', `Its folder '${entry.relative_path}' is used by '${sharing.name}' now`]; return;
       }
       if (!fs.existsSync(path.join(rootFolder, entry.relative_path || ''))) {
         refused = [409, 'folder_missing', `Its folder '${entry.relative_path}' is gone`]; return;

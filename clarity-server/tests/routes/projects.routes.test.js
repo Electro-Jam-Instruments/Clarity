@@ -353,6 +353,31 @@ describe('archive and restore (#110)', () => {
     initSessionRecord({ file: null });
   });
 
+  // Review 2026-12-23: restore checked the name but not the folder, so two
+  // projects could resume one conversation.
+  test('restore refuses when another project now uses its folder', async () => {
+    makeProjectDir('photo-sorter');
+    writeProjectsJson([{ project_id: 'photo-sorter', name: 'Photo Sorter', relative_path: 'photo-sorter' }]);
+    loadProjectsFromConfig();
+    await api('POST', '/api/projects/photo-sorter/archive');
+    const cfg = JSON.parse(fs.readFileSync(path.join(rootDir, 'projects.json'), 'utf-8'));
+    cfg.projects = [{ project_id: 'garden-app', name: 'Garden App', relative_path: 'Photo-Sorter/' }];
+    fs.writeFileSync(path.join(rootDir, 'projects.json'), JSON.stringify(cfg));
+    loadProjectsFromConfig();
+    const back = await api('POST', '/api/projects/photo-sorter/restore');
+    expect([back.status, back.body.error]).toEqual([409, 'folder_in_use']);
+  });
+
+  test('an id like "constructor" is not a project to copy from or group with', async () => {
+    makeProjectDir('recipe-book');
+    writeProjectsJson([{ project_id: 'recipe-book', name: 'Recipe Book', relative_path: 'recipe-book' }]);
+    loadProjectsFromConfig();
+    for (const id of ['constructor', '__proto__', 'toString']) {
+      expect((await api('PUT', '/api/projects/recipe-book/group', { group_with: id })).status).toBe(400);
+    }
+    expect((await api('POST', '/api/projects/constructor/archive')).status).toBe(404);
+  });
+
   test('restore refuses when its folder is gone, and drops a group whose lead is gone', async () => {
     makeProjectDir('recipe-book');
     makeProjectDir('photo-sorter');

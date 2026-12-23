@@ -207,7 +207,7 @@ Each project has the fields from `projects.json` with their defaults filled in, 
 - `working_dir`: the full path of its folder.
 - `running`: a session is running for it now.
 - `working`: that session is in the middle of a turn.
-- `session`: the running session, or `null`. It is `{ session_id, conversation_id, memory }`: `conversation_id` is the agent's own id for the conversation, and `memory` is `resumed` or `fresh`, as the start said.
+- `session`: the running session, or `null`. Just after a restart, a session is `null` until it is back. It is `{ session_id, conversation_id, memory }`: `conversation_id` is the agent's own id for the conversation, and `memory` is `resumed` or `fresh`, as the start said.
 - `elsewhere`: another Clarity server on this machine runs its folder now, or `null`. It is `{ project, role, port, server_name }`.
 - `has_error` and `error_message`: its folder is missing or outside the projects folder.
 - `launch_error`: a launch setting is malformed. The project will not start until it is fixed.
@@ -215,7 +215,7 @@ Each project has the fields from `projects.json` with their defaults filled in, 
 
 ### POST /api/projects/:project_id/archive
 
-Takes a project off the list and keeps everything else: its folder, its conversation, and its settings and group, in `projects.json`'s `archived` list. Its running session stops.
+Takes a project off the list and keeps everything else: its folder, its conversation, and its settings and group, in `projects.json`'s `archived` list. Its running session stops. Only its own: another project in the same folder keeps running.
 
 - A project that leads a group is refused with 409 `leads_group`. Take its projects out of the group first.
 - The answer: `{ success, project_id }`.
@@ -225,7 +225,7 @@ Takes a project off the list and keeps everything else: its folder, its conversa
 Puts an archived project back on the list as it was. Its next session resumes the conversation in its folder.
 
 - Its group comes back only if its lead is still on the list and not in a group itself.
-- 404 when no archived project has that id. 409 `project_exists` when it, or a project with its name, is on the list. 409 `folder_missing` when its folder is gone.
+- 404 when no archived project has that id. 409 `project_exists` when it, or a project with its name, is on the list. 409 `folder_missing` when its folder is gone. 409 `folder_in_use` when a project on the list now uses its folder, unless both have `continue: false`.
 - The answer: `{ success, project }`.
 
 ### GET /api/archived-projects
