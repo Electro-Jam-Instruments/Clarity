@@ -143,9 +143,17 @@ class ACPClient extends EventEmitter {
         acpLog('STDIN_ERROR', `write to child stdin failed: ${err.message}`);
       });
 
+      // A program that is not there fails here, before anyone listens for
+      // 'error' (#121): emitting it then would throw and stop the whole server.
+      // While starting, the start's own promise carries the failure.
       this.process.on('error', (err) => {
+        const starting = this.state === 'spawning';
         this.state = 'error';
-        this._rejectAll(new Error(`Process error: ${err.message}`));
+        const reason = err.code === 'ENOENT'
+          ? new Error(`The agent program was not found: ${this.command}`)
+          : new Error(`Process error: ${err.message}`);
+        this._rejectAll(reason);
+        if (starting) { reject(reason); return; }
         this.emit('error', err);
       });
 
