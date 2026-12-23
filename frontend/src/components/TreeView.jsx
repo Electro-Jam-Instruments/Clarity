@@ -278,9 +278,12 @@ export const TreeView = forwardRef(({ items = [], selectedId, onSelect, onFocusC
       // below the header, not lost to "the first row" (see focusItemWithPeek).
       const hidden = !targetItem && items.find(i => i.id === idToFocus && i.type !== 'server-header')
       if (hidden && leadIds.has(hidden.parent_id)) {
-        // Inside a closed group: open it (its row stays where it is).
+        // Inside a closed group: open it, and every group above it (#111:
+        // groups sit inside groups). Its row stays where it is.
+        const chain = []
+        for (let id = hidden.parent_id; id && leadIds.has(id) && !chain.includes(id); id = items.find(i => i.id === id)?.parent_id) chain.push(id)
         pendingPeekFocusRef.current = idToFocus
-        setOpenGroups(prev => new Set([...prev, hidden.parent_id]))
+        setOpenGroups(prev => new Set([...prev, ...chain]))
         return
       }
       // EVERY ROW IS IN ITS SECTION (rc16 item 9). With no row asked for, focus goes back to the

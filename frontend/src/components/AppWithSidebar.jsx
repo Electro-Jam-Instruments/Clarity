@@ -541,6 +541,7 @@ export const AppWithSidebar = () => {
 
   // Refs for focus management
   const treeViewRef = useRef(null)
+  const movedRowRef = useRef(null)   // { key, from, to }: a row moved by Group with (setGroup)
 
   // The servers a project can be made on: connected and in use.
   const addProjectServers = (servers || [])
@@ -1427,8 +1428,27 @@ export const AppWithSidebar = () => {
     announceToLiveRegion(r.ok
       ? (leadId ? `${target.name} grouped with ${leadName}` : `${target.name} taken out of the ${leadName} group`)
       : `Could not change the group of ${target.name}: ${r.error}`)
-    if (r.ok) fetchServerProjects(target.server_url)
+    if (!r.ok) return
+    // FOCUS FOLLOWS THE MOVED PROJECT (Brett, 2026-12-23: focus was lost after a
+    // move). Its row leaves its old place for its new group, which may be closed.
+    // Once the list shows it in its new place, focus goes to it, and every group
+    // above it opens (TreeView.focusTree).
+    const key = target.composite_key || target.project_id
+    const prefix = key.slice(0, key.length - String(target.project_id).length)
+    movedRowRef.current = { key, from: target.group_with ? `${prefix}${target.group_with}` : null, to: leadId ? `${prefix}${leadId}` : null }
+    fetchServerProjects(target.server_url)
   }
+  // The moved row, once the list has it in its new place.
+  useEffect(() => {
+    const moved = movedRowRef.current
+    if (!moved) return
+    const row = treeItems.find(i => i.id === moved.key)
+    if (!row) return
+    const placed = moved.to ? row.parent_id === moved.to : row.parent_id !== moved.from
+    if (!placed) return
+    movedRowRef.current = null
+    treeViewRef.current?.focusTree(moved.key)
+  }, [treeItems])
 
   // GROUP ACTIONS (Brett, 2026-11-01; docs/research/024): on a group's lead -
   // Start (only the agents not running; resume, or new), Restart all (the

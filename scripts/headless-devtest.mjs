@@ -5005,6 +5005,10 @@ async function groupMenuCheck() {
     const clicked = await page.evaluate("(() => { const lists = [...document.querySelectorAll('[role=menu]')]; const sub = lists.find(l => (l.getAttribute('aria-label') || '') === 'Group with'); const i = sub && [...sub.querySelectorAll('[role=menuitem]')].find(i => i.textContent.trim() === 'Crash Lab'); if (i) { i.click(); return true } return false })()")
     await sleep(2500)
     const saved = (await fetch('http://127.0.0.1:3002/api/projects').then(r => r.json())).projects.find(p => p.project_id === 'codex-lab')?.group_with ?? null
+    // Where focus is after the move (Brett, 2026-12-23: focus was lost after a move).
+    const focusAfter = await page.evaluate("(() => { const a = document.activeElement; return a === document.body || !a ? 'nothing (body)' : (a.getAttribute('aria-label') || a.tagName).split(',')[0] })()")
+    say(`  focus after Group with: ${focusAfter}`)
+    pass = pass && focusAfter === 'Codex Lab'   // focus follows the moved project into its group
     const rail = await page.evaluate("[...document.querySelectorAll('[role=treeitem]')].map(e => (e.getAttribute('aria-level') || '?') + ':' + (e.getAttribute('aria-label') || '').split(',').slice(0, 2).join(',')).join(' | ')")
     const said = await page.evaluate("JSON.stringify(window.__said.slice(-4))")
     // GROUPS INSIDE GROUPS (#111): Codex Lab, now in Crash Lab's group, is
@@ -5018,6 +5022,10 @@ async function groupMenuCheck() {
     const nestedClicked = await page.evaluate("(() => { const sub = [...document.querySelectorAll('[role=menu]')].find(l => (l.getAttribute('aria-label') || '') === 'Group with'); const i = sub && [...sub.querySelectorAll('[role=menuitem]')].find(i => i.textContent.trim() === 'Codex Lab'); if (i) { i.click(); return true } return false })()")
     await sleep(2500)
     const nestedSaved = (await fetch('http://127.0.0.1:3002/api/projects').then(r => r.json())).projects.find(p => p.project_id === 'locked-lab')?.group_with ?? null
+    // Two levels down: both groups open, and focus is on the moved project.
+    const nestedFocus = await page.evaluate("(() => { const a = document.activeElement; return a === document.body || !a ? 'nothing (body)' : (a.getAttribute('aria-level') || '?') + ':' + (a.getAttribute('aria-label') || a.tagName).split(',')[0] })()")
+    say(`  focus after the nested Group with: ${nestedFocus}`)
+    pass = pass && nestedFocus === '4:Locked Lab'
     // Open Crash Lab's group with Right, as a person does, to reach Codex Lab's.
     await page.evaluate("[...document.querySelectorAll('[role=treeitem]')].find(e => /(^|, )Crash Lab group/.test(e.getAttribute('aria-label') || '')).focus()")
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 })

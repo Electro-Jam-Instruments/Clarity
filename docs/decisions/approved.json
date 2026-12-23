@@ -856,6 +856,14 @@
       "approved_by": "Brett",
       "date": "2026-12-23",
       "note": "Brett, 2026-12-23, asked \"may I remove the five words for the old Claude calls from the activity log?\": \"yes\""
+    },
+    {
+      "id": "5745dd671c06",
+      "file": "frontend/src/components/AppWithSidebar.jsx",
+      "summary": "where focus goes: frontend/src/components/AppWithSidebar.jsx line 1450: now \"treeViewRef.current?.focusTree(moved.key)\"",
+      "approved_by": "Brett",
+      "date": "2026-12-23",
+      "note": "Brett, 2026-12-23, to \"My suggestion: focus stays on the project you moved, and its new group opens, along with any group above it... Should focus stay on the moved project like that, or go to the group it joined?\": \"ok, fix it please\""
     }
   ]
 }
