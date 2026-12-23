@@ -11367,6 +11367,78 @@ const TASKREREAD_TASKS = 50
 // The newest page (shared/config/historyPage.js, 50 events) no longer reaches the launch: 3 events a task.
 const TASKREREAD_PAST_PAGE = 19
 
+/**
+ * SHOWKEPT (issue #69): each session's show buttons come back as they were
+ * after the page loses its server. Echo B (laptop): thinking hidden, tool
+ * calls shown, chosen with the buttons. Crash Lab (home-server): left as it
+ * starts. Then three ways the connection goes: the page's sockets dropped,
+ * laptop restarted, the page reloaded. After each, both sessions still have
+ * their own choice, and neither took the other's.
+ */
+async function showKeptCheck() {
+  buildApp()
+  const fleet = await fleetOfTwo({ auth: 'unlocked', label: 'showkept' })
+  const page = await startEdge()
+  await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+    window.__sockets = []
+    const RealSocket = window.WebSocket
+    window.WebSocket = function (url, protocols) { const ws = new RealSocket(url, protocols); window.__sockets.push(ws); return ws }
+    Object.assign(window.WebSocket, RealSocket)
+    window.WebSocket.prototype = RealSocket.prototype
+  })()` })
+  const v = await acpViewer(page, 'page', { url: fleet.url, project: 'Echo B' })
+  await settle([v])
+  // The two show buttons of the session on screen, by their names.
+  const buttons = () => v.inView(`return [...view.querySelectorAll('button')].map(b => b.getAttribute('aria-label') || '').filter(l => /^(Show|Hide) (thinking|tool calls)$/.test(l)).sort().join(' | ')`)
+  const ready = (what) => until(async () => { try { return /thinking/.test(await buttons()) && await v.inView(`return !!view.querySelector('[contenteditable=true]')`) } catch { return false } }, 120000, what)
+  const press = (name) => v.inView(`const b = [...view.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === ${JSON.stringify(name)}); if (b) b.click(); return !!b`)
+  const ECHO_B = 'Hide tool calls | Show thinking'
+  const CRASH_LAB = 'Hide thinking | Show tool calls'
+
+  await v.open('Echo B')
+  await ready('Echo B on screen')
+  const startsAs = await buttons()
+  await press('Hide thinking')
+  await press('Show tool calls')
+  await sleep(500)
+  const chosen = await buttons()
+  await v.open('Crash Lab')
+  await ready('Crash Lab on screen')
+  const crashFirst = await buttons()
+  say(`  Echo B starts as "${startsAs}", chosen "${chosen}"; Crash Lab "${crashFirst}"`)
+
+  const rounds = []
+  const round = async (name, act) => {
+    await v.open('Echo B')
+    await ready(`Echo B before the ${name}`)
+    await act()
+    await sleep(3000)
+    await ready(`Echo B after the ${name}`)
+    const echo = await buttons()
+    await v.open('Crash Lab')
+    await ready(`Crash Lab after the ${name}`)
+    const crash = await buttons()
+    rounds.push({ name, echo, crash })
+    say(`  after the ${name}: Echo B "${echo}", Crash Lab "${crash}"`)
+  }
+  await round('dropped sockets', async () => {
+    const n = await page.evaluate(`(() => { let n = 0; for (const ws of window.__sockets) if (ws.readyState === 1) { ws.close(); n++ } return n })()`)
+    say(`  closed ${n} open socket(s) under the page`)
+  })
+  await round('laptop restart', () => fleet.restartB())
+  await round('page reload', () => page.send('Page.reload', {}))
+
+  page.close()
+  await fleet.close()
+  const checks = {
+    startsAsBefore: startsAs === CRASH_LAB && crashFirst === CRASH_LAB,
+    buttonsChange: chosen === ECHO_B,
+    eachKeepsItsOwn: rounds.length === 3 && rounds.every(r => r.echo === ECHO_B && r.crash === CRASH_LAB)
+  }
+  say(`  ${JSON.stringify(checks)}`)
+  say('SHOWKEPT RESULT: ' + (Object.values(checks).every(Boolean) ? 'PASS' : 'FAIL'))
+}
+
 async function taskRereadCheck() {
   buildApp()
   const fleet = await fleetOfTwo({ auth: 'locked', label: 'taskreread',
@@ -13144,6 +13216,8 @@ try {
     await focusedStaysCheck()
   } else if (mode === 'tabname') {
     await tabNameCheck()
+  } else if (mode === 'showkept') {
+    await showKeptCheck()
   } else if (mode === 'addprojecttwo') {
     await addProjectTwoCheck()
   } else if (mode === 'settings') {
