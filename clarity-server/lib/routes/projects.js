@@ -38,7 +38,8 @@ const keyToCreate = (req, res, next) => {
   if (requireKey(req, res, { success: false, error: 'unauthorized', message: 'Creating a project needs a valid key' })) next();
 };
 
-// Ends any running agent session for a working directory. Registered by
+// Ends running agent sessions: { working_dir } ends every session in a folder
+// (an agent change), { project_id } only that project's (archive). Registered by
 // lib/server.js, which owns the providers — this module must not import them
 // (it is loaded by the route layer, and the providers pull in the whole ACP
 // stack). Null until the server wires it, so the route degrades to "write the
@@ -46,7 +47,7 @@ const keyToCreate = (req, res, next) => {
 let sessionStopper = null;
 
 /**
- * @param {(workingDir: string) => number} fn - returns how many were stopped
+ * @param {(match: { working_dir?: string, project_id?: string }) => number} fn - returns how many were stopped
  */
 function setProjectSessionStopper(fn) {
   sessionStopper = typeof fn === 'function' ? fn : null;
@@ -963,7 +964,7 @@ async function patchProject(req, res) {
     // AFTER the write, not before: killing a live conversation is irreversible,
     // so it must not happen for a change that then fails to save. A failed write
     // now leaves the session exactly as it was.
-    const stopped = agentChanged ? (sessionStopper?.(projectStore[projectId]?.working_dir) ?? 0) : 0;
+    const stopped = agentChanged ? (sessionStopper?.({ working_dir: projectStore[projectId]?.working_dir }) ?? 0) : 0;
     if (stopped > 0) {
       console.log(`[API] Stopped ${stopped} running session(s) for '${projectId}' on the agent change`);
     }
@@ -1462,7 +1463,8 @@ router.post('/api/projects/:project_id/archive', async (req, res) => {
     });
     if (!found) return res.status(409).json({ success: false, error: 'not_in_config', message: `Project '${projectId}' is not an entry in projects.json and cannot be archived` });
     // Its session ends: the project is off the list. The conversation stays in its folder.
-    const stopped = sessionStopper?.(project.working_dir) ?? 0;
+    // Only its own: another project may share the folder.
+    const stopped = sessionStopper?.({ project_id: projectId }) ?? 0;
     loadProjectsFromConfig();
     recordControl('project-archive', callerFromRequest(req), { project_id: projectId });
     console.log(`[PROJECTS] Archived "${project.name}" (${projectId})${stopped ? `, its session stopped` : ''}`);

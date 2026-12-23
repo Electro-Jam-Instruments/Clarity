@@ -29,3 +29,16 @@ describe.each(BUILT_IN)('%s', (id) => {
         expect([...provider.sessions.keys()]).toEqual(['other']);
     });
 });
+
+// Archive (#110) stops by project: a second project in the same folder keeps running.
+describe.each(BUILT_IN)('%s, by project', (id) => {
+    test('only the project\'s own session stops, whatever server key it was started under', async () => {
+        const { default: manifest } = await import(pathToFileURL(path.join(here, '..', '..', 'plugins', id, 'index.js')).href);
+        const provider = providerForManifest(manifest);
+        provider.sessions.set('mine', { project_id: 'home-server:photo-sorter', working_dir: 'C:\\work\\shared' });
+        provider.sessions.set('neighbour', { project_id: 'home-server:recipe-book', working_dir: 'C:\\work\\shared' });
+        jest.spyOn(provider, 'stopSession').mockImplementation((sid) => { provider.sessions.delete(sid); });
+        expect(provider.stopSessionsForProject('photo-sorter')).toBe(1);
+        expect([...provider.sessions.keys()]).toEqual(['neighbour']);
+    });
+});

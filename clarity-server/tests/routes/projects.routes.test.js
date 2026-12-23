@@ -313,6 +313,23 @@ describe('archive and restore (#110)', () => {
     expect((await api('POST', '/api/projects/no-such/restore')).status).toBe(404);
   });
 
+  // Review 2026-12-23: two projects may share a folder. Archiving one must not
+  // stop the other's session, so archive stops by project, not by folder.
+  test('archive stops only its own session, not another project in the same folder', async () => {
+    makeProjectDir('shared');
+    writeProjectsJson([
+      { project_id: 'recipe-book', name: 'Recipe Book', relative_path: 'shared' },
+      { project_id: 'photo-sorter', name: 'Photo Sorter', relative_path: 'shared', continue: false }
+    ]);
+    loadProjectsFromConfig();
+    const asked = [];
+    setProjectSessionStopper((match) => { asked.push(match); return 1; });
+    try {
+      expect((await api('POST', '/api/projects/photo-sorter/archive')).status).toBe(200);
+    } finally { setProjectSessionStopper(null); }
+    expect(asked).toEqual([{ project_id: 'photo-sorter' }]);
+  });
+
   test('restore refuses when its folder is gone, and drops a group whose lead is gone', async () => {
     makeProjectDir('recipe-book');
     makeProjectDir('photo-sorter');
@@ -820,7 +837,7 @@ describe('PATCH /api/projects/:project_id — ends the running session', () => {
     // anything else would silently stop nothing.
     seed('codex');
     const calls = [];
-    setProjectSessionStopper((workingDir) => { calls.push(workingDir); return 1; });
+    setProjectSessionStopper(({ working_dir }) => { calls.push(working_dir); return 1; });
 
     const { status } = await api('PATCH', '/api/projects/alpha', { session_type: 'grok' });
 
@@ -833,7 +850,7 @@ describe('PATCH /api/projects/:project_id — ends the running session', () => {
     // A no-op write must not kill a live conversation.
     seed('grok');
     const calls = [];
-    setProjectSessionStopper((workingDir) => { calls.push(workingDir); return 1; });
+    setProjectSessionStopper(({ working_dir }) => { calls.push(working_dir); return 1; });
 
     const { body } = await api('PATCH', '/api/projects/alpha', { session_type: 'grok' });
 
@@ -846,7 +863,7 @@ describe('PATCH /api/projects/:project_id — ends the running session', () => {
     // session untouched.
     seed('codex');
     const calls = [];
-    setProjectSessionStopper((workingDir) => { calls.push(workingDir); return 1; });
+    setProjectSessionStopper(({ working_dir }) => { calls.push(working_dir); return 1; });
 
     const { status } = await api('PATCH', '/api/projects/alpha', { session_type: 'nonsense' });
 
@@ -891,7 +908,7 @@ describe('PATCH /api/projects/:project_id — model and effort', () => {
   test('saves both on disk and in the live store, and ends no session', async () => {
     seed();
     const calls = [];
-    setProjectSessionStopper((dir) => { calls.push(dir); return 1; });
+    setProjectSessionStopper(({ working_dir }) => { calls.push(working_dir); return 1; });
     const { status, body } = await api('PATCH', '/api/projects/alpha', { model: 'claude-sonnet-5-5', effort: 'low' });
     expect(status).toBe(200);
     expect(body.changed).toBe(true);

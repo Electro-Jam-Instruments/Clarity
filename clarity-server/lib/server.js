@@ -464,13 +464,14 @@ export async function startServer(config = {}) {
     // or one of several. Registered here because this is where the providers
     // live; routes/projects.js must not import them.
     //
-    // Matched on working directory, not project id: a session records the
-    // COMPOSITE key its client sent ("serverId:projectId"), while the routes
-    // know the plain project_id. The directory is the identifier both agree on.
-    setProjectSessionStopper((workingDir) => {
+    // An agent change matches on the working directory: the old agent's session
+    // there must end whatever key it was started under. Archive matches on the
+    // project, taking the part after "serverId:", so a project sharing the
+    // folder keeps running.
+    setProjectSessionStopper(({ working_dir, project_id } = {}) => {
         let stopped = 0;
         for (const provider of Object.values(acpProviders)) {
-            stopped += provider.stopSessionsForWorkingDir?.(workingDir) || 0;
+            stopped += (project_id ? provider.stopSessionsForProject?.(project_id) : provider.stopSessionsForWorkingDir?.(working_dir)) || 0;
         }
         return stopped;
     });

@@ -745,6 +745,22 @@ class AcpProviderBase extends EventEmitter {
    * @param {string} project_id
    * @returns {Object|null} the live session, or null
    */
+  /**
+   * Stops this project's sessions, and only its own: another project may share
+   * the folder (archive, #110). A session records the key its client sent,
+   * "serverId:projectId", so the part after the first colon is the project.
+   *
+   * @param {string} projectId - the plain project id
+   * @returns {number} how many were stopped
+   */
+  stopSessionsForProject(projectId) {
+    if (!projectId) return 0;
+    const own = (key) => key === projectId || String(key || '').slice(String(key || '').indexOf(':') + 1) === projectId;
+    const ids = [...this.sessions.entries()].filter(([, s]) => own(s?.project_id)).map(([id]) => id);
+    for (const id of ids) this.stopSession(id);
+    return ids.length;
+  }
+
   findByProject(project_id) {
     if (!project_id) return null;
     for (const session of this.sessions.values()) {
