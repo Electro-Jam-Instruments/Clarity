@@ -17,8 +17,8 @@ Wherever you see these, use your own names and addresses.
 
 1. Get the project's id from `GET /api/projects`. See [REST API](./REST-API.md).
 2. Connect to the server's address, with a key if the server needs one.
-3. For a Claude Code project, use the default namespace. For a Codex, Grok or Copilot project, use the `/unified` namespace.
-4. Start the session, send input, and listen for the output events.
+3. Use the `/unified` namespace. Every agent uses it: Claude Code, Codex, Grok and Copilot.
+4. Join the project, start the session, send a prompt, and listen for `unified:message`.
 
 A namespace is a separate channel on one Socket.IO connection. Its name goes at the end of the address, such as `http://192.168.1.20:3001/unified`.
 
@@ -66,130 +66,9 @@ A session pass can connect too. It can only watch, start, stop, restart, interru
 - A request that fails gets `{ success: false, error }` on the default namespace. On `/unified` it gets `{ error }`.
 - Every event replayed from history carries `is_history: true`. A live event never does.
 
-## Claude Code projects: the default namespace
+## Sessions: the /unified namespace
 
-### Requests
-
-`join-project`: `{ project_id, with_history? }`
-
-- Puts this connection in the project's room, so it receives that project's events.
-- If a session is running, the server sends it `session-started`, `session-usage` and `session-tasks` for that session.
-- With `with_history: true` it also sends the newest page of history as `session-history`.
-- Then it sends `history-loaded`, and `joined-project`.
-- Ack: `{ success, session_id }`. `session_id` is `null` when no session is running.
-
-`start-session`: `{ project_id, prompt?, mode? }`
-
-- `mode: "resume"` is the default. If a session is already running for the project, the connection is attached to it, and no new agent starts. Otherwise the agent starts, and continues the project folder's last conversation.
-- `mode: "fresh"` stops every session the project has, then starts a new conversation.
-- The model and effort are the project's saved ones. Change them with `PATCH /api/projects/:project_id`, as [REST API](./REST-API.md) explains. Then restart the session.
-- Ack: `{ success, session, history, start, older, older_counts, total }`.
-- `session` holds `session_id`, `pid`, `working_dir` and `started_at`.
-- When it attached to a running session, the ack has `attached: true`, and `session` holds `session_id`, `working_dir` and `project_id`.
-- On failure: `{ success: false, error }`. An unknown `project_id` is a failure.
-- If another Clarity server on this machine runs the project now, the failure also has `in_use_elsewhere`: `{ project, role, port, server_name }`.
-
-`send-input`: `{ session_id, input, client_message_id? }`
-
-- `input` is a string, or a list of content blocks. The blocks are `{ type: "text", text }` and `{ type: "image", source }`.
-- The input is also sent to every connection in the room, as a `session-output` event of type `user`.
-- Ack: `{ success }`.
-- If the session had crashed and the project already has a live session, the input goes to the live one. The ack names it: `{ success, session_id }`.
-
-`interrupt-session`: `{ session_id }`
-
-- Stops the current turn. The session keeps running.
-
-`stop-session`: `{ session_id }`
-
-- Ends the session.
-
-`restart-session`: `{ session_id, prompt?, mode? }`
-
-- Restarts the session with the project's saved model and effort. This is how a new model or effort reaches a running session.
-- `mode` is `"resume"` by default.
-
-`join-session`: `{ session_id }`
-
-- Joins the room of a session you already know. Use it after a reconnect.
-- Ack: `{ success, history, start, older, older_counts, total, working }`.
-
-`get-history`: `{ project_id, before?, limit? }`
-
-- Reads an older page of history. `before` is an earlier page's `start`.
-- The connection must have joined the project first.
-- Ack: `{ success, project_id, events, start, older, older_counts, total }`.
-
-`leave-project`: `{ project_id }`
-
-- Stops sending this project's events to this connection. The session keeps running.
-
-`validate-session`: `{ project_id, session_id? }`
-
-- Asks whether a session exists. With `session_id`, it asks about that session. Without it, it asks about the project's running session.
-- Ack: `{ success, valid, session_id, is_active }`.
-
-### Events from the server
-
-Each goes to every connection in the project's room:
-
-- `session-started`: `{ session_id, working_dir, pid, project_id, model, effort }`. When it is sent for `join-project`, it has no `pid`.
-- `session-output`: one event from the agent, with `project_id` and `session_id` added. See below.
-- `session-working`: whether the session is in the middle of a turn.
-- `session-usage`: how much of the context window is in use.
-- `session-tasks`: the background tasks and sub-agents still running.
-- `session-error`: `{ session_id, error, type, crashed_at?, project_id }`.
-- `session-ended`: `{ session_id, project_id, exit_code, signal }`.
-- `session-restarted`: `{ session_id, mode, restarted_at, project_id }`.
-
-These go only to the connection that asked:
-
-- `session-history`: a page of history, after `join-project` with `with_history`.
-- `history-loaded`: `{ project_id, count, project_name, working }`, after `join-project`. With no session running it is `{ project_id, count: 0, working: false }`.
-- `joined-project`: `{ project_id, room }`.
-
-### What session-output carries
-
-Each `session-output` is one Claude Code stream-json event. Look at `event.type`:
-
-- `user`: a prompt someone sent. Your own prompts come back this way too.
-- `system` with `subtype: "init"`: the session started.
-- `assistant`: a message from the agent. `event.message.content` is a list of blocks. The text is in the blocks of type `text`.
-- `result`: the end of a turn.
-- `system` with `subtype: "progress_summary"`: one summary of the turn's tool use.
-- `system` with `subtype: "crash_detected"` or `"restarting"`: the agent crashed. It restarts on the next `send-input`.
-- `error`: an error. `recoverable: true` means the agent crashed and restarts on the next `send-input`. `recoverable: false` means the session is ending.
-
-### Example: start a session and print the replies
-
-```js
-import { io } from 'socket.io-client'
-
-const socket = io('http://192.168.1.20:3001', { auth: { token: process.env.CLARITY_KEY } })
-
-socket.on('connect', () => {
-  socket.emit('start-session', { project_id: 'recipe-book', prompt: 'List the files in this project' }, (ack) => {
-    if (!ack.success) throw new Error(ack.error)
-    console.log('session', ack.session.session_id)
-  })
-})
-
-socket.on('session-output', (event) => {
-  if (event.type === 'assistant') {
-    const text = (event.message?.content || [])
-      .filter(b => b.type === 'text').map(b => b.text).join('')
-    if (text) console.log(text)
-  }
-  if (event.type === 'result') {
-    // The turn is over. Send the next prompt here for a longer conversation:
-    // socket.emit('send-input', { session_id: event.session_id, input: 'Now the README' }, () => {})
-  }
-})
-```
-
-## Codex, Grok and Copilot projects: the /unified namespace
-
-These agents run over the Agent Client Protocol, or ACP. Clarity gives them their own namespace. The flow is the same: join, start, send, listen.
+Every agent's sessions use this namespace, Claude Code included. The flow is: join, start, send, listen.
 
 On `/unified`, a project is named `<server_id>:<project_id>`.
 
@@ -254,7 +133,7 @@ On `/unified`, a project is named `<server_id>:<project_id>`.
 
 - Ack: `{ applied }`. False when the agent can't take it while the session runs: restart the session for it.
 
-The model and effort come from the project, as on the default namespace.
+The model and effort come from the project.
 
 ### Events from the server
 
@@ -279,6 +158,34 @@ Clarity turns each agent's ACP messages into one format:
 - `secondary_type`: what it is, such as `assistant_text` for reply text, or `thinking` for the agent's reasoning.
 - `content`: the text.
 - `metadata.is_delta`: `true` when this is one streamed piece of a longer message.
+
+### Example: start a session and print the replies
+
+```js
+import { io } from 'socket.io-client'
+
+const project_id = 'home-server:recipe-book'
+const socket = io('http://192.168.1.20:3001/unified', {
+  auth: { token: process.env.CLARITY_KEY, client_name: 'recipe-bot' }
+})
+
+socket.on('connect', () => {
+  socket.emit('unified:join-project', { project_id }, () => {
+    socket.emit('unified:start-session', { project_id, resume: true }, (ack) => {
+      if (ack.error) throw new Error(ack.error)
+      console.log('session', ack.session_id, 'memory', ack.memory)
+      socket.emit('unified:send-message', { session_id: ack.session_id, prompt: 'List the files in this project' }, () => {})
+    })
+  })
+})
+
+// A reply streams in pieces. Each message says which session it belongs to.
+socket.on('unified:message', (m) => {
+  if (m.primary_category === 'ASSISTANT' && m.secondary_type === 'assistant_text') {
+    process.stdout.write(m.content)
+  }
+})
+```
 
 ## Events for every connection
 
