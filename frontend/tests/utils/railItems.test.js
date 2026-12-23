@@ -217,3 +217,33 @@ describe('buildRailItems: a row before its session has answered', () => {
     expect(stateOf(items, 'Alpha')).toBe('unknown')
   })
 })
+
+// COMPACTING IS SAID (Brett, 2026-12-22): the lead compacting while a member
+// worked read "Working, ... 2 working" - the compaction was nowhere.
+describe('buildRailItems: a group with its lead compacting', () => {
+  const run = (lead, a) => {
+    const all = states(true, true, false)
+    const status = { 'workstation:lead': lead, 'workstation:a': a, 'workstation:b': 'idle' }
+    const { items } = buildRailItems({
+      projects: PROJECTS, allProjectStates: all,
+      serverStatuses: { [URL]: { status: 'connected' } },
+      serverStatus: { [URL]: { status: 'connected', server_id: 'workstation', server_name: 'WORKSTATION' } },
+      enabledServers: [{ url: URL }], activeSort: 'newest', railLoaded: true,
+      seenLive: new Set(), railSnapshot: [], rememberedReply: {}, railNames: {},
+      displayStatusOf: (k) => status[k], appVersion: 'test'
+    })
+    return items.find(i => i.isGroupLead)
+  }
+
+  test('says how many compact and how many work, apart; the lead compacting leads the row', () => {
+    const lead = run('compacting', 'working')
+    expect(lead.groupSummary).toBe('group, 2 of 3 running, 1 working, 1 compacting')
+    expect(lead.groupStatus).toBe('compacting')
+  })
+
+  test('a member working, the lead not compacting: the row says working', () => {
+    const lead = run('connected', 'working')
+    expect(lead.groupSummary).toBe('group, 2 of 3 running, 1 working')
+    expect(lead.groupStatus).toBe('working')
+  })
+})

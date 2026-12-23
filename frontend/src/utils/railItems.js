@@ -209,12 +209,17 @@ export function buildRailItems({
     const failing = rows.map((r, i) => ({ r, p: all[i] })).filter(({ r }) => r.connectionStatus === 'error')
     const errors = failing.length
     lead.groupErrors = failing.map(({ r, p }) => ({ name: p.name, message: shortReason(r.errorMessage || allProjectStates[keyOf(p)]?.sessionError) }))
-    const working = rows.filter(r => r.connectionStatus === 'working' || r.connectionStatus === 'compacting').length
+    // COMPACTING IS SAID, NOT FOLDED INTO WORKING (Brett, 2026-12-22): the lead
+    // compacting while a member worked read only "Working".
+    const working = rows.filter(r => r.connectionStatus === 'working').length
+    const compacting = rows.filter(r => r.connectionStatus === 'compacting').length
     const unread = members.filter(p => allProjectStates[keyOf(p)]?.hasUnreadResponse).length
     lead.isGroupLead = true
     lead.groupSummary = [`group, ${running} of ${all.length} running`,
-      errors && `${errors} error${errors > 1 ? 's' : ''}: ${failing.map(({ p }) => p.name).join(', ')}`, working && `${working} working`, unread && `${unread} unread in group`].filter(Boolean).join(', ')
-    lead.groupStatus = errors ? 'error' : (working ? 'working' : null)
+      errors && `${errors} error${errors > 1 ? 's' : ''}: ${failing.map(({ p }) => p.name).join(', ')}`, working && `${working} working`,
+      compacting && `${compacting} compacting`, unread && `${unread} unread in group`].filter(Boolean).join(', ')
+    // The lead compacting leads the row; then any member working; then any compacting.
+    lead.groupStatus = errors ? 'error' : lead.connectionStatus === 'compacting' ? 'compacting' : working ? 'working' : compacting ? 'compacting' : null
     lead.groupAgents = all.map((p, i) => ({ key: keyOf(p), running: runningFlags[i] }))
     lead.groupUnread = unread > 0
     return [lead, ...memberItems]
