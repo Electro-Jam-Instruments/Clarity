@@ -1050,10 +1050,19 @@ router.post('/api/projects', keyToCreate, async (req, res) => {
 
   const name = body.name || (repo ? repo.name : undefined);
   const directory = body.directory || (repo ? repo.name : undefined);
-  const chrome = body.chrome === true;
+
+  // COPY ANOTHER PROJECT'S SETTINGS (#109): its agent, model, effort, chrome and
+  // idle time. Anything the body gives itself wins.
+  let source = null;
+  if (body.copy_from !== undefined && body.copy_from !== null) {
+    source = typeof body.copy_from === 'string' ? projectStore[body.copy_from] : null;
+    if (!source) return res.status(400).json({ success: false, error: 'validation_error', message: `No project with id '${body.copy_from}' to copy settings from` });
+  }
+  const given = (k) => body[k] !== undefined;
+  const chrome = given('chrome') ? body.chrome === true : !!source?.chrome;
 
   // Which agent the project runs on (stored in projects.json, like PATCH below).
-  const sessionType = body.session_type || null;
+  const sessionType = (given('session_type') ? body.session_type : source?.session_type) || null;
   if (sessionType) {
     if (!SESSION_TYPES.includes(sessionType)) {
       return res.status(400).json({ success: false, error: 'validation_error', message: `session_type must be one of: ${SESSION_TYPES.join(', ')}` });
@@ -1069,13 +1078,29 @@ router.post('/api/projects', keyToCreate, async (req, res) => {
   // Which model the project starts on (2026-11-12, the rail's "Add project"): one this
   // server's catalog offers for the agent, checked BEFORE anything is created. Left out,
   // the agent's own default applies, as before.
-  const model = typeof body.model === 'string' && body.model.trim() ? body.model.trim() : null;
-  if (model) {
+  const modelIn = given('model') ? body.model : source?.model;
+  const model = typeof modelIn === 'string' && modelIn.trim() ? modelIn.trim() : null;
+  // Effort, in the same call (#109): one the model offers, or left out for its default.
+  const effortIn = given('effort') ? body.effort : source?.effort;
+  const effort = typeof effortIn === 'string' && effortIn.trim() && effortIn.trim() !== DEFAULT_EFFORT ? effortIn.trim() : null;
+  if (model || effort) {
     await whenLiveQueriesSettled();   // the agent's own list, asked on first use (see PATCH)
-    const refused = checkModelAndEffort(sessionType || 'claude', model, null);
+    const refused = checkModelAndEffort(sessionType || 'claude', model, effort);
     if (refused) {
       return res.status(400).json({ success: false, error: 'validation_error', message: refused });
     }
+  }
+  // Stop when idle (#108), in the same call.
+  const idleIn = given('stop_after_idle_minutes') ? body.stop_after_idle_minutes : (source?.stop_after_idle_minutes ?? null);
+  if (idleIn !== null && !(typeof idleIn === 'number' && idleIn >= 0)) {
+    return res.status(400).json({ success: false, error: 'validation_error', message: 'stop_after_idle_minutes must be a number of minutes (0 for never) or null for the server default' });
+  }
+  // Its group, in the same call (#109), by the rules PUT .../group keeps: the
+  // lead exists and is not in a group itself.
+  const lead = given('group_with') ? body.group_with : null;
+  if (lead !== null) {
+    if (typeof lead !== 'string' || !projectStore[lead]) return res.status(400).json({ success: false, error: 'validation_error', message: `No project with id '${lead}' to group with` });
+    if (projectStore[lead].group_with) return res.status(400).json({ success: false, error: 'validation_error', message: `'${projectStore[lead].name}' is in a group itself, so it cannot lead one` });
   }
 
   // Validate required fields
@@ -1188,7 +1213,10 @@ router.post('/api/projects', keyToCreate, async (req, res) => {
       relative_path: sanitizedDir,
       chrome: chrome,
       ...(sessionType ? { session_type: sessionType } : {}),
-      ...(model ? { model } : {})
+      ...(model ? { model } : {}),
+      ...(effort ? { effort } : {}),
+      ...(idleIn !== null ? { stop_after_idle_minutes: idleIn } : {}),
+      ...(lead ? { group_with: lead } : {})
     };
 
     try {

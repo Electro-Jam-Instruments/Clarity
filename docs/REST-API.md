@@ -235,6 +235,11 @@ Body:
 - `session_type`: optional. `claude`, `codex`, `grok` or `copilot`. Left out, the project runs Claude Code.
 - `model`: optional. A model id this server offers for that agent.
 - `chrome`: optional. `true` starts Claude Code with `--chrome`.
+- `effort`: optional. An effort the model offers. Left out, the model's own default.
+- `stop_after_idle_minutes`: optional. Minutes a quiet session waits before it stops by itself, as in PATCH.
+- `group_with`: optional. The id of the project to group it under. That project must not be in a group itself.
+- `copy_from`: optional. The id of a project to copy the agent, model, effort, `chrome` and `stop_after_idle_minutes` from. Anything the body gives itself wins.
+- Everything is checked before anything is made. A refusal leaves no folder and no entry.
 - `request_id`: optional. A retry with the same id within an hour gets the first answer, so a caller can retry safely.
 
 Cloning rules:

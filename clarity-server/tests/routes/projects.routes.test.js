@@ -301,6 +301,37 @@ describe('POST /api/projects (create)', () => {
     expect(projectStore['my-new-thing']).toBeDefined();
   });
 
+  // ONE CALL MAKES A READY PROJECT (#109): effort, group and idle time with the
+  // rest, or settings copied from another project - all checked before anything
+  // is made, so a refusal leaves no folder and no entry behind.
+  test('effort, group and idle time in one call, or copied from another project; a refusal makes nothing', async () => {
+    makeProjectDir('recipe-book');
+    writeProjectsJson([{ project_id: 'recipe-book', name: 'Recipe Book', relative_path: 'recipe-book', model: 'claude-sonnet-5-5', effort: 'high', chrome: true, stop_after_idle_minutes: 30 }]);
+    loadProjectsFromConfig();
+    const entry = (id) => JSON.parse(fs.readFileSync(path.join(rootDir, 'projects.json'), 'utf-8')).projects.find(p => p.project_id === id);
+
+    const own = await api('POST', '/api/projects', { name: 'Photo Sorter', directory: 'photo-sorter', model: 'claude-opus-5', effort: 'ultracode', group_with: 'recipe-book', stop_after_idle_minutes: 10 });
+    expect(own.status).toBe(201);
+    expect(entry('photo-sorter')).toMatchObject({ model: 'claude-opus-5', effort: 'ultracode', group_with: 'recipe-book', stop_after_idle_minutes: 10 });
+
+    const copied = await api('POST', '/api/projects', { name: 'Song Sketch', directory: 'song-sketch', copy_from: 'recipe-book', group_with: 'recipe-book', effort: 'low' });
+    expect(copied.status).toBe(201);
+    expect(entry('song-sketch')).toMatchObject({ model: 'claude-sonnet-5-5', effort: 'low', chrome: true, stop_after_idle_minutes: 30, group_with: 'recipe-book' });
+
+    for (const [body, said] of [
+      [{ name: 'Garden App', directory: 'garden-app', model: 'claude-sonnet-5-5', effort: 'ultracode' }, /ultracode is not an effort/],
+      [{ name: 'Garden App', directory: 'garden-app', group_with: 'photo-sorter' }, /is in a group itself/],
+      [{ name: 'Garden App', directory: 'garden-app', group_with: 'no-such' }, /No project with id 'no-such'/],
+      [{ name: 'Garden App', directory: 'garden-app', copy_from: 'no-such' }, /to copy settings from/],
+      [{ name: 'Garden App', directory: 'garden-app', stop_after_idle_minutes: 'soon' }, /stop_after_idle_minutes/],
+    ]) {
+      const refused = await api('POST', '/api/projects', body);
+      expect([refused.status, said.test(refused.body.message)]).toEqual([400, true]);
+    }
+    expect(fs.existsSync(path.join(rootDir, 'garden-app'))).toBe(false);
+    expect(entry('garden-app')).toBeUndefined();
+  });
+
   // Go-public review M2 (2026-11-21): create wrote projects.json outside the one
   // write queue, so two quick changes could each read the old file and one be lost.
   test('five projects created at once are all kept', async () => {
