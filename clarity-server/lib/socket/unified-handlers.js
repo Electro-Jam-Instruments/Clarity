@@ -349,7 +349,13 @@ function wireProviderEvents(provider, unifiedNs) {
         secondary_type: data.event?.secondary_type
       });
     }
-    unifiedNs.to(`unified-${data.session_id}`).emit('unified:message', data.event);
+    // WHOSE IT IS, ON EVERY MESSAGE (#104): one connection may follow many
+    // sessions, and the agents' own events often carry no id at all.
+    unifiedNs.to(`unified-${data.session_id}`).emit('unified:message', {
+      ...data.event,
+      session_id: data.session_id,
+      project_id: provider.sessions?.get?.(data.session_id)?.project_id ?? null
+    });
   });
 
   // A TURN IS ALIVE BUT QUIET. Forwarded as a signal, never as a message, so it

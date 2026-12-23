@@ -270,6 +270,7 @@ Each goes to every connection in the session's room:
 
 Clarity turns each agent's ACP messages into one format:
 
+- `session_id` and `project_id`: the session and project it belongs to. Every message has them, so one connection can follow several sessions.
 - `primary_category`: who it is from, such as `ASSISTANT`, `USER`, `SYSTEM`, `TOOL` or `SESSION`.
 - `secondary_type`: what it is, such as `assistant_text` for reply text, or `thinking` for the agent's reasoning.
 - `content`: the text.
