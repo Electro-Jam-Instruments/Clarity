@@ -486,6 +486,39 @@ describe('unified-handlers', () => {
       initSessionRecord({ file: null });
     });
 
+    // Review 2026-12-23: a page's Resume and a program's message to the stopped
+    // session at the same moment started TWO agents on one conversation.
+    it('a Resume and a message to the stopped session at once start one agent, and both use it', async () => {
+      const { initSessionRecord, recordSessionStarted, recordSessionEnded } = await import('../../../lib/sessionRecord.js');
+      initSessionRecord({ file: null });
+      recordSessionStarted({ project_id: P1, agent: 'copilot', session_id: 'rested-2' });
+      recordSessionEnded({ project_id: P1, session_id: 'rested-2', stop_reason: 'idle' });
+      let live = null;
+      let finishStart;
+      provider.startSession = jest.fn((id) => new Promise((resolve) => {
+        finishStart = () => { live = { id, project_id: P1 }; resolve({ acp_session_id: 'acp-2' }); };
+      }));
+      provider.findByProject = jest.fn((pid) => (live && pid === P1 ? live : null));
+      provider.hasSession = jest.fn((id) => !!live && id === live.id);
+      const page = ns.simulateConnection();
+      const program = ns.simulateConnection();
+      const pageAck = jest.fn();
+      const programAck = jest.fn();
+
+      page.trigger('unified:start-session', { project_id: P1, resume: true }, pageAck);
+      program.trigger('unified:send-message', { session_id: 'rested-2', prompt: 'Back again' }, programAck);
+      for (let i = 0; i < 20 && !finishStart; i++) await new Promise(r => setTimeout(r, 5));
+      await new Promise(r => setTimeout(r, 20));
+      finishStart();
+      await new Promise(r => setTimeout(r, 30));
+
+      expect(provider.startSession).toHaveBeenCalledTimes(1);
+      const one = provider.startSession.mock.calls[0][0];
+      expect(pageAck).toHaveBeenCalledWith(expect.objectContaining({ ok: true, session_id: one }));
+      expect(programAck).toHaveBeenCalledWith({ ok: true, started: true, session_id: one });
+      initSessionRecord({ file: null });
+    });
+
     it('a message to a session this server never ran is still refused', async () => {
       const { initSessionRecord } = await import('../../../lib/sessionRecord.js');
       initSessionRecord({ file: null });

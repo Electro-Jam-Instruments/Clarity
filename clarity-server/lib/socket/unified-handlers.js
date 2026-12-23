@@ -188,6 +188,21 @@ function acpPluginSettings(cfg, acpType) {
   return own === undefined && !Object.keys(settings).length ? undefined : settings;
 }
 
+// ONE START AT A TIME PER PROJECT. "Is it running?" and "start it" are apart by
+// awaits (the sibling check, the agent's own start), so two callers - a page's
+// Resume and a program's message to a stopped session - could both see nothing
+// running and start two agents on one conversation. Each start for a project
+// waits for the one before it to settle, then decides afresh.
+const projectStarts = new Map();
+function oneStartAtATime(project_id, fn) {
+  const before = projectStarts.get(project_id) || Promise.resolve();
+  const run = before.then(fn);
+  const settled = run.then(() => {}, () => {});
+  projectStarts.set(project_id, settled);
+  settled.then(() => { if (projectStarts.get(project_id) === settled) projectStarts.delete(project_id); });
+  return run;
+}
+
 // THE ONE FRESH START of an ACP session - a client's start (after its attach /
 // replace decision) and the server's restore after a restart both come
 // through here, so a restored session starts exactly as a clicked one would.
@@ -273,13 +288,15 @@ async function startAcpSession(providers, { project_id, acpType, working_dir: wo
  * latest conversation. If a client got there first, its session stands.
  * @returns {Promise<{session_id: string, already_running?: boolean}>}
  */
-export async function resumeAcpSession(providers, { project_id }) {
-  const running = findRunningForProject(project_id, providers);
-  if (running) return { session_id: running.session.id, already_running: true };
-  const project = resolveAcpProject(project_id, providers);
-  if (!project.ok) throw new Error(project.error);
-  const { session_id: sessionId } = await startAcpSession(providers, { project_id, acpType: project.acpType, working_dir: project.working_dir, launch: project.launch, resume: true });
-  return { session_id: sessionId };
+export function resumeAcpSession(providers, { project_id }) {
+  return oneStartAtATime(project_id, async () => {
+    const running = findRunningForProject(project_id, providers);
+    if (running) return { session_id: running.session.id, already_running: true };
+    const project = resolveAcpProject(project_id, providers);
+    if (!project.ok) throw new Error(project.error);
+    const { session_id: sessionId } = await startAcpSession(providers, { project_id, acpType: project.acpType, working_dir: project.working_dir, launch: project.launch, resume: true });
+    return { session_id: sessionId };
+  });
 }
 
 /**
@@ -557,6 +574,9 @@ export function attachUnifiedHandlers(io, providers = {}) {
       // minted inside the try.
       let sessionId = null;
 
+      // One start at a time per project: a second start waits for the first,
+      // then sees its session and attaches (Resume) or replaces it (New).
+      await oneStartAtATime(project_id, async () => {
       try {
         // RESUME ATTACHES — NEW REPLACES.
         //
@@ -658,6 +678,7 @@ export function attachUnifiedHandlers(io, providers = {}) {
         if (typeof ack === 'function') ack(errData);
         socket.emit('unified:error', errData);
       }
+      });
     });
 
     safeOn(socket, 'unified:send-message', async (data, ack) => {
