@@ -158,12 +158,24 @@ export function buildRailItems({
   // is itself a member, leaves the project ungrouped.
   const keyOf = (p) => p.composite_key || p.project_id
   const byKey = new Map(projects.map(p => [keyOf(p), p]))
-  const leadKeyOf = (p) => {
+  // GROUPS INSIDE GROUPS (#111, Brett, 2026-12-23): a project in a group may
+  // lead a group of its own. A project is drawn in its lead's group only when
+  // following its leads upward reaches a top project: the server refuses a
+  // loop, and a hand-edited file that holds one is drawn at the top instead.
+  const leadOf = (p) => {
     if (!p.group_with) return null
     const k = p.server_id ? `${p.server_id}:${p.group_with}` : p.group_with
-    const lead = byKey.get(k)
-    return lead && !lead.group_with && k !== keyOf(p) ? k : null
+    return k !== keyOf(p) ? byKey.get(k) || null : null
   }
+  const inLoop = (p) => {
+    const seen = new Set([keyOf(p)])
+    for (let l = leadOf(p); l; l = leadOf(l)) {
+      if (seen.has(keyOf(l))) return true
+      seen.add(keyOf(l))
+    }
+    return false
+  }
+  const leadKeyOf = (p) => (leadOf(p) && !inLoop(p) ? keyOf(leadOf(p)) : null)
   const membersOf = new Map()
   for (const p of projects) {
     const lk = leadKeyOf(p)
@@ -171,7 +183,9 @@ export function buildRailItems({
   }
   for (const list of membersOf.values()) list.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')))
   const isMember = (p) => !!leadKeyOf(p)
-  const unitActive = (p) => isSessionActive(keyOf(p), p) || (membersOf.get(keyOf(p)) || []).some(m => isSessionActive(keyOf(m), m))
+  // Everyone below a lead, at every level (Brett, 2026-12-23: "everyone below").
+  const below = (p) => (membersOf.get(keyOf(p)) || []).flatMap(m => [m, ...below(m)])
+  const unitActive = (p) => isSessionActive(keyOf(p), p) || below(p).some(m => isSessionActive(keyOf(m), m))
 
   projects.forEach((project, originalIndex) => {
     if (isMember(project)) return   // drawn inside its lead's row
@@ -190,30 +204,33 @@ export function buildRailItems({
   // lead's name is bold only for its own unread; "N unread in group" counts
   // the MEMBERS with unread (not the lead), and makes the "4 of 4" bold.
   // Each agent's running state is kept for the group menu (Start / Restart / Stop all).
-  const groupItems = (project, parentId = null) => {
+  // Each row with its project: a member that leads a group brings its own rows,
+  // so every count, error and unread below covers everyone below the lead.
+  const groupRows = (project, parentId = null) => {
     const lead = createSessionItem(project, parentId)
     // RUNNING MEMBERS FIRST: inside the group, the
-    // agents that are running, then the stopped ones - each part in name order.
+    // agents that are running (or have anything running below them), then the
+    // stopped ones - each part in name order.
     const members = (membersOf.get(keyOf(project)) || []).slice()
-      .sort((a, b) => isSessionActive(keyOf(b), b) - isSessionActive(keyOf(a), a))
-    if (!members.length) return [lead]
-    const memberItems = members.map(m => createSessionItem(m, lead.id))
-    const all = [project, ...members]
-    const rows = [lead, ...memberItems]
+      .sort((a, b) => unitActive(b) - unitActive(a))
+    if (!members.length) return [{ r: lead, p: project }]
+    const pairs = [{ r: lead, p: project }, ...members.flatMap(m => groupRows(m, lead.id))]
+    const rows = pairs.map(x => x.r)
+    const all = pairs.map(x => x.p)
     const runningFlags = all.map(p => isSessionActive(keyOf(p), p))
     const running = runningFlags.filter(Boolean).length
     // WHO FAILED, AND WHY IN SHORT (Brett, 2026-11-01: "the error should be
     // added to the tooltip - just a short version"): named in the summary,
     // and one short line each in the lead's tooltip and description. The full
     // text stays on the agent's own row and in its session's banner.
-    const failing = rows.map((r, i) => ({ r, p: all[i] })).filter(({ r }) => r.connectionStatus === 'error')
+    const failing = pairs.filter(({ r }) => r.connectionStatus === 'error')
     const errors = failing.length
     lead.groupErrors = failing.map(({ r, p }) => ({ name: p.name, message: shortReason(r.errorMessage || allProjectStates[keyOf(p)]?.sessionError) }))
     // COMPACTING IS SAID, NOT FOLDED INTO WORKING (Brett, 2026-12-22): the lead
     // compacting while a member worked read only "Working".
     const working = rows.filter(r => r.connectionStatus === 'working').length
     const compacting = rows.filter(r => r.connectionStatus === 'compacting').length
-    const unread = members.filter(p => allProjectStates[keyOf(p)]?.hasUnreadResponse).length
+    const unread = all.slice(1).filter(p => allProjectStates[keyOf(p)]?.hasUnreadResponse).length
     lead.isGroupLead = true
     lead.groupSummary = [`group, ${running} of ${all.length} running`,
       errors && `${errors} error${errors > 1 ? 's' : ''}: ${failing.map(({ p }) => p.name).join(', ')}`, working && `${working} working`,
@@ -222,8 +239,9 @@ export function buildRailItems({
     lead.groupStatus = errors ? 'error' : lead.connectionStatus === 'compacting' ? 'compacting' : working ? 'working' : compacting ? 'compacting' : null
     lead.groupAgents = all.map((p, i) => ({ key: keyOf(p), running: runningFlags[i] }))
     lead.groupUnread = unread > 0
-    return [lead, ...memberItems]
+    return pairs
   }
+  const groupItems = (project, parentId = null) => groupRows(project, parentId).map(x => x.r)
 
   // LAST TIME'S TOP LIST, UNTIL ITS SERVERS ANSWER (Brett, 2026-10-30:
   // smooth, no jumping). A session that was in the top list last time is
@@ -253,7 +271,7 @@ export function buildRailItems({
     return Number.isFinite(t) ? t : 0
   }
   // A group sorts by its most recent reply - any of its agents'.
-  const lastReplyOf = (p) => Math.max(replyOf(p), ...(membersOf.get(keyOf(p)) || []).map(replyOf))
+  const lastReplyOf = (p) => Math.max(replyOf(p), ...below(p).map(replyOf))
   // Or by name, if chosen from the header's menu (ActiveSessionsMenu).
   // Disconnected ones last: running, but not connected to this page.
   const disconnectedOf = (p) => (isSessionDisconnected(allProjectStates[keyOf(p)]) ? 1 : 0)

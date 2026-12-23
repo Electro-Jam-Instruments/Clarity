@@ -225,7 +225,7 @@ Takes a project off the list and keeps everything else: its folder, its conversa
 
 Puts an archived project back on the list as it was. Its next session resumes the conversation in its folder.
 
-- Its group comes back only if its lead is still on the list and not in a group itself.
+- Its group comes back only if its lead is still on the list.
 - 404 when no archived project has that id. 409 `project_exists` when it, or a project with its name, is on the list. 409 `folder_missing` when its folder is gone. 409 `folder_in_use` when a project on the list now uses its folder, unless both have `continue: false`.
 - The answer: `{ success, project }`.
 
@@ -257,7 +257,7 @@ Body:
 - `chrome`: optional. `true` starts Claude Code with `--chrome`.
 - `effort`: optional. An effort the model offers. Left out, the model's own default.
 - `stop_after_idle_minutes`: optional. Minutes a quiet session waits before it stops by itself, as in PATCH.
-- `group_with`: optional. The id of the project to group it under. That project must not be in a group itself.
+- `group_with`: optional. The id of the project to group it under. That project may be in a group itself.
 - `copy_from`: optional. The id of a project to copy the agent, model, effort, `chrome` and `stop_after_idle_minutes` from. Anything the body gives itself wins.
 - Everything is checked before anything is made. A refusal leaves no folder and no entry.
 - `request_id`: optional. A retry with the same id within an hour gets the first answer, so a caller can retry safely.
@@ -317,8 +317,9 @@ Rules, each refused with 400:
 
 - The lead must be a project on this server.
 - The lead cannot be the project itself.
-- The lead cannot be in a group itself.
-- A project that leads a group cannot join another.
+- The lead cannot already be inside this project's group, at any level. No project ends up inside its own group.
+
+Groups can sit inside groups: a project in a group may lead a group of its own, and a project that leads a group may join another. The session list draws each group inside its lead's, one level deeper, and each lead's count covers everyone below it.
 
 The answer: `{ success, changed, project }`.
 

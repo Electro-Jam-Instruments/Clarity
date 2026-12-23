@@ -434,13 +434,16 @@ describe('POST /api/projects (create)', () => {
     expect(own.status).toBe(201);
     expect(entry('photo-sorter')).toMatchObject({ model: 'claude-opus-5', effort: 'ultracode', group_with: 'recipe-book', stop_after_idle_minutes: 10 });
 
+    // #111: a project in a group may lead one, so a new project can join it.
+    const nested = await api('POST', '/api/projects', { name: 'Budget Tracker', directory: 'budget-tracker', group_with: 'photo-sorter' });
+    expect([nested.status, entry('budget-tracker')?.group_with]).toEqual([201, 'photo-sorter']);
+
     const copied = await api('POST', '/api/projects', { name: 'Song Sketch', directory: 'song-sketch', copy_from: 'recipe-book', group_with: 'recipe-book', effort: 'low' });
     expect(copied.status).toBe(201);
     expect(entry('song-sketch')).toMatchObject({ model: 'claude-sonnet-5-5', effort: 'low', chrome: true, stop_after_idle_minutes: 30, group_with: 'recipe-book' });
 
     for (const [body, said] of [
       [{ name: 'Garden App', directory: 'garden-app', model: 'claude-sonnet-5-5', effort: 'ultracode' }, /ultracode is not an effort/],
-      [{ name: 'Garden App', directory: 'garden-app', group_with: 'photo-sorter' }, /is in a group itself/],
       [{ name: 'Garden App', directory: 'garden-app', group_with: 'no-such' }, /No project with id 'no-such'/],
       [{ name: 'Garden App', directory: 'garden-app', copy_from: 'no-such' }, /to copy settings from/],
       [{ name: 'Garden App', directory: 'garden-app', stop_after_idle_minutes: 'soon' }, /stop_after_idle_minutes/],
@@ -1215,14 +1218,20 @@ describe('PUT /api/projects/:id/group', () => {
     expect(after.projects.find(p => p.project_id === 'sample-app')).not.toHaveProperty('group_with');
   });
 
-  test('one level, on this server: no lead that is a member, no member that leads, not itself, no unknown lead', async () => {
+  // #111 (Brett, 2026-12-23): groups inside groups. The one rule left: no
+  // project ends up inside its own group.
+  test('groups inside groups: a member may lead, a lead may join, but never its own group', async () => {
     setup();
     expect((await group('sample-app', 'gardenapp')).status).toBe(200);
-    expect((await group('recipebook', 'sample-app')).status).toBe(400);   // a member cannot lead
-    expect((await group('gardenapp', 'loner')).status).toBe(400);        // a lead cannot join
+    expect((await group('recipebook', 'sample-app')).status).toBe(200);   // a member leads its own group
+    expect((await group('gardenapp', 'loner')).status).toBe(200);         // a lead joins a group
+    const loop = await group('loner', 'recipebook');                      // loner > gardenapp > sample-app > recipebook
+    expect(loop.status).toBe(400);
+    expect(loop.body.message).toMatch(/inside the group of/);
+    expect((await group('gardenapp', 'recipebook')).status).toBe(400);    // its own member's member
     expect((await group('loner', 'loner')).status).toBe(400);             // not itself
     expect((await group('loner', 'nowhere')).status).toBe(400);           // unknown lead
+    expect((await group('loner', 'constructor')).status).toBe(400);       // not a project
     expect((await group('nowhere', 'gardenapp')).status).toBe(404);
-    expect((await group('recipebook', 'gardenapp')).status).toBe(200);  // a second member is fine
   });
 });

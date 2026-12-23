@@ -5007,7 +5007,27 @@ async function groupMenuCheck() {
     const saved = (await fetch('http://127.0.0.1:3002/api/projects').then(r => r.json())).projects.find(p => p.project_id === 'codex-lab')?.group_with ?? null
     const rail = await page.evaluate("[...document.querySelectorAll('[role=treeitem]')].map(e => (e.getAttribute('aria-level') || '?') + ':' + (e.getAttribute('aria-label') || '').split(',').slice(0, 2).join(',')).join(' | ')")
     const said = await page.evaluate("JSON.stringify(window.__said.slice(-4))")
+    // GROUPS INSIDE GROUPS (#111): Codex Lab, now in Crash Lab's group, is
+    // offered as a lead too. Locked Lab joins it through the same menu; the rail
+    // nests it, and Crash Lab counts everyone below it - with no reload.
+    await page.evaluate("(() => { const r = [...document.querySelectorAll('[role=treeitem]')].find(e => /(^|, )Locked Lab/.test(e.getAttribute('aria-label') || '')); r.focus(); const b = r.getBoundingClientRect(); r.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 20, clientY: b.top + 5 })) })()")
+    await sleep(800)
+    await page.evaluate("(() => { const i = [...document.querySelectorAll('[role=menuitem]')].find(i => i.textContent.trim() === 'Group with'); i.focus(); i.click() })()")
+    await sleep(800)
+    const nestedOffered = await page.evaluate("JSON.stringify([...([...document.querySelectorAll('[role=menu]')].find(l => (l.getAttribute('aria-label') || '') === 'Group with')?.querySelectorAll('[role=menuitem]') || [])].map(i => i.textContent.trim()))")
+    const nestedClicked = await page.evaluate("(() => { const sub = [...document.querySelectorAll('[role=menu]')].find(l => (l.getAttribute('aria-label') || '') === 'Group with'); const i = sub && [...sub.querySelectorAll('[role=menuitem]')].find(i => i.textContent.trim() === 'Codex Lab'); if (i) { i.click(); return true } return false })()")
+    await sleep(2500)
+    const nestedSaved = (await fetch('http://127.0.0.1:3002/api/projects').then(r => r.json())).projects.find(p => p.project_id === 'locked-lab')?.group_with ?? null
+    // Open Crash Lab's group with Right, as a person does, to reach Codex Lab's.
+    await page.evaluate("[...document.querySelectorAll('[role=treeitem]')].find(e => /(^|, )Crash Lab group/.test(e.getAttribute('aria-label') || '')).focus()")
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 })
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 })
+    await sleep(800)
+    const nestedRail = await page.evaluate("[...document.querySelectorAll('[role=treeitem]')].map(e => (e.getAttribute('aria-level') || '?') + ':' + (e.getAttribute('aria-label') || '').split(',').slice(0, 2).join(',')).join(' | ')")
     page.close()
+    say(`  nested: offered ${nestedOffered}; clicked Codex Lab: ${nestedClicked}; server saved group_with: ${nestedSaved}`)
+    say(`  nested rail: ${nestedRail}`)
+    pass = pass && nestedClicked && nestedSaved === 'codex-lab' && /2:Crash Lab group, \d+ of 3 running/.test(nestedRail) && /3:Codex Lab group, \d+ of 2 running/.test(nestedRail)
     say(`  menu: ${items1}`)
     say(`  after Group with: ${items2}`)
     say(`  clicked Crash Lab in the submenu: ${clicked}; server saved group_with: ${saved}`)
@@ -5015,6 +5035,7 @@ async function groupMenuCheck() {
     say(`  rail: ${rail}`)
     pass = pass && clicked && saved === 'crash-lab' && /Crash Lab group/.test(rail)
   } finally {
+    await put('locked-lab', null)
     await put('codex-lab', null)
   }
   say('GROUPMENU RESULT: ' + (pass ? 'PASS' : 'FAIL'))

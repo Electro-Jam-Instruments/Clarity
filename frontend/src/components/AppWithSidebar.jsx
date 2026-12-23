@@ -1396,15 +1396,23 @@ export const AppWithSidebar = () => {
 
   // Open Remove dialog from context menu
   // AGENT GROUPS (Brett, 2026-11-01; docs/research/024): the right-clicked
-  // agent's "Group with" choices - the other agents on its server that can lead
-  // (not in a group themselves) - unless it leads a group itself (one level).
+  // agent's "Group with" choices - the other agents on its server. GROUPS INSIDE
+  // GROUPS (#111, Brett, 2026-12-23): any of them may lead, except one already
+  // inside the target's own group, at any level (the server's one rule).
   const groupMenu = (() => {
     const target = findProjectById(contextMenuTargetId)
     if (!target || !target.server_url) return { candidates: [], groupedWith: null, target: null }
     const sameServer = projects.filter(p => p.server_url === target.server_url)
-    const leads = sameServer.some(p => p.group_with === target.project_id)
-    const candidates = leads ? [] : sameServer
-      .filter(p => p.project_id !== target.project_id && !p.group_with && p.project_id !== target.group_with)
+    const insideTarget = (p) => {
+      const seen = new Set()
+      for (let id = p.group_with; id && !seen.has(id); id = sameServer.find(l => l.project_id === id)?.group_with) {
+        if (id === target.project_id) return true
+        seen.add(id)
+      }
+      return false
+    }
+    const candidates = sameServer
+      .filter(p => p.project_id !== target.project_id && p.project_id !== target.group_with && !insideTarget(p))
       .map(p => ({ id: p.project_id, name: p.name }))
       .sort((a, b) => a.name.localeCompare(b.name))
     const lead = target.group_with ? sameServer.find(p => p.project_id === target.group_with) : null

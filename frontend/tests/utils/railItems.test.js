@@ -247,3 +247,33 @@ describe('buildRailItems: a group with its lead compacting', () => {
     expect(lead.groupStatus).toBe('working')
   })
 })
+
+// #111 (Brett, 2026-12-23): groups inside groups. Alpha leads its own group
+// (Gamma) inside Crash Lab's; each lead counts everyone below it.
+describe('buildRailItems: groups inside groups (#111)', () => {
+  const NESTED = [...PROJECTS, proj('g', 'Gamma', { group_with: 'a' })]
+  const all = { ...states(false, false, false), 'workstation:g': { sessionStatus: 'active' } }
+
+  test('a member that leads a group brings its own members, one level deeper', () => {
+    expect(shape(build(page(), { projects: NESTED, all }))).toEqual([
+      'Crash Lab <- active',
+      'Alpha <- workstation:lead',
+      'Gamma <- workstation:a',
+      'Beta <- workstation:lead',
+      'WORKSTATION <- active'
+    ])
+  })
+
+  test('the top lead counts everyone below it; the inner lead counts its own', () => {
+    const items = build(page(), { projects: NESTED, all })
+    expect(items[0].groupSummary).toBe('group, 1 of 4 running')
+    expect(items[1].groupSummary).toBe('group, 1 of 2 running')
+    expect(items[0].groupAgents.filter(a => a.running).map(a => a.key)).toEqual(['workstation:g'])
+  })
+
+  test('a loop (a hand-edited file) is drawn at the top, not lost', () => {
+    const loop = [proj('x', 'Alpha', { group_with: 'y' }), proj('y', 'Beta', { group_with: 'x' })]
+    const labels = build(page(), { projects: loop, all: {} }).map(i => i.label)
+    expect(labels).toEqual(expect.arrayContaining(['Alpha', 'Beta']))
+  })
+});

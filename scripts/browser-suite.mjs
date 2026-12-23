@@ -71,7 +71,7 @@ export const CHECKS = [
   ['railpeek', 'closing a section folds its session away'],
   ['groups', 'an agent group is one row that moves as one'],
   ['groupops', 'Start / Restart / Stop all on a group'],
-  ['groupmenu', 'Group with > a lead, through the real menu, saves and moves it'],
+  ['groupmenu', 'Group with > a lead, through the real menu, saves and moves it; a group inside a group (#111) nests and counts everyone below'],
   ['grouplook', 'a group: lead row aligned, members indented, focus on its own row'],
   ['focussteal', 'typing in the prompt box keeps focus while sessions reply and the rail re-sorts'],
   ['focustrace', 'Ctrl+Alt+Shift+F records focus moves and the code that moved focus'],

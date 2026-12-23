@@ -110,10 +110,14 @@ function DetailRow({ level, label, text, copyText }) {
   )
 }
 
-function ProjectRow({ project, members = [], level = 1, serverName, onDelete }) {
+function ProjectRow({ project, membersOf, level = 1, serverName, onDelete }) {
+  // GROUPS INSIDE GROUPS (#111, Brett, 2026-12-23): a member may lead a group of
+  // its own, drawn inside its row; the count covers everyone below.
+  const members = membersOf(project)
+  const below = (p) => membersOf(p).flatMap(m => [m, ...below(m)])
   const [open, setOpen] = useState(false)
   const name = members.length
-    ? `${project.name}, group of ${members.length + 1} agents, ${[project, ...members].filter(x => x.running).length} running`
+    ? `${project.name}, group of ${below(project).length + 1} agents, ${[project, ...below(project)].filter(x => x.running).length} running`
     : project.name
   const summary = `${name}. ${agentLine(project)}. ${serverName(project)}. ${statusOf(project)}. ${lockOf(project)}`
   return (
@@ -125,7 +129,7 @@ function ProjectRow({ project, members = [], level = 1, serverName, onDelete }) 
           <DetailRow level={level + 1} label="Model" text={modelLine(project)} />
           <DetailRow level={level + 1} label="Settings" text={settingsLine(project)} />
           {members.map(m => (
-            <ProjectRow key={keyOf(m)} project={m} level={level + 1} serverName={serverName} onDelete={onDelete} />
+            <ProjectRow key={keyOf(m)} project={m} membersOf={membersOf} level={level + 1} serverName={serverName} onDelete={onDelete} />
           ))}
         </>
       }>
@@ -149,7 +153,16 @@ function ProjectRow({ project, members = [], level = 1, serverName, onDelete }) 
 export function ProjectsTree({ projects, serverName, onDelete }) {
   // A member's lead is on its own server.
   const sameServer = (a, b) => (a.server_id || a.server_url) === (b.server_id || b.server_url)
-  const isMember = (p) => p.group_with && projects.some(l => l.project_id === p.group_with && sameServer(l, p))
+  const leadOf = (p) => (p.group_with && projects.find(l => l.project_id === p.group_with && sameServer(l, p) && l !== p)) || null
+  // A loop the server would refuse (a hand-edited file) is drawn at the top.
+  const inLoop = (p) => {
+    const seen = new Set([p])
+    for (let l = leadOf(p); l; l = leadOf(l)) { if (seen.has(l)) return true; seen.add(l) }
+    return false
+  }
+  const isMember = (p) => !!leadOf(p) && !inLoop(p)
+  const membersOf = (lead) => projects.filter(m => isMember(m) && leadOf(m) === lead)
+    .sort((a, b) => String(a.name).localeCompare(String(b.name)))
   const top = projects.filter(p => !isMember(p))
     .sort((a, b) => serverName(a).localeCompare(serverName(b)) || String(a.name).localeCompare(String(b.name)))
   if (!projects.length) return <Text>No projects yet.</Text>
@@ -157,9 +170,7 @@ export function ProjectsTree({ projects, serverName, onDelete }) {
     <div style={{ overflowX: 'auto', maxWidth: '100%', paddingBottom: tokens.spacingVerticalXS }}>
     <TreeGrid aria-label="All projects" style={{ minWidth: MIN_WIDTH, borderTop: `${tokens.strokeWidthThin} solid ${tokens.colorNeutralStroke2}` }}>
       {top.map(p => (
-        <ProjectRow key={keyOf(p)} project={p} serverName={serverName} onDelete={onDelete}
-          members={projects.filter(m => m.group_with === p.project_id && sameServer(m, p))
-            .sort((a, b) => String(a.name).localeCompare(String(b.name)))} />
+        <ProjectRow key={keyOf(p)} project={p} membersOf={membersOf} serverName={serverName} onDelete={onDelete} />
       ))}
     </TreeGrid>
     </div>

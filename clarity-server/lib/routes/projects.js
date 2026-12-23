@@ -769,8 +769,17 @@ const failedWrite = (res) => (error) => {
 const writeProjectsFile = (configPath, config) => writeFileAtomic(configPath, JSON.stringify(config, null, 2));
 // AGENT GROUPS (Brett, 2026-11-01; docs/research/024): put a project under a
 // lead ({ group_with: '<lead project_id>' }) or take it out ({ group_with: null }).
-// Rules: the lead is on this server, is not itself in a group, and is not this
-// project; a project that leads a group cannot join one (one level).
+// GROUPS INSIDE GROUPS (#111, Brett, 2026-12-23): a project in a group may lead
+// a group of its own, and a lead may join a group. The one rule: no project
+// ends up inside its own group.
+function groupRefusal(projectId, lead) {
+  if (typeof lead !== 'string' || !Object.hasOwn(projectStore, lead)) return `No project with id '${lead}' to group with`;
+  if (lead === projectId) return 'A project cannot be grouped with itself';
+  for (let id = lead, seen = new Set(); id && !seen.has(id); seen.add(id), id = projectStore[id]?.group_with) {
+    if (id === projectId) return `'${projectStore[lead].name}' is inside the group of '${projectStore[projectId].name}', so '${projectStore[projectId].name}' cannot join it`;
+  }
+  return null;
+}
 router.put('/api/projects/:project_id/group', (req, res) => inProjectWrites(() => setGroup(req, res)).catch(failedWrite(res)));
 
 async function setGroup(req, res) {
@@ -778,12 +787,8 @@ async function setGroup(req, res) {
   const lead = req.body?.group_with ?? null;
   const fail = (status, error, message) => res.status(status).json({ success: false, error, message });
   if (!projectStore[projectId]) return fail(404, 'not_found', `No project with id '${projectId}'`);
-  if (lead !== null) {
-    if (typeof lead !== 'string' || !projectStore[lead]) return fail(400, 'validation_error', `No project with id '${lead}' to group with`);
-    if (lead === projectId) return fail(400, 'validation_error', 'A project cannot be grouped with itself');
-    if (projectStore[lead].group_with) return fail(400, 'validation_error', `'${projectStore[lead].name}' is in a group itself, so it cannot lead one`);
-    if (Object.values(projectStore).some(p => p.group_with === projectId)) return fail(400, 'validation_error', `'${projectStore[projectId].name}' leads a group, so it cannot join one`);
-  }
+  const refused = lead !== null && groupRefusal(projectId, lead);
+  if (refused) return fail(400, 'validation_error', refused);
   const rootFolder = projectsRoot();
   if (!rootFolder) return fail(500, 'server_error', 'PROJECTS_ROOT not configured on server');
   const configPath = path.join(rootFolder, 'projects.json');
@@ -1097,13 +1102,11 @@ router.post('/api/projects', keyToCreate, async (req, res) => {
   if (idleIn !== null && !(typeof idleIn === 'number' && idleIn >= 0)) {
     return res.status(400).json({ success: false, error: 'validation_error', message: 'stop_after_idle_minutes must be a number of minutes (0 for never) or null for the server default' });
   }
-  // Its group, in the same call (#109), by the rules PUT .../group keeps: the
-  // lead exists and is not in a group itself.
+  // Its group, in the same call (#109), by the rules PUT .../group keeps. A new
+  // project has no group of its own, so only the lead must exist.
   const lead = given('group_with') ? body.group_with : null;
-  if (lead !== null) {
-    if (typeof lead !== 'string' || !projectStore[lead]) return res.status(400).json({ success: false, error: 'validation_error', message: `No project with id '${lead}' to group with` });
-    if (projectStore[lead].group_with) return res.status(400).json({ success: false, error: 'validation_error', message: `'${projectStore[lead].name}' is in a group itself, so it cannot lead one` });
-  }
+  const leadRefused = lead !== null && groupRefusal(null, lead);
+  if (leadRefused) return res.status(400).json({ success: false, error: 'validation_error', message: leadRefused });
 
   // Validate required fields
   if (!name || typeof name !== 'string' || name.trim().length === 0) {
@@ -1507,9 +1510,10 @@ router.post('/api/projects/:project_id/restore', async (req, res) => {
         refused = [409, 'folder_missing', `Its folder '${entry.relative_path}' is gone`]; return;
       }
       const { archived_at: _archivedAt, ...restored } = entry;
-      // Its group comes back only while its lead is still a lead it can join.
+      // Its group comes back while its lead is still on the list. An archived
+      // project leads no group, so this cannot put it inside its own.
       const lead = restored.group_with ? (config.projects || []).find(p => p.project_id === restored.group_with) : null;
-      if (restored.group_with && (!lead || lead.group_with)) delete restored.group_with;
+      if (restored.group_with && !lead) delete restored.group_with;
       config.archived = config.archived.filter(p => p.project_id !== projectId);
       if (!config.archived.length) delete config.archived;
       config.projects = (config.projects || []).concat(restored);
