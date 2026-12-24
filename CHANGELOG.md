@@ -4,6 +4,31 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.9.19] - 2026-12-23
+
+This alpha is for testing only. Nothing prompts a regular install to update to it.
+
+### Changed
+- **Every agent is a plugin, on one session path:** Claude Code, Codex, Copilot and Grok now start, stream, resume and stop through the same code. Claude Code is heard the same as every other agent. The old Claude-only socket calls (`start-session`, `send-input` and the rest of the default namespace) are gone: programs that drive Clarity use the `unified:` calls for every agent. See the Headless API page.
+- **Groups inside groups:** a project in a group can lead a group of its own, and a lead can join another group. The inner group sits inside its lead's, one level deeper, and each lead's count covers everyone below it. In Group with, a project that leads a group is a split item: choose its name to join it, or open its "Sub projects" arrow for the projects inside. After a move, focus stays on the project you moved, and its new group opens. (Issues #111, #124, #126, #128.)
+- **Pages say which program acted:** a program that drives Clarity can give its name, and pages then say, for example, "home-server: night-runner stopped recipe-site." The words "with no key" are gone. (Issue #117.)
+
+### Added
+- **Quiet sessions stop by themselves:** a project's `stop_after_idle_minutes`, or a server default, stops a session that has been quiet that long, never during a turn, a sub-agent or a background command. The next message to it starts it again with its conversation. Off unless set. (Issue #108.)
+- **Whether the memory came back:** a start says `memory: resumed`, `fresh` or `attached`, with the agent's own conversation id. (Issue #107.)
+- **A ready project in one call:** creating a project takes its effort, its group, its idle time, and settings copied from another project, all checked before anything is made. (Issue #109.)
+- **Archive and bring back:** a project can be put away and brought back later with its conversation. (Issue #110.)
+- **Every agent message says which session and project it belongs to,** so one connection can follow many sessions. (Issue #104.)
+
+### Fixed
+- **A missing agent program no longer stops the whole server:** that one start is refused with "The agent program was not found". (Issue #121.)
+- **A project with an empty folder keeps its conversation** after its session stops. (Issue #120.)
+- **Changing a project's agent ends the old agent's session,** Claude Code included. (Issue #103.)
+
+### Known issues
+- After a reload on a slow link, sessions load more slowly than in 0.9.18. (Issue #130.)
+- With a message queued during a Claude Code reply, "Completed" and "sent" are heard in a varying order. (Issue #131.)
+
 ## [0.9.18] - 2026-12-21
 
 ### Changed
