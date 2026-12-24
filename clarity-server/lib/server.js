@@ -47,6 +47,7 @@ import { initAllowedOrigins, refreshAllowedOrigins, corsOptions, allowedOriginsN
 import { requestDiscovery, stopLooking } from './tailnetDiscovery.js';
 import os from 'os';
 import projectsRouter, { getProjectConfig, loadProjectsFromConfig, projectStore, fetchGitInfoForAllProjects, setGitInfoCompleteCallback, setProjectSessionStopper } from './routes/projects.js';
+import picturesRouter from './routes/pictures.js';
 import modelsRouter from './routes/models.js';
 import agentsRouter from './routes/agents.js';
 
@@ -55,6 +56,7 @@ import { initializeServerSocket } from './socket/serverSocket.js';
 import { setLaunchModelResolver } from './socket/launchModel.js';
 import { setRunningModelId } from '../src/providers/AcpProviderBase.js';
 import { attachUnifiedHandlers, resumeAcpSession } from './socket/unified-handlers.js';
+import { initPictures } from './pictures.js';
 import { initSessionRecord, takeRecordedSessions, recordSessionStarted, recordSessionEnded, recordSessionWorking, freezeSessionRecord, resumeRecordedSessions } from './sessionRecord.js';
 
 // Who can use this server: locked (paired keys, lib/authKeys.js) or unlocked
@@ -168,6 +170,7 @@ function createApp(config) {
     app.use(kokoroVoiceRouter); // the Kokoro voice add-on: its state, and fetching it
     app.use(activityRouter);    // is it quiet? which sessions are working (GET /api/activity)
     app.use(projectsRouter);
+    app.use(picturesRouter);    // the pictures of a conversation, by the address its message gives
     app.use(modelsRouter);
     app.use(agentsRouter);
 
@@ -345,6 +348,7 @@ export async function startServer(config = {}) {
     initSessionRecord({
         file: writesNothing ? null : path.join(getConfigDir(), `running-sessions-${finalConfig.serverPort}.json`)
     });
+    if (!writesNothing) initPictures({ dir: path.join(getConfigDir(), 'pictures') });
     const sessionsToResume = takeRecordedSessions();
     noteResumesSessions(sessionsToResume.length > 0);   // /health: this boot says its own return
     const startedAt = new Date().toISOString();

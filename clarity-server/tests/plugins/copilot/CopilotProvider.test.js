@@ -320,7 +320,7 @@ describe('CopilotProvider', () => {
       const history = provider.sessions.get('s1').messageHistory;
       const user = history.find(m => m.type === 'user');
       expect(user.content).toEqual([{ type: 'text', text: 'What is in this image?' }, { type: 'text', text: '[Image]' }]);
-      expect(user.image_count).toBe(1);
+      expect(user.images).toHaveLength(1);
       expect(JSON.stringify(history)).not.toContain('iVBORw0KGgo=');
     });
 

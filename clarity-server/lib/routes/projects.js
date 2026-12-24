@@ -24,6 +24,7 @@ import { isOfferable } from '../agents/detect.js';
 import { projectsRoot, testProjectsDelayMs, wireVersion } from '../config.js';
 import { projectsTextToRead } from '../configNames.js';
 import { withProjectsFileLock, writeFileAtomic } from '../machineLock.js';
+import { isInsideFolder } from '../insideFolder.js';
 import { foldersElsewhere, heldElsewhere } from '../folderClaims.js';
 import { assertNotRunningOnSibling, normalizeWorkingDir } from '../siblingGuard.js';
 import { changeItThereMessage } from '../../../shared/config/folderInUse.js';
@@ -264,21 +265,6 @@ class ProjectConfigError extends Error {
  * @returns {string|null} the reason the project must not launch, or null.
  */
 const isWordList = (v) => Array.isArray(v) && v.every(a => typeof a === 'string' && a.length > 0);
-/**
- * Is `dir` inside `root`? By path segments, not by text: a prefix check let
- * C:\Projects-old pass for C:\Projects. Case-insensitive on Windows.
- * @param {{ allowSame?: boolean }} [o] - whether `root` itself counts (default yes)
- */
-export function isInsideFolder(dir, root, { allowSame = true } = {}) {
-    const norm = (p) => {
-        const r = path.resolve(p);
-        return process.platform === 'win32' ? r.toLowerCase() : r;
-    };
-    const rel = path.relative(norm(root), norm(dir));
-    if (rel === '') return allowSame;
-    return !rel.startsWith('..') && !path.isAbsolute(rel);
-}
-
 export function validateLaunchSettings(projectDef) {
   for (const key of ['skip_permissions', 'continue', 'always_approve']) {
     if (projectDef[key] !== undefined && typeof projectDef[key] !== 'boolean') {

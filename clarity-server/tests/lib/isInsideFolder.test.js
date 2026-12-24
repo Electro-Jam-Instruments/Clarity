@@ -1,6 +1,6 @@
-// Folder containment by path segments, not text (lib/routes/projects.js).
+// Folder containment by path segments, not text (lib/insideFolder.js).
 import path from 'path';
-import { isInsideFolder } from '../../lib/routes/projects.js';
+import { isInsideFolder } from '../../lib/insideFolder.js';
 
 const root = path.resolve('/srv/projects');
 

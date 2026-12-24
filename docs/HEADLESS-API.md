@@ -99,6 +99,7 @@ On `/unified`, a project is named `<server_id>:<project_id>`.
 
 - A message to a stopped session starts it again with its conversation, then is given to it. The ack is then `{ ok: true, started: true, session_id }`, with the new session's id.
 
+- `prompt` is text, or a list of blocks: `{ type: 'text', text }` and `{ type: 'image', name?, source: { type: 'base64', media_type, data } }`. One socket message can be 10 MB at most.
 - Ack: `{ ok: true }` once the prompt is taken. The reply comes as events.
 - On failure: `{ error }`.
 
@@ -158,6 +159,17 @@ Clarity turns each agent's ACP messages into one format:
 - `secondary_type`: what it is, such as `assistant_text` for reply text, or `thinking` for the agent's reasoning.
 - `content`: the text.
 - `metadata.is_delta`: `true` when this is one streamed piece of a longer message.
+
+### Pictures
+
+A message with pictures has `images: [{ id, name, mime, size, url, alt? }]`, live and in history. It never holds the pictures themselves.
+
+- On a person's message: the pictures sent with it. `content` has an `[Image]` text block for each one, in the same order.
+- On a reply: each png, jpg, gif, webp or bmp file in the project folder that the reply names by its path, up to 10. It is a copy, made as the reply ended.
+- `id` is the SHA-256 of the picture, so the same picture always has the same `id`.
+- `name` is the file name, or `null` when the sender gave none. `alt` is there when the reply gave one.
+- `url` is a path on the same server. Read it with your key, as any other call: see [REST API](./REST-API.md#get-a-picture). It is `null` when the picture could not be kept.
+- A streamed reply has its `images` on its last piece (`metadata.is_final`).
 
 ### Example: start a session and print the replies
 

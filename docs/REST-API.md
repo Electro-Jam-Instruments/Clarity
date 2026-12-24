@@ -342,6 +342,15 @@ Reads `projects.json` again. The server also does this by itself when the file c
 
 `{ cwd }`: the folder Clarity itself runs from.
 
+### Get a picture
+
+`GET /api/projects/:project_id/images/:image_id`: one picture of a conversation, as its bytes.
+
+- Take the address from the `url` of the message's `images`: see [Headless API](./HEADLESS-API.md#pictures).
+- It needs a key, as any other call. A session pass is refused.
+- `Content-Type` is what the picture really is: png, jpeg, gif, webp or bmp.
+- 404 when the server doesn't have it.
+
 ## Agents and models
 
 ### GET /api/agents

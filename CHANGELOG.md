@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+- **Pictures for other programs:** a message carries the address of each of its pictures, so a program that follows a session can fetch them. `images` replaces `image_count`. (Issue #139.)
+
 ## [0.9.19] - 2026-12-23
 
 This alpha is for testing only. Nothing prompts a regular install to update to it.

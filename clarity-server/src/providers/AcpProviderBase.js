@@ -48,6 +48,7 @@ import { randomUUID } from 'crypto';
 import { createMachine } from '../../../shared/lifecycle/machine.js';
 import { capKept, historyPage } from '../../lib/historyCap.js';
 import { releaseFolder } from '../../lib/folderClaims.js';
+import { hasPictures, picturesNamed, takePictures } from '../../lib/pictures.js';
 import {
   normalizeACPEvent,
   buildSessionResultMessage,
@@ -1269,9 +1270,9 @@ class AcpProviderBase extends EventEmitter {
 
   /**
    * Keep and send a prompt as it is accepted (sendPrompt). Kept as the user
-   * sent it, but with each image replaced by an [Image] placeholder, as the
-   * Claude path does: history is replayed on every join and kept for the whole
-   * session, and a pasted image can be megabytes.
+   * sent it, but with each image replaced by an [Image] placeholder and its
+   * address in `images` (lib/pictures.js): history is replayed on every join and
+   * kept for the whole session, and a pasted image can be megabytes.
    */
   _recordPrompt(session, prompt, { queued, client_message_id: clientMessageId = null }) {
     const text = Array.isArray(prompt)
@@ -1281,10 +1282,7 @@ class AcpProviderBase extends EventEmitter {
       id: `user-${randomUUID()}`,
       type: 'user',
       role: 'user',
-      content: Array.isArray(prompt)
-        ? prompt.map(b => (b && b.type === 'image' ? { type: 'text', text: '[Image]' } : b))
-        : prompt,
-      image_count: Array.isArray(prompt) ? prompt.filter(b => b.type === 'image').length : 0,
+      ...(hasPictures(prompt) ? takePictures(prompt, this._whereOf(session)) : { content: prompt }),
       text_content: text,
       timestamp: new Date().toISOString(),
       primary_category: 'USER',
@@ -1301,6 +1299,36 @@ class AcpProviderBase extends EventEmitter {
     this._pushHistory(session, message);
     this.emit('session-output', { session_id: session.id, event: message });
     return message;
+  }
+
+  /** Whose pictures these are (lib/pictures.js). */
+  _whereOf(session) {
+    return { project_id: session.project_id, conversation_id: session.acp_session_id };
+  }
+
+  /** A whole reply, with the pictures it names in the project folder. */
+  _withNamedPictures(session, msg) {
+    if (msg.secondary_type !== 'assistant_text') return msg;
+    const images = picturesNamed(msg.content, session.working_dir, this._whereOf(session));
+    return images.length ? { ...msg, images } : msg;
+  }
+
+  /**
+   * A person's message with pictures, replayed by a resume. An agent that sends
+   * each block on its own (Codex) sends the picture after its text: it joins
+   * that message, as it was sent.
+   */
+  _takeReplayedPictures(session, msg) {
+    const taken = takePictures(msg.content, this._whereOf(session));
+    const text = msg.content.filter(b => b?.type === 'text').map(b => b.text).join('\n');
+    const h = session.messageHistory;
+    const before = !session.pendingDelta && !text ? h[h.length - 1] : null;
+    if (before?.secondary_type === 'user_text') {
+      const content = Array.isArray(before.content) ? before.content : [{ type: 'text', text: before.content }];
+      h[h.length - 1] = { ...before, content: [...content, ...taken.content], images: [...(before.images || []), ...taken.images] };
+      return;
+    }
+    this._bufferEvent(session, { ...msg, ...taken, text_content: text, is_history: true });
   }
 
   /**
@@ -1330,8 +1358,8 @@ class AcpProviderBase extends EventEmitter {
    * A resume's replay is history, never news: it is kept, not sent.
    */
   _closeStream(session) {
-    const p = session.pendingDelta;
-    if (!p) return;
+    if (!session.pendingDelta) return;
+    const p = this._withNamedPictures(session, session.pendingDelta);
     session.pendingDelta = null;
     p.text_content = p.content;
     if (p.is_history) {
@@ -1382,6 +1410,12 @@ class AcpProviderBase extends EventEmitter {
    * replay is kept as history, anything else is published (_publish).
    */
   _take(session, msg) {
+    if (session.client.replaying && hasPictures(msg.content)) {
+      this._takeReplayedPictures(session, msg);
+      return;
+    }
+    if (!msg.metadata?.is_delta) msg = this._withNamedPictures(session, msg);
+
     // Skip agent user_message_chunk echoes — already recorded and sent to
     // every client in sendPrompt. Prevents double user lines.
     if (msg.secondary_type === 'user_text' || msg.message_type === 'USER:user_text') {
@@ -1643,8 +1677,7 @@ class AcpProviderBase extends EventEmitter {
         // never be glued to the start of a new one.
         const eventType = messageTypeOf(event);
         if (session.pendingDelta.message_type !== eventType || !!session.pendingDelta.is_history !== !!event.is_history) {
-          session.pendingDelta.text_content = session.pendingDelta.content;
-          session.messageHistory.push(session.pendingDelta);
+          this._keepReplayed(session);
           session.pendingDelta = this._newPendingDelta(event, eventType);
         } else {
           session.pendingDelta.content += (event.content || '');
@@ -1652,11 +1685,7 @@ class AcpProviderBase extends EventEmitter {
       }
     } else {
       // Non-delta event: finalize any pending delta, then add this event
-      if (session.pendingDelta) {
-        session.pendingDelta.text_content = session.pendingDelta.content;
-        session.messageHistory.push(session.pendingDelta);
-        session.pendingDelta = null;
-      }
+      if (session.pendingDelta) this._keepReplayed(session);
       session.messageHistory.push(event);
     }
 
@@ -1664,6 +1693,14 @@ class AcpProviderBase extends EventEmitter {
 
     this._capHistory(session);
     return true;
+  }
+
+  /** The message a resume's replay was building is whole: kept, sent to no one. */
+  _keepReplayed(session) {
+    const p = this._withNamedPictures(session, session.pendingDelta);
+    session.pendingDelta = null;
+    p.text_content = p.content;
+    session.messageHistory.push(p);
   }
 
   /**

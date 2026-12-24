@@ -555,7 +555,8 @@ function normalizeUserMessage(update, sessionId, isHistory) {
     role: 'user',
     primary_category: 'USER',
     secondary_type: 'user_text',
-    content: textContent,
+    // A replayed picture stays a block, for the session core to keep (lib/pictures.js).
+    content: update.content?.type === 'image' ? [update.content] : textContent,
     text_content: textContent,
     is_history: isHistory,
     metadata: {
