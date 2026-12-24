@@ -561,7 +561,9 @@ function normalizeUserMessage(update, sessionId, isHistory) {
     is_history: isHistory,
     metadata: {
       source: 'copilot-cli',
-      session_id: sessionId
+      session_id: sessionId,
+      // Which message a replayed piece is of: Codex gives its id, Grok its prompt's number.
+      piece_of: update.messageId ?? update._meta?.promptIndex ?? null
     }
   });
 }

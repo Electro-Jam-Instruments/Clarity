@@ -6,9 +6,14 @@
 // so every page and every program following the session can fetch it.
 //
 // Kept in the account's private folder, one folder per project:
-//   <id>       the bytes. id is their SHA-256, so the same picture has the same
-//              address live, in history and after a restart.
-//   <id>.json  its name, and the conversations it is in.
+//   <id>                           the bytes. id is their SHA-256, so the same
+//                                  picture has the same address live, in history
+//                                  and after a restart.
+//   conversations/<conversation>.jsonl  each message of it that has pictures, one
+//                                  a line, as it was sent.
+// A resumed conversation gets its pictures back from that record
+// (restorePictures), not from what the agent replays: Copilot replays only the
+// words, no agent replays a name, and a file an agent named may have changed.
 // A picture stays as long as its conversation does (Brett, 2026-12-24). Nothing
 // here deletes one.
 //
@@ -56,17 +61,13 @@ function mimeOf(bytes) {
     return null;
 }
 
-function readNote(file) {
-    try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return {}; }
-}
-
 /**
  * Keep a picture. One that cannot be kept (not a picture, no project, the disk
  * refused) still has its entry, with no id and no url, so a message's
  * pictures stay in step with its [Image] marks.
  * @returns {{ id: string|null, name: string|null, mime: string|null, size: number, url: string|null }}
  */
-function keep(bytes, { name = null, project_id: key, conversation_id: conversation = null }) {
+function keep(bytes, { name = null, project_id: key }) {
     const mime = mimeOf(bytes);
     const none = { id: null, name, mime, size: bytes.length, url: null };
     if (!mime || !key) return none;
@@ -81,18 +82,55 @@ function keep(bytes, { name = null, project_id: key, conversation_id: conversati
             fs.writeFileSync(tmp, bytes);
             fs.renameSync(tmp, file);
         }
-        const note = readNote(`${file}.json`);
-        const conversations = note.conversations || [];
-        const next = {
-            name: name || note.name || null,
-            conversations: !conversation || conversations.includes(conversation) ? conversations : [...conversations, conversation]
-        };
-        if (JSON.stringify(next) !== JSON.stringify(note)) fs.writeFileSync(`${file}.json`, JSON.stringify(next), 'utf8');
-        return { id, name: next.name, mime, size: bytes.length, url: `/api/projects/${encodeURIComponent(projectId)}/images/${id}` };
+        return { id, name, mime, size: bytes.length, url: `/api/projects/${encodeURIComponent(projectId)}/images/${id}` };
     } catch (e) {
         console.warn(`[PICTURES] Could not keep a picture (${e.message})`);
         return none;
     }
+}
+
+const recordFile = ({ project_id: key, conversation_id: conversation }) =>
+    path.join(projectDir(plainId(key)), 'conversations', `${encodeURIComponent(conversation)}.jsonl`);
+
+// Which message this is: whose, its words, and how many before it have the same.
+// Agents replay the spaces between a message's pieces in their own ways.
+const kindOf = (m) => (m.secondary_type === 'user_text' || m.secondary_type === 'assistant_text' ? m.secondary_type : null);
+const keyOf = (m) => `${kindOf(m)}:${String(m.text_content || '').replace(/\s+/g, '')}`;
+
+/** Remember a message that has pictures, for when its conversation is resumed. history: what came before it. */
+export function recordPictures(message, history, where) {
+    if (!where.project_id || !where.conversation_id || !message.images?.length) return;
+    const key = keyOf(message);
+    const line = {
+        key, nth: history.filter(m => m.id !== message.id && keyOf(m) === key).length, images: message.images,
+        ...(kindOf(message) === 'user_text' ? { content: message.content, text_content: message.text_content } : {})
+    };
+    try {
+        const file = recordFile(where);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.appendFileSync(file, JSON.stringify(line) + '\n', 'utf8');
+    } catch (e) {
+        console.warn(`[PICTURES] Could not remember a message's pictures (${e.message})`);
+    }
+}
+
+/** A resumed conversation's messages, those recorded with pictures as they were sent. */
+export function restorePictures(history, where) {
+    if (!where.project_id || !where.conversation_id) return history;
+    let lines;
+    try { lines = fs.readFileSync(recordFile(where), 'utf8').split('\n').filter(Boolean); } catch { return history; }
+    const recorded = new Map();
+    for (const line of lines) {
+        try { const { key, nth, ...had } = JSON.parse(line); recorded.set(`${nth}:${key}`, had); } catch { /* a line cut short */ }
+    }
+    const seen = new Map();
+    return history.map(m => {
+        if (!kindOf(m)) return m;
+        const key = keyOf(m), nth = seen.get(key) || 0;
+        seen.set(key, nth + 1);
+        const had = recorded.get(`${nth}:${key}`);
+        return had ? { ...m, ...had } : m;
+    });
 }
 
 /** A kept picture: { bytes, mime }, or null. */

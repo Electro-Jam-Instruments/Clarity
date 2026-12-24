@@ -47,15 +47,15 @@ test('a picture sent and one the agent names have an address, live and in histor
     expect(JSON.stringify([out, session.messageHistory])).not.toContain(DATA);
 });
 
-test('a resume brings both back: the picture joins the message it was sent with', async () => {
+test('a conversation Clarity has no record of: a picture the agent replays is kept, and none is guessed for a reply', async () => {
     const session = await start({ load: { session_id: 'old', replay: [
-        said('user_message_chunk', 'Draw this'),
-        { sessionUpdate: 'user_message_chunk', content: { type: 'image', mimeType: 'image/png', data: DATA } },
+        { ...said('user_message_chunk', 'Draw this'), messageId: 'm1' },
+        { sessionUpdate: 'user_message_chunk', messageId: 'm1', content: { type: 'image', mimeType: 'image/png', data: DATA } },
         said('agent_message_chunk', 'Saved chart.png'),
         said('user_message_chunk', 'Thanks'),
     ] }, turns: [] }, { resume: true });
     const kept = session.messageHistory.map(m => [m.text_content, m.images?.length || 0]);
-    expect(kept).toEqual([['Draw this', 1], ['Saved chart.png', 1], ['Thanks', 0]]);
+    expect(kept).toEqual([['Draw this', 1], ['Saved chart.png', 0], ['Thanks', 0]]);
     expect(JSON.stringify(session.messageHistory)).not.toContain(DATA);
     expect(out).toEqual([]);
 });
@@ -72,4 +72,75 @@ test('a Claude Code conversation read back from its transcript has addresses, no
     const [kept] = session.messageHistory;
     expect(kept).toMatchObject({ text_content: 'Draw this', is_history: true, images: [{ mime: 'image/png', url: expect.any(String) }] });
     expect(JSON.stringify(kept)).not.toContain(DATA);
+});
+
+const picture = (name = undefined) => ({ type: 'image', ...(name ? { name } : {}), source: { type: 'base64', media_type: 'image/png', data: DATA } });
+const words = (text) => ({ type: 'text', text });
+const reply = (text) => ({ steps: [{ update: said('agent_message_chunk', text) }, { end: { stopReason: 'end_turn' } }] });
+async function stop() {
+    const child = provider.sessions.get('s1').client.process;
+    const gone = new Promise(r => child.once('exit', r));
+    await provider.stopSession('s1');
+    await gone;
+}
+const shown = (session) => session.messageHistory.filter(m => m.type !== 'session_result' && m.secondary_type !== 'session_result')
+    .map(m => [m.text_content, (m.images || []).map(i => i.name)]);
+
+test('an agent that replays only the words (Copilot): the message has its pictures back, where they were', async () => {
+    let session = await start({ turns: [reply('A plum.')] });
+    const conversation = session.acp_session_id;
+    await provider.sendPrompt('s1', 'What is this?');
+    await provider.sendPrompt('s1', [words('What is'), picture('plum-47.png'), words('this?')]);
+    const sent = session.messageHistory.filter(m => m.type === 'user')[1];
+    await stop();
+    session = await start({ load: { session_id: conversation, replay: [
+        said('user_message_chunk', 'What is this?'), said('agent_message_chunk', 'A plum.'),
+        said('user_message_chunk', 'What is this?'), said('agent_message_chunk', 'A plum.')
+    ] }, turns: [] }, { resume: true });
+    expect(shown(session)).toEqual([['What is this?', []], ['A plum.', []], ['What is\nthis?', ['plum-47.png']], ['A plum.', []]]);
+    expect(session.messageHistory[2]).toMatchObject({ content: sent.content, images: sent.images });
+});
+
+test('a name belongs to its message: the same picture under another name later changes nothing before it', async () => {
+    fs.writeFileSync(path.join(work, 'made.png'), Buffer.from(DATA, 'base64'));
+    let session = await start({ turns: [reply('Saved made.png')] });
+    const conversation = session.acp_session_id;
+    await provider.sendPrompt('s1', [words('Look'), picture('plum-47.png')]);
+    await provider.sendPrompt('s1', [words('And'), picture()]);
+    const live = shown(session);
+    expect(live).toEqual([['Look', ['plum-47.png']], ['Saved made.png', ['made.png']], ['And', [null]], ['Saved made.png', ['made.png']]]);
+    await stop();
+    const chunk = (part, content) => ({ sessionUpdate: 'user_message_chunk', messageId: part, content });
+    const image = { type: 'image', mimeType: 'image/png', data: DATA };
+    session = await start({ load: { session_id: conversation, replay: [
+        chunk('a', words('Look')), chunk('a', image), said('agent_message_chunk', 'Saved made.png'),
+        chunk('b', words('And')), chunk('b', image), said('agent_message_chunk', 'Saved made.png')
+    ] }, turns: [] }, { resume: true });
+    expect(shown(session)).toEqual(live);
+});
+
+test('a reply keeps the picture it had when the file has changed since', async () => {
+    let session = await start({ turns: [reply('Saved chart.png')] });
+    const conversation = session.acp_session_id;
+    await provider.sendPrompt('s1', 'Draw');
+    const before = session.messageHistory.find(m => m.images).images;
+    await stop();
+    fs.writeFileSync(path.join(work, 'chart.png'), Buffer.concat([Buffer.from(DATA, 'base64'), Buffer.from('changed')]));
+    session = await start({ load: { session_id: conversation, replay: [said('user_message_chunk', 'Draw'), said('agent_message_chunk', 'Saved chart.png')] }, turns: [] }, { resume: true });
+    expect(session.messageHistory.find(m => m.images).images).toEqual(before);
+});
+
+test.each([
+    ['Codex', (part) => ({ messageId: `m${part}` })],
+    ['Grok', (part) => ({ _meta: { promptIndex: part } })]
+])('%s replays a message a piece at a time: it is one message, and the next one is its own', async (_name, mark) => {
+    const piece = (part, content) => ({ sessionUpdate: 'user_message_chunk', content, ...mark(part) });
+    const image = { type: 'image', mimeType: 'image/png', data: DATA };
+    const session = await start({ load: { session_id: 'old', replay: [
+        piece(0, words('one')), piece(0, image), piece(0, words('two')), piece(0, image), piece(0, words('three')),
+        piece(1, words('next'))
+    ] }, turns: [] }, { resume: true });
+    expect(shown(session)).toEqual([['one\ntwo\nthree', [null, null]], ['next', []]]);
+    expect(session.messageHistory[0].content.map(b => b.text)).toEqual(['one', '[Image]', 'two', '[Image]', 'three']);
+    expect(session.messageHistory[1].content).toBe('next');
 });

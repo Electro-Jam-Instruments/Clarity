@@ -48,7 +48,7 @@ import { randomUUID } from 'crypto';
 import { createMachine } from '../../../shared/lifecycle/machine.js';
 import { capKept, historyPage } from '../../lib/historyCap.js';
 import { releaseFolder } from '../../lib/folderClaims.js';
-import { hasPictures, picturesNamed, takePictures } from '../../lib/pictures.js';
+import { hasPictures, picturesNamed, recordPictures, restorePictures, takePictures } from '../../lib/pictures.js';
 import {
   normalizeACPEvent,
   buildSessionResultMessage,
@@ -289,6 +289,7 @@ class AcpProviderBase extends EventEmitter {
       const opened = await this._openSession(client, init, agentDir, { session_id: sessionId, shouldResume, prior });
       alive();
       session.acp_session_id = opened.sessionId;
+      if (opened.memory === 'resumed') this._finishReplay(session);
       // Kept for a live model change: the agent's own model list, and the effort.
       session.opened = opened;
       session.effort = options.effort || null;
@@ -1296,6 +1297,7 @@ class AcpProviderBase extends EventEmitter {
         ...(clientMessageId ? { client_message_id: clientMessageId } : {})
       }
     };
+    recordPictures(message, session.messageHistory, this._whereOf(session));
     this._pushHistory(session, message);
     this.emit('session-output', { session_id: session.id, event: message });
     return message;
@@ -1306,29 +1308,49 @@ class AcpProviderBase extends EventEmitter {
     return { project_id: session.project_id, conversation_id: session.acp_session_id };
   }
 
-  /** A whole reply, with the pictures it names in the project folder. */
+  /** A whole reply, just ended, with the pictures it names in the project folder. */
   _withNamedPictures(session, msg) {
     if (msg.secondary_type !== 'assistant_text') return msg;
     const images = picturesNamed(msg.content, session.working_dir, this._whereOf(session));
-    return images.length ? { ...msg, images } : msg;
+    if (!images.length) return msg;
+    const reply = { ...msg, text_content: msg.content, images };
+    recordPictures(reply, session.messageHistory, this._whereOf(session));
+    return reply;
   }
 
   /**
-   * A person's message with pictures, replayed by a resume. An agent that sends
-   * each block on its own (Codex) sends the picture after its text: it joins
-   * that message, as it was sent.
+   * A person's message, replayed by a resume. Codex and Grok send each piece of
+   * it (words, a picture, words) on its own, and say which message it is of:
+   * the pieces are one message again, as it was sent.
    */
-  _takeReplayedPictures(session, msg) {
-    const taken = takePictures(msg.content, this._whereOf(session));
-    const text = msg.content.filter(b => b?.type === 'text').map(b => b.text).join('\n');
+  _takeReplayedPrompt(session, msg) {
+    const { piece_of: piece = null, ...metadata } = msg.metadata || {};
+    const pictures = hasPictures(msg.content);
+    let next = {
+      ...msg, metadata, is_history: true,
+      ...(pictures ? takePictures(msg.content, this._whereOf(session)) : {}),
+      text_content: pictures ? msg.content.filter(b => b?.type === 'text').map(b => b.text).join('\n') : msg.text_content
+    };
     const h = session.messageHistory;
-    const before = !session.pendingDelta && !text ? h[h.length - 1] : null;
-    if (before?.secondary_type === 'user_text') {
-      const content = Array.isArray(before.content) ? before.content : [{ type: 'text', text: before.content }];
-      h[h.length - 1] = { ...before, content: [...content, ...taken.content], images: [...(before.images || []), ...taken.images] };
+    const last = h[h.length - 1];
+    if (piece !== null && piece === session.replayedPiece && !session.pendingDelta && last?.secondary_type === 'user_text') {
+      const blocks = (m) => (Array.isArray(m.content) ? m.content : [{ type: 'text', text: m.content }]);
+      const text = [last.text_content, next.text_content].filter(Boolean).join('\n');
+      const images = [...(last.images || []), ...(next.images || [])];
+      h[h.length - 1] = {
+        ...last, text_content: text,
+        ...(images.length ? { content: [...blocks(last), ...blocks(next)], images } : { content: text })
+      };
       return;
     }
-    this._bufferEvent(session, { ...msg, ...taken, text_content: text, is_history: true });
+    session.replayedPiece = piece;
+    this._bufferEvent(session, next);
+  }
+
+  /** A resume's replay is all here: its last message is whole, and its pictures are back. */
+  _finishReplay(session) {
+    if (session.pendingDelta?.is_history) this._closeStream(session);
+    session.messageHistory = restorePictures(session.messageHistory, this._whereOf(session));
   }
 
   /**
@@ -1358,14 +1380,15 @@ class AcpProviderBase extends EventEmitter {
    * A resume's replay is history, never news: it is kept, not sent.
    */
   _closeStream(session) {
-    if (!session.pendingDelta) return;
-    const p = this._withNamedPictures(session, session.pendingDelta);
+    let p = session.pendingDelta;
+    if (!p) return;
     session.pendingDelta = null;
     p.text_content = p.content;
     if (p.is_history) {
       this._pushHistory(session, p);
       return;
     }
+    p = this._withNamedPictures(session, p);
     p.metadata.is_final = true;
     // A turn ending on assistant text: that text is its summary (session_result).
     if (p.secondary_type === 'assistant_text' || p.type === 'text') {
@@ -1410,16 +1433,10 @@ class AcpProviderBase extends EventEmitter {
    * replay is kept as history, anything else is published (_publish).
    */
   _take(session, msg) {
-    if (session.client.replaying && hasPictures(msg.content)) {
-      this._takeReplayedPictures(session, msg);
-      return;
-    }
-    if (!msg.metadata?.is_delta) msg = this._withNamedPictures(session, msg);
-
     // Skip agent user_message_chunk echoes — already recorded and sent to
     // every client in sendPrompt. Prevents double user lines.
     if (msg.secondary_type === 'user_text' || msg.message_type === 'USER:user_text') {
-      const text = String(msg.text_content || msg.content || '').trim();
+      const text = String(msg.text_content || (typeof msg.content === 'string' ? msg.content : '')).trim();
       // Provider-specific echo filter first (e.g. Grok's oversized/resume blobs)
       if (this._filterUserEcho(session, msg, text)) {
         return;
@@ -1429,6 +1446,10 @@ class AcpProviderBase extends EventEmitter {
       // so every echo of it is redundant. Grok splits the
       // echo PER CONTENT BLOCK, so match the whole prompt AND its
       // blocks/lines AND empty (image) fragments — not just the joined whole.
+      if (session.client.replaying && (text || hasPictures(msg.content))) {
+        this._takeReplayedPrompt(session, msg);
+        return;
+      }
       if (this._matchesRecordedUserPrompt(session, text)) {
         this._log('EVENT', `skipping duplicate user_message_chunk`, { sid: session.id, len: text.length });
         return;
@@ -1445,7 +1466,7 @@ class AcpProviderBase extends EventEmitter {
       return;
     }
 
-    this._publish(session, msg);
+    this._publish(session, msg.metadata?.is_delta ? msg : this._withNamedPictures(session, msg));
   }
 
   _attachClientHandlers(session) {
@@ -1677,7 +1698,8 @@ class AcpProviderBase extends EventEmitter {
         // never be glued to the start of a new one.
         const eventType = messageTypeOf(event);
         if (session.pendingDelta.message_type !== eventType || !!session.pendingDelta.is_history !== !!event.is_history) {
-          this._keepReplayed(session);
+          session.pendingDelta.text_content = session.pendingDelta.content;
+          session.messageHistory.push(session.pendingDelta);
           session.pendingDelta = this._newPendingDelta(event, eventType);
         } else {
           session.pendingDelta.content += (event.content || '');
@@ -1685,7 +1707,11 @@ class AcpProviderBase extends EventEmitter {
       }
     } else {
       // Non-delta event: finalize any pending delta, then add this event
-      if (session.pendingDelta) this._keepReplayed(session);
+      if (session.pendingDelta) {
+        session.pendingDelta.text_content = session.pendingDelta.content;
+        session.messageHistory.push(session.pendingDelta);
+        session.pendingDelta = null;
+      }
       session.messageHistory.push(event);
     }
 
@@ -1693,14 +1719,6 @@ class AcpProviderBase extends EventEmitter {
 
     this._capHistory(session);
     return true;
-  }
-
-  /** The message a resume's replay was building is whole: kept, sent to no one. */
-  _keepReplayed(session) {
-    const p = this._withNamedPictures(session, session.pendingDelta);
-    session.pendingDelta = null;
-    p.text_content = p.content;
-    session.messageHistory.push(p);
   }
 
   /**

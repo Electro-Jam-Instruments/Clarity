@@ -41,10 +41,10 @@ describe('a picture a person sends', () => {
         expect(Buffer.from(await res.arrayBuffer()).equals(PNG)).toBe(true);
     });
 
-    test('keeps its id and name when it is seen again without one (a resume)', () => {
-        const [again] = takePictures([{ type: 'image', mimeType: 'image/png', data: PNG.toString('base64') }], { ...where, conversation_id: 'c2' }).images;
-        expect(again.name).toBe('cake.png');
-        expect(JSON.parse(fs.readFileSync(path.join(dir, 'recipe-book', `${again.id}.json`), 'utf8')).conversations).toEqual(['c1', 'c2']);
+    test('has the same id again, and only the name it was sent with', () => {
+        const [first] = takePictures([image({ name: 'cake.png' })], where).images;
+        const [again] = takePictures([{ type: 'image', mimeType: 'image/png', data: PNG.toString('base64') }], where).images;
+        expect(again).toEqual({ ...first, name: null });
     });
 
     test('what is not a picture is not kept, whatever it says it is, and the others keep their place', () => {
@@ -56,7 +56,7 @@ describe('a picture a person sends', () => {
     test('is read only in its own project, by its whole id', async () => {
         const [{ id }] = takePictures([image()], where).images;
         for (const url of [`/api/projects/budget-tracker/images/${id}`, '/api/projects/recipe-book/images/..%2F..%2Fx',
-            `/api/projects/recipe-book/images/${id}.json`, `/api/projects/..%2Frecipe-book/images/${id}`]) {
+            '/api/projects/recipe-book/images/conversations', `/api/projects/..%2Frecipe-book/images/${id}`]) {
             expect((await fetch(base + url)).status).toBe(404);
         }
     });

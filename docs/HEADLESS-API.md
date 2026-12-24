@@ -169,6 +169,7 @@ A message with pictures has `images: [{ id, name, mime, size, url, alt? }]`, liv
 - `id` is the SHA-256 of the picture, so the same picture always has the same `id`.
 - `name` is the file name, or `null` when the sender gave none. `alt` is there when the reply gave one.
 - `url` is a path on the same server. Read it with your key, as any other call: see [REST API](./REST-API.md#get-a-picture). It is `null` when the picture could not be kept.
+- After a restart, a resumed conversation has the same pictures and names again.
 - A streamed reply has its `images` on its last piece (`metadata.is_final`).
 
 ### Example: start a session and print the replies
