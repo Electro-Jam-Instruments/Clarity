@@ -887,7 +887,7 @@
       "summary": "what is shown: frontend/src/components/messages/MessageContextMenu.jsx line 44: now \"<MenuItem key={`${i}-${p.id}`} icon={<Image16Regular />} onClick={() => onShowPicture(p)}>{`Show ...\"",
       "approved_by": "Brett",
       "date": "2026-12-25",
-      "note": "For testing only, not the final yes: 'i think we are in the palce to do this' (2026-12-25), to a brief that says: 'Commit everything that is now on 3008, including the page work ... This is for testing only ... The wording and focus can still change after the test.'"
+      "note": "Final yes: 'just get it to man alpha ASAP' (2026-12-25), to the list of picture wording, focus and the updater log line and the question of merging to main. Before that, for testing only: 'i think we are in the palce to do this' (2026-12-25), to a brief that says: 'Commit everything that is now on 3008, including the page work ... This is for testing only ... The wording and focus can still change after the test.'"
     },
     {
       "id": "b2c6fa07b2fe",
@@ -895,7 +895,7 @@
       "summary": "what is shown: frontend/src/components/messages/pictures.jsx line 62: now \"if (failed) return <span>{`${pictureName(picture)}: not available`}</span>\" and 8 more lines",
       "approved_by": "Brett",
       "date": "2026-12-25",
-      "note": "For testing only, not the final yes: 'i think we are in the palce to do this' (2026-12-25), to a brief that says: 'Commit everything that is now on 3008, including the page work ... This is for testing only ... The wording and focus can still change after the test.'"
+      "note": "Final yes: 'just get it to man alpha ASAP' (2026-12-25), to the list of picture wording, focus and the updater log line and the question of merging to main. Before that, for testing only: 'i think we are in the palce to do this' (2026-12-25), to a brief that says: 'Commit everything that is now on 3008, including the page work ... This is for testing only ... The wording and focus can still change after the test.'"
     },
     {
       "id": "5476c5534a63",
@@ -903,7 +903,7 @@
       "summary": "where focus goes: frontend/src/components/messages/UnifiedMessageDisplay.jsx line 900: now \"if (opener) requestAnimationFrame(() => (opener.isConnected ? opener : listboxRef.current)?.focus())\" and 1 more lines",
       "approved_by": "Brett",
       "date": "2026-12-25",
-      "note": "For testing only, not the final yes: 'i think we are in the palce to do this' (2026-12-25), to a brief that says: 'Commit everything that is now on 3008, including the page work ... This is for testing only ... The wording and focus can still change after the test.'"
+      "note": "Final yes: 'just get it to man alpha ASAP' (2026-12-25), to the list of picture wording, focus and the updater log line and the question of merging to main. Before that, for testing only: 'i think we are in the palce to do this' (2026-12-25), to a brief that says: 'Commit everything that is now on 3008, including the page work ... This is for testing only ... The wording and focus can still change after the test.'"
     },
     {
       "id": "fca152699104",
@@ -911,7 +911,7 @@
       "summary": "where focus goes: frontend/src/components/messages/pictures.jsx line 93: now \"if (data.type !== 'menuItemClick') buttonRef.current?.focus()\" and 4 more lines",
       "approved_by": "Brett",
       "date": "2026-12-25",
-      "note": "For testing only, not the final yes: 'i think we are in the palce to do this' (2026-12-25), to a brief that says: 'Commit everything that is now on 3008, including the page work ... This is for testing only ... The wording and focus can still change after the test.'"
+      "note": "Final yes: 'just get it to man alpha ASAP' (2026-12-25), to the list of picture wording, focus and the updater log line and the question of merging to main. Before that, for testing only: 'i think we are in the palce to do this' (2026-12-25), to a brief that says: 'Commit everything that is now on 3008, including the page work ... This is for testing only ... The wording and focus can still change after the test.'"
     },
     {
       "id": "f49052722e8c",
@@ -919,7 +919,7 @@
       "summary": "what is shown: scripts/update-swap.ps1 line 1109: now \"{ foreach ($n in $Names) { $said = Set-DelayedStart $n; if ($said.StartsWith('[WARN] ')) { Write-...\" and 1 more lines",
       "approved_by": "Brett",
       "date": "2026-12-25",
-      "note": "For testing only, not the final yes: 'i think we are in the palce to do this' (2026-12-25), to a brief that says: 'push only fixes for what the test finds'. A new warning line in the updater's log."
+      "note": "Final yes: 'just get it to man alpha ASAP' (2026-12-25), to the list of picture wording, focus and the updater log line and the question of merging to main. Before that, for testing only: 'i think we are in the palce to do this' (2026-12-25), to a brief that says: 'push only fixes for what the test finds'. A new warning line in the updater's log."
     }
   ]
 }

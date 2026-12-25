@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.9.20] - 2026-12-25
+
+This alpha is for testing only. Nothing prompts a regular install to update to it.
+
 ### Added
 - **Pictures in a conversation:** a picture you add, one another program sends, and one an agent's reply names in the project folder now show in the conversation, and still do after a reload. The message says each picture's name. "Show image" in the message menu opens it large, where you can save it. (Issue #139.)
 - **Links and pictures inside a message:** press Enter to go into a message, then Tab to each link and picture. Enter opens it. A picture has its own menu, with "Show image" and "Save picture". (Issue #139.)
@@ -18,6 +22,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 - **Send and Stop stay in view in a small window,** down to 502 by 360 or 360 by 502 effective pixels. (Issue #149.)
+- **An update no longer leaves the server stopped** when one of its Windows service settings can't be changed: the update goes on, and its log has a warning. The updater that comes with 0.9.19 still has the fault, so update from it with this version's updater.
+
+### Known issues
+- After a reload on a slow link, sessions load more slowly than in 0.9.18. (Issue #130.)
+- With a message queued during a Claude Code reply, "Completed" and "sent" are heard in a varying order. (Issue #131.)
+- When Claude Code compacts by itself during a turn, the session goes on saying "Compacting" until the turn ends. (Issue #151.)
 
 ## [0.9.19] - 2026-12-23
 
