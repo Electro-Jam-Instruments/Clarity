@@ -912,6 +912,14 @@
       "approved_by": "Brett",
       "date": "2026-12-25",
       "note": "For testing only, not the final yes: 'i think we are in the palce to do this' (2026-12-25), to a brief that says: 'Commit everything that is now on 3008, including the page work ... This is for testing only ... The wording and focus can still change after the test.'"
+    },
+    {
+      "id": "f49052722e8c",
+      "file": "scripts/update-swap.ps1",
+      "summary": "what is shown: scripts/update-swap.ps1 line 1109: now \"{ foreach ($n in $Names) { $said = Set-DelayedStart $n; if ($said.StartsWith('[WARN] ')) { Write-...\" and 1 more lines",
+      "approved_by": "Brett",
+      "date": "2026-12-25",
+      "note": "For testing only, not the final yes: 'i think we are in the palce to do this' (2026-12-25), to a brief that says: 'push only fixes for what the test finds'. A new warning line in the updater's log."
     }
   ]
 }

@@ -363,7 +363,8 @@ function Set-DelayedStart {
     $svc = Get-ItemProperty -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Services\$Name" -ErrorAction SilentlyContinue
     if (-not $svc) { return "No service $Name, so its start was not changed" }
     if ($svc.Start -ne 2) { return "$Name does not start automatically, so its start was left as it is" }
-    if ($svc.DelayedAutostart -eq 1) { return "$Name already starts after Windows has settled (delayed automatic start)" }
+    # No such value on a service that was never delayed, and strict mode throws on a missing one.
+    if ($svc.PSObject.Properties['DelayedAutostart'] -and $svc.DelayedAutostart -eq 1) { return "$Name already starts after Windows has settled (delayed automatic start)" }
     $null = & sc.exe config $Name start= delayed-auto 2>&1
     if ($LASTEXITCODE -ne 0) { return "[WARN] $Name was not set to delayed automatic start (sc.exe exit $LASTEXITCODE). In an administrator terminal: sc.exe config $Name start= delayed-auto" }
     return "$Name now starts after Windows has settled (delayed automatic start)"
@@ -418,7 +419,8 @@ function Invoke-SetupSelfTest {
     $script:startTypes = @{ 'Auto' = [pscustomobject]@{ Start = 2 }; 'Delayed' = [pscustomobject]@{ Start = 2; DelayedAutostart = 1 }; 'Manual' = [pscustomobject]@{ Start = 3 } }
     $said = @((Set-DelayedStart 'Gone'), (Set-DelayedStart 'Manual'), (Set-DelayedStart 'Delayed'))
     Check 'start: a service that is not there, starts by hand, or is already delayed is left as it is' ((($script:scCalls).Count -eq 0) -and ($said[0] -ceq 'No service Gone, so its start was not changed') -and ($said[1] -ceq 'Manual does not start automatically, so its start was left as it is') -and ($said[2] -ceq 'Delayed already starts after Windows has settled (delayed automatic start)'))
-    $said = Set-DelayedStart 'Auto'
+    # Strict, as update-swap.ps1 runs it: a value that is not there throws (issue #139).
+    $said = & { Set-StrictMode -Version Latest; Set-DelayedStart 'Auto' }
     Check 'start: a service that starts automatically is set to delayed automatic start' ((($script:scCalls -join '|') -ceq 'config Auto start= delayed-auto') -and ($said -ceq 'Auto now starts after Windows has settled (delayed automatic start)'))
     $script:scExit = 5; $said = Set-DelayedStart 'Auto'; $script:scExit = 0
     Check 'start: when Windows refuses, it says so, with the command to run' ($said -ceq '[WARN] Auto was not set to delayed automatic start (sc.exe exit 5). In an administrator terminal: sc.exe config Auto start= delayed-auto')
