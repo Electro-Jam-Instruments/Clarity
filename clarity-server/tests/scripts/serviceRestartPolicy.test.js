@@ -62,9 +62,14 @@ describe('the service restart policy', () => {
         const updater = read('scripts/update-swap.ps1');
         // The root's definition, from the new version's template, once current names that version.
         expect(updater).toContain("Update-RestartPolicy -XmlPath (Join-Path $InstallPath (Get-ServiceXmlName)) -TemplatePath (Join-Path $StagingPath 'bin\\ClarityServer.xml.template')");
-        const told = updater.indexOf('foreach ($n in $services) { Restore-RecoveryRestart $n }');
-        expect(told).toBeGreaterThan(-1);
-        expect(updater.indexOf('Start-Services -Names $services', told)).toBeGreaterThan(told);
+        expect(updater).toContain('foreach ($n in $Names) { Restore-RecoveryRestart $n }');
+        // In the switch: once current names the new version, and before the start.
+        const swap = updater.slice(updater.indexOf('function Invoke-Swap {'));
+        const switched = swap.indexOf('Set-Junction -Path $CurrentLink -Target $StagingPath');
+        const told = swap.indexOf('Set-ServiceSettings -Names $services');
+        expect(switched).toBeGreaterThan(-1);
+        expect(told).toBeGreaterThan(switched);
+        expect(swap.slice(told)).toMatch(/^Set-ServiceSettings -Names \$services\s+Start-Services -Names \$services/);
         // The service setup still writes a new install's file from the template.
         expect(read('scripts/setup-service.ps1')).toContain('bin\\ClarityServer.xml.template');
     });
