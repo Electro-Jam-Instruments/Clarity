@@ -847,6 +847,16 @@ export function useUnifiedSession({
       setMessages(prev => prev.filter(m => !ids.has(m.id)));
     });
 
+    // A picture that came without alt text has some now (#140): it is shown and
+    // read with it from here on. Nothing is announced.
+    socket.on('unified:picture', (data) => {
+      if (data?.session_id !== sessionIdRef.current) return;
+      const named = (m) => (m.images?.some(p => p.id === data.picture_id && !p.alt)
+        ? { ...m, images: m.images.map(p => (p.id === data.picture_id && !p.alt ? { ...p, alt: data.alt } : p)) } : m);
+      messagesRef.current = messagesRef.current.map(named);
+      setMessages(prev => prev.map(named));
+    });
+
     // Session started. Gated (2026-07-20): this is a ROOM broadcast — with the
     // deterministic session id, another client starting "the same" session slot
     // would otherwise promote this idle tab to active. Accept it only when this

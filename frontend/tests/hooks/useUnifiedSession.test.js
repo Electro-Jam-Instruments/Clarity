@@ -1901,6 +1901,20 @@ describe('useUnifiedSession', () => {
       expect(result.current.messages.map(m => m.text_content)).toEqual(['the long one']);
     });
 
+    it('alt text written for a picture goes into the message that has it, and only where it had none (#140)', () => {
+      const { result } = renderHook(() => useUnifiedSession({ serverUrl: 'http://localhost:3001', project_id: 'p1', session_type: 'copilot' }));
+      connectWithRunningSession();
+      const images = [{ id: 'a', name: 'cake.png' }, { id: 'a', name: 'cake.png', alt: 'The cake' }, { id: 'b', name: 'other.png' }];
+      act(() => {
+        mockSocket._handlers['unified:message']({ id: 'u1', primary_category: 'USER', secondary_type: 'user_text', content: 'x', text_content: 'x', images, metadata: { source: 'user' } });
+      });
+      const alts = () => result.current.messages[0].images.map(p => p.alt);
+      act(() => { mockSocket._handlers['unified:picture']({ session_id: 'another-run', picture_id: 'a', alt: 'Not ours' }); });
+      expect(alts()).toEqual([undefined, 'The cake', undefined]);
+      act(() => { mockSocket._handlers['unified:picture']({ session_id: RUNNING_ID, picture_id: 'a', alt: 'A plum cake.' }); });
+      expect(alts()).toEqual(['A plum cake.', 'The cake', undefined]);
+    });
+
     it('a withdrawal for another session is not ours', () => {
       const { result } = renderHook(() => useUnifiedSession({ serverUrl: 'http://localhost:3001', project_id: 'p1', session_type: 'copilot' }));
       connectWithRunningSession();

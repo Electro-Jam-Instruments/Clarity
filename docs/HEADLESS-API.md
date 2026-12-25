@@ -147,6 +147,7 @@ Each goes to every connection in the session's room:
 - `unified:activity`: a turn is alive but quiet.
 - `unified:tasks`: sub-agents still running.
 - `unified:prompts-withdrawn`: a stop took waiting prompts back.
+- `unified:picture`: `{ session_id, project_id, picture_id, alt }`. A picture that came without alt text has some now. It is for every message of the session with that picture. History carries it too.
 - `unified:error`: `{ session_id, error, type }`.
 - `unified:session-ended`: `{ session_id, project_id, stop_reason }`. `stop_reason` is `idle` when the server stopped a quiet session (`stop_after_idle_minutes`).
 
@@ -167,7 +168,7 @@ A message with pictures has `images: [{ id, name, mime, size, url, alt? }]`, liv
 - On a person's message: the pictures sent with it. `content` has an `[Image]` text block for each one, in the same order.
 - On a reply: each png, jpg, gif, webp or bmp file in the project folder that the reply names by its path, up to 10. It is a copy, made as the reply ended.
 - `id` is the SHA-256 of the picture, so the same picture always has the same `id`.
-- `name` is the file name, or `null` when the sender gave none. `alt` is there when the reply gave one.
+- `name` is the file name, or `null` when the sender gave none. `alt` is there when the reply gave one, or when the agent has written one since: see `unified:picture`. One the agent wrote ends in " (automatic description)".
 - `url` is a path on the same server. Read it with your key, as any other call: see [REST API](./REST-API.md#get-a-picture). It is `null` when the picture could not be kept.
 - After a restart, a resumed conversation has the same pictures and names again.
 - A picture is kept as long as its conversation. It goes when its project is deleted with its files. Removing or archiving a project keeps it.

@@ -9,6 +9,8 @@
 //   <id>                           the bytes. id is their SHA-256, so the same
 //                                  picture has the same address live, in history
 //                                  and after a restart.
+//   <id>.txt                       the alt text an agent wrote for it, when it came
+//                                  with none (lib/describePictures.js).
 //   conversations/<conversation>.jsonl  each message of it that has pictures, one
 //                                  a line, as it was sent.
 // A resumed conversation gets its pictures back from that record
@@ -65,7 +67,7 @@ function mimeOf(bytes) {
  * Keep a picture. One that cannot be kept (not a picture, no project, the disk
  * refused) still has its entry, with no id and no url, so a message's
  * pictures stay in step with its [Image] marks.
- * @returns {{ id: string|null, name: string|null, mime: string|null, size: number, url: string|null }}
+ * @returns {{ id: string|null, name: string|null, mime: string|null, size: number, url: string|null, alt?: string }}
  */
 function keep(bytes, { name = null, project_id: key }) {
     const mime = mimeOf(bytes);
@@ -82,11 +84,29 @@ function keep(bytes, { name = null, project_id: key }) {
             fs.writeFileSync(tmp, bytes);
             fs.renameSync(tmp, file);
         }
-        return { id, name, mime, size: bytes.length, url: `/api/projects/${encodeURIComponent(projectId)}/images/${id}` };
+        return withWords({ id, name, mime, size: bytes.length, url: `/api/projects/${encodeURIComponent(projectId)}/images/${id}` }, key);
     } catch (e) {
         console.warn(`[PICTURES] Could not keep a picture (${e.message})`);
         return none;
     }
+}
+
+const wordsFile = (key, id) => path.join(projectDir(plainId(key)), `${id}.txt`);
+
+/** The alt text an agent wrote for a kept picture, or null. */
+export function pictureWords(key, id) {
+    try { return fs.readFileSync(wordsFile(key, id), 'utf8') || null; } catch { return null; }
+}
+
+/** Keep the alt text an agent wrote for a picture. */
+export function keepPictureWords(key, id, words) {
+    fs.writeFileSync(wordsFile(key, id), words, 'utf8');
+}
+
+/** A message's picture with the words written for it, unless it came with its own. */
+function withWords(picture, key) {
+    const alt = picture.id && !picture.alt ? pictureWords(key, picture.id) : null;
+    return alt ? { ...picture, alt } : picture;
 }
 
 const recordFile = ({ project_id: key, conversation_id: conversation }) =>
@@ -162,6 +182,7 @@ export function restorePictures(history, where) {
     const list = [...history];
     for (const line of readRecord(recordFile(where))) {
         const { key, nth, message } = line;
+        message.images = message.images.map(p => withWords(p, where.project_id));
         const i = findNth(list, key, nth);
         if (i >= 0) {
             const { images, content, text_content } = message;
@@ -190,7 +211,7 @@ export function forgetPictures(projectId, folder) {
             if (lines.length && lines.every(l => same(l.folder))) fs.rmSync(file);
             else for (const l of lines) for (const p of l.message?.images || []) still.add(p.id);
         }
-        for (const name of fs.readdirSync(dir)) if (ID.test(name) && !still.has(name)) fs.rmSync(path.join(dir, name));
+        for (const name of fs.readdirSync(dir)) if (ID.test(name.replace(/\.txt$/, '')) && !still.has(name.replace(/\.txt$/, ''))) fs.rmSync(path.join(dir, name));
         if (!still.size) fs.rmSync(dir, { recursive: true, force: true });
     } catch (e) {
         console.warn(`[PICTURES] Could not remove the pictures of a deleted project (${e.message})`);
@@ -198,10 +219,10 @@ export function forgetPictures(projectId, folder) {
 }
 
 /** A kept picture: { bytes, mime }, or null. */
-export function readPicture(projectId, id) {
+export function readPicture(key, id) {
     if (!ID.test(id)) return null;
     try {
-        const bytes = fs.readFileSync(path.join(projectDir(projectId), id));
+        const bytes = fs.readFileSync(path.join(projectDir(plainId(key)), id));
         return { bytes, mime: mimeOf(bytes) };
     } catch { return null; }
 }

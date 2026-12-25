@@ -39,6 +39,8 @@
  * - 'session-error': { session_id, error, type } ('prompt': one turn failed;
  *   the session lives on unless a session-ended follows)
  * - 'session-ended': { session_id, project_id, stop_reason[, exit_code, signal] }
+ * - 'session-picture': { session_id, project_id, picture_id, alt } - alt text written for a picture
+ * - 'pictures-without-words': { project_id, command, images } - for the server only
  * - 'permission-request': { session_id, request_id, tool_call, options, auto_approved }
  */
 
@@ -246,6 +248,8 @@ class AcpProviderBase extends EventEmitter {
     }
 
     const session = this._createSessionState(sessionId, workingDir, null, options.project_id ?? null);
+    session.command = options.command;
+    session.look_only = !!options.look_only;
     const view = this._sessionView(session);
     const wantsResume = this.capabilities.resume &&
       (options.resume === true || (!!connector.resumeByDefault && options.resume !== false));
@@ -1300,6 +1304,7 @@ class AcpProviderBase extends EventEmitter {
     };
     this._pushHistory(session, message);
     this.emit('session-output', { session_id: session.id, event: message });
+    this._askForWords(session, message.images);
     return message;
   }
 
@@ -1315,7 +1320,23 @@ class AcpProviderBase extends EventEmitter {
     if (!images.length) return msg;
     const reply = { ...msg, text_content: msg.content, images };
     recordPictures(reply, session.messageHistory, this._whereOf(session));
+    this._askForWords(session, images);
     return reply;
+  }
+
+  /** New pictures that came without alt text (lib/describePictures.js writes some, when it is on). */
+  _askForWords(session, images = []) {
+    const without = images.filter(p => p.url && !p.alt);
+    if (without.length) this.emit('pictures-without-words', { project_id: session.project_id, command: session.command, images: without });
+  }
+
+  /** A picture's alt text, written since: into every message that has it, and to every client. */
+  setPictureWords(projectId, pictureId, alt) {
+    for (const session of this.sessions.values()) {
+      if (session.project_id !== projectId) continue;
+      for (const m of session.messageHistory) for (const p of m.images || []) if (p.id === pictureId && !p.alt) p.alt = alt;
+      this.emit('session-picture', { session_id: session.id, project_id: projectId, picture_id: pictureId, alt });
+    }
   }
 
   /**
@@ -1560,6 +1581,12 @@ class AcpProviderBase extends EventEmitter {
         tool_name: msg.params?.toolCall?.name,
         options: msg.params?.options?.map(o => o.id || o)
       });
+
+      // A session that may only look (lib/describePictures.js) is refused everything.
+      if (session.look_only) {
+        try { client.respondWithError(msg.id, -32000, 'Not allowed: this session only looks at a picture'); } catch { /* already gone */ }
+        return;
+      }
 
       // Answer FS requests so agents that use client-side FS don't hang the turn
       if (tryHandleAcpFsRequest(msg, client, session.working_dir, this._log)) {

@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Pictures in a conversation:** a picture you add, one another program sends, and one an agent's reply names in the project folder now show in the conversation, and still do after a reload. The message says each picture's name. "Show image" in the message menu opens it large, where you can save it. (Issue #139.)
 - **Links and pictures inside a message:** press Enter to go into a message, then Tab to each link and picture. Enter opens it. A picture has its own menu, with "Show image" and "Save picture". (Issue #139.)
 - **Pictures for other programs:** a message carries the address of each of its pictures, so a program that follows a session can fetch them. `images` replaces `image_count`. (Issue #139.)
+- **Alt text for pictures that have none:** the agent in the conversation writes a short description, on a low-cost model of its own when it has one. It ends in "(automatic description)" and arrives without being announced. Off unless `CLARITY_DESCRIBE_PICTURES=1`. (Issue #140.)
 
 ### Changed
 - **The prompt box takes the room while you write in it:** in a short window it grows with your text, and goes back to its normal size when focus is anywhere else, so the messages get the room. (Issue #149.)

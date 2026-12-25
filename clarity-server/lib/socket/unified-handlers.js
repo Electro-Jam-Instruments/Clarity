@@ -394,6 +394,11 @@ function wireProviderEvents(provider, unifiedNs) {
     unifiedNs.to(`unified-${data.session_id}`).emit('unified:prompts-withdrawn', data);
   });
 
+  // A picture that came without alt text has some now (lib/describePictures.js).
+  provider.on('session-picture', (data) => {
+    unifiedNs.to(`unified-${data.session_id}`).emit('unified:picture', data);
+  });
+
   // The sub-agents still running after the turn ended (2026-11-11).
   provider.on('session-tasks', (data) => {
     unifiedNs.to(`unified-${data.session_id}`).emit('unified:tasks', data);

@@ -328,6 +328,15 @@ export function defineGrokConnector(ctx) {
       return { model: applied.running_model, model_refused: applied.model_refused, context_size: ctx.contextSizeFrom(opened) };
     },
 
+    /**
+     * Looking at a picture (lib/describePictures.js): Grok has no low-cost model
+     * (measured 2026-12-25: its fast one costs twice as much), so its own
+     * default, at low effort.
+     */
+    pictureOptions() {
+      return { model: null, effort: 'low', alwaysApprove: false };
+    },
+
     startupError(err, options) {
       return formatGrokStartupError(err?.message || String(err), resolveGrokCommand(ctx.resolveCommand(options, 'grok').command));
     },

@@ -328,7 +328,7 @@ const SLOW = Math.max(1, Number(process.env.CLARITY_SLOW) || 1)
 // MODES THAT RUN THE REAL AGENTS (paid, signed in): they keep this account's
 // profile, where the agents and their sign-ins live, and the real Claude.
 // Every other mode gets the fake Claude and a scratch profile (below).
-const REAL_AGENT_MODES = ['subagent', 'stop', 'codex-subagent', 'restore', 'restore-codex', 'codexcompact', 'copilot-resume', 'grokusage', 'modelswitch']
+const REAL_AGENT_MODES = ['subagent', 'stop', 'codex-subagent', 'restore', 'restore-codex', 'codexcompact', 'copilot-resume', 'grokusage', 'modelswitch', 'picturewords-real']
 const REAL_AGENTS = REAL_AGENT_MODES.includes(mode)
 const LOGS = path.join(ROOT, 'logs', LABEL || mode)
 fs.mkdirSync(LOGS, { recursive: true })
@@ -10920,6 +10920,121 @@ async function picturesCheck() {
 }
 
 /**
+ * ALT TEXT FOR A PICTURE THAT CAME WITHOUT ANY (#140), with
+ * CLARITY_DESCRIBE_PICTURES=1. A program sends a picture. Its row says the file
+ * name, then - by itself, with nothing announced and no focus moved - the words
+ * the agent wrote; the program is told; and a reload has them.
+ */
+async function pictureWordsCheck() {
+  const PROJECT = ensureAcpProject()
+  const scriptFile = path.join(LOGS, 'fake-acp-picturewords.json')
+  const says = (text) => ({ update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } })
+  const end = { end: { stopReason: 'end_turn' } }
+  fs.writeFileSync(scriptFile, JSON.stringify({ turns: [
+    { match: 'Look at this', steps: [says('Very nice.'), end] },
+    { match: 'Write alt text', steps: [{ wait_ms: 4000 }, says('A plum cake on a blue plate.'), end] }   // as long as a real one takes
+  ] }))
+  const { ok } = await startStack({ env: { FAKE_ACP_SCRIPT: scriptFile, CLARITY_DESCRIBE_PICTURES: '1' } })
+  if (!ok) throw new Error('stack did not come up')
+  const page = await startEdge()
+  const a = await acpViewer(page, 'A')
+  const { io } = createRequire(path.join(REPO, 'frontend', 'package.json'))('socket.io-client')
+  const u = io('http://127.0.0.1:3002/unified', { transports: ['websocket'] })
+  const told = []
+  u.on('unified:picture', p => told.push(p))
+  await new Promise(r => u.on('connect', r))
+  const ask = (event, data) => new Promise(r => u.emit(event, data, r))
+  const project_id = await projectKey(PROJECT)
+  await ask('unified:join-project', { project_id })
+  const started = await ask('unified:start-session', { project_id, resume: true })
+  await until(async () => /^textbox: ACP Lab$/.test(await focusedOn(page)), 20000, 'the prompt box, loaded')
+  await ask('unified:send-message', { session_id: started.session_id, prompt: [
+    { type: 'text', text: 'Look at this' },
+    { type: 'image', name: 'cake.png', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' } }
+  ] })
+  const ALT = 'A plum cake on a blue plate. (automatic description)'
+  const row = () => a.inView(`const o = [...view.querySelectorAll('[role=option]')].find(e => /Image: /.test(e.getAttribute('aria-label') || '')); return o ? o.getAttribute('aria-label').split('Image: ')[1] + ' / ' + (o.querySelector('img')?.alt || '') : null`)
+  const both = (words) => `${words} / ${words}`
+  let before = null, after = null, reloaded = null
+  await until(async () => (before = await row()) === both('cake.png'), 10000, 'the row with the file name').catch(e => say('  ' + e.message))
+  await until(async () => (await a.rows()).some(r => r.includes('Very nice.')), 10000, 'the reply').catch(e => say('  ' + e.message))
+  const focusBefore = await focusedOn(page)
+  await until(async () => (after = await row()) === both(ALT), 20000, 'the row with the words').catch(e => say('  ' + e.message))
+  const focusAfter = await focusedOn(page), said = await a.said()
+  await page.send('Page.reload')
+  await a.open('ACP Lab')
+  await until(async () => (reloaded = await row()) === both(ALT), 20000, 'the words after a reload').catch(e => say('  ' + e.message))
+  say(`  row: ${JSON.stringify([before, after, reloaded])}; focus "${focusBefore}" -> "${focusAfter}"`)
+  say(`  said: ${JSON.stringify(said)}; the program was told ${JSON.stringify(told.map(t => t.alt))}`)
+  u.close()
+  page.close()
+  const checks = {
+    fileNameFirst: before === both('cake.png'),
+    wordsByThemselves: after === both(ALT),
+    focusNotMoved: focusAfter === focusBefore,
+    nothingAnnounced: !said.some(s => /plum cake|Write alt text/.test(s)),
+    programTold: told.length === 1 && told[0].alt === ALT,
+    keptAfterReload: reloaded === both(ALT)
+  }
+  say(`  ${JSON.stringify(checks)}`)
+  say('PICTUREWORDS RESULT: ' + (Object.values(checks).every(Boolean) ? 'PASS' : 'FAIL'))
+}
+
+/**
+ * THE SAME WITH THE REAL AGENTS (costs a little on each plan): one of the README's
+ * pictures is sent to a session of every agent; what each writes, how long it
+ * took, and that the page has it. An agent that is not signed in says so.
+ */
+async function pictureWordsRealCheck() {
+  const AGENTS = [['claude', 'Claude'], ['codex', 'Codex'], ['copilot', 'Copilot'], ['grok', 'Grok']].map(([type, n]) => ({ type, id: `picture-${type}`, name: `Picture ${n}` }))
+  const cfg = JSON.parse(fs.readFileSync(projectsJson, 'utf-8'))
+  cfg.projects = cfg.projects.filter(p => !AGENTS.some(x => x.id === p.project_id)).concat(AGENTS.map(({ type, id, name }) => {
+    fs.mkdirSync(path.join(ROOT, id), { recursive: true })
+    return { project_id: id, name, relative_path: `./${id}`, bridge: 'direct', session_type: type }
+  }))
+  fs.writeFileSync(projectsJson, JSON.stringify(cfg, null, 2))
+  const { ok } = await startStack({ env: { CLARITY_DESCRIBE_PICTURES: '1' } })
+  if (!ok) throw new Error('stack did not come up')
+  // A picture no run has sent before: some bytes after its end change its id, not what it shows.
+  const data = Buffer.concat([fs.readFileSync(path.join(REPO, 'docs', 'images', 'main-light.png')), randomBytes(8)]).toString('base64')
+  const { io } = createRequire(path.join(REPO, 'frontend', 'package.json'))('socket.io-client')
+  const page = await startEdge()
+  const results = await Promise.all(AGENTS.map(async ({ type, id }) => {
+    const u = io('http://127.0.0.1:3002/unified', { transports: ['websocket'], forceNew: true })
+    const got = {}
+    u.on('unified:picture', p => { got.alt = p.alt; got.at = Date.now() })
+    u.on('unified:message', m => { if (m.secondary_type === 'assistant_text' && !m.metadata?.is_delta) got.reply = String(m.content).slice(0, 60) })
+    u.on('unified:error', e => { got.error = String(e.error).slice(0, 200) })
+    await new Promise(r => u.on('connect', r))
+    const ask = (event, data) => new Promise(r => u.emit(event, data, r))
+    const project_id = await projectKey(id)
+    await ask('unified:join-project', { project_id })
+    const started = await ask('unified:start-session', { project_id, resume: false })
+    if (started.error) { u.close(); return { type, error: started.error } }
+    const sent = Date.now()
+    await ask('unified:send-message', { session_id: started.session_id, prompt: [
+      { type: 'text', text: 'This is only a test. Do not use any tool. Answer with the one word: ok' },
+      { type: 'image', name: 'screen.png', source: { type: 'base64', media_type: 'image/png', data } }
+    ] })
+    await until(() => got.alt || got.error, 125000, `${type}: the words`).catch(e => { got.error = e.message })
+    u.close()
+    return { type, seconds: got.at ? Math.round((got.at - sent) / 100) / 10 : null, alt: got.alt || null, reply: got.reply || null, error: got.error || null }
+  }))
+  const a = await acpViewer(page, 'A', { project: AGENTS[0].name })
+  for (const r of results) {
+    if (r.alt) {
+      await a.open(AGENTS.find(x => x.type === r.type).name)
+      const row = () => a.inView(`const o = [...view.querySelectorAll('[role=option]')].find(e => /Image: /.test(e.getAttribute('aria-label') || '')); return o ? o.getAttribute('aria-label').split('Image: ')[1] : null`)
+      await until(async () => (r.page = await row()) === r.alt, 20000, `${r.type}: the words on the page`).catch(e => say('  ' + e.message))
+      r.page = r.page === r.alt
+    }
+    say(`  ${JSON.stringify(r)}`)
+  }
+  page.close()
+  say('PICTUREWORDS-REAL RESULT: ' + (results.every(r => r.page === true || /not signed in|authentication/i.test(r.error || '')) ? 'PASS' : 'FAIL'))
+}
+
+/**
  * ARCHIVE (#110): a project archived and brought back keeps its conversation.
  * ACP Lab (the free fake agent, which offers a conversation to reload): one
  * turn; archive it through the API - its row leaves the rail, by itself;
@@ -13575,6 +13690,10 @@ try {
     await tabNameCheck()
   } else if (mode === 'pictures') {
     await picturesCheck()
+  } else if (mode === 'picturewords') {
+    await pictureWordsCheck()
+  } else if (mode === 'picturewords-real') {
+    await pictureWordsRealCheck()
   } else if (mode === 'archive') {
     await archiveCheck()
   } else if (mode === 'idlestop') {

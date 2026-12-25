@@ -38,6 +38,7 @@ import kokoroVoiceRouter, { createKokoroAddonStatic } from './routes/kokoroVoice
 import { setKokoroBroadcaster, kokoroStatus, fetchIfWantedAtStart } from './kokoroAddon.js';
 import { initActivity, trackClient, readActivity } from './activity.js';
 import { initIdleStop, idleMsFor } from './idleStop.js';
+import { initDescribePictures } from './describePictures.js';
 import { checkCurrentLink, installLayout, codeDir, oldLayoutLine } from './installLayout.js';
 import { ExitCode } from './exitCodes.js';
 import { writeAgentsInUse } from './agents/inUse.js';
@@ -83,7 +84,7 @@ import { loadPlugins, createPluginProviders, disposePluginProviders } from './pl
 
 // Config for HTTPS and loading configuration
 // Note: config.js handles dotenv loading early to ensure CORS_ORIGINS is available
-import { getCertPath, getKeyPath, certsExist, loadConfig, projectsRoot, checkNetworkExposure, envFileFor, getConfigDir, isTemporaryRun, isTestRun, testReconnectAttempts, testRefusesCors, launcherBindHost, launcherOpensPage, forgetStartSettings, idleStopMinutesDefault } from './config.js';
+import { getCertPath, getKeyPath, certsExist, loadConfig, projectsRoot, checkNetworkExposure, envFileFor, getConfigDir, isTemporaryRun, isTestRun, testReconnectAttempts, testRefusesCors, launcherBindHost, launcherOpensPage, forgetStartSettings, idleStopMinutesDefault, describesPictures } from './config.js';
 
 // Update checker
 import { logUpdateNotice, getCurrentVersion } from './update-checker.js';
@@ -103,6 +104,7 @@ let stopWatchingFolders = null;
 // per agent: shutdown iterates it, so an agent added below cannot be forgotten
 // there and leak a spawned CLI as a zombie.
 let acpProviders = {};
+let pictureDescriber = null;   // lib/describePictures.js, when turned on
 let isRunning = false;
 let projectsWatcher = null; // File watcher for projects.json
 let agentsUpdatedWatcher = null; // File watcher for the agents' updater's mark (agents-updated.json)
@@ -458,6 +460,13 @@ export async function startServer(config = {}) {
         hasBackgroundCommand: async (key) => (await readActivity()).processes.some(p => p.project_id === key && p.reason === 'task'),
     });
 
+    // PICTURES WITHOUT ALT TEXT (#140): each agent describes its own, when turned on.
+    pictureDescriber?.stop();
+    pictureDescriber = !describesPictures() ? null : initDescribePictures({
+        providers: acpProviders,
+        modelsOf: async (type) => { await whenAgentAsked(type); return buildCatalog().agents[type]?.models || []; },
+    });
+
     // Changing a project's agent must END that project's session, and only the
     // server can guarantee it — the browser that asked may be closed, offline,
     // or one of several. Registered here because this is where the providers
@@ -695,6 +704,7 @@ function projectNameFor({ project_id, workingDir }) {
  * shutdown must always proceed.
  */
 async function stopAllChildSessions() {
+    pictureDescriber?.stop();
     for (const [name, provider] of Object.entries(acpProviders)) {
         if (provider && typeof provider.stopAll === 'function') {
             try {

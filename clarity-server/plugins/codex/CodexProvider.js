@@ -151,6 +151,8 @@ export function defineCodexConnector(ctx) {
       const applied = await ctx.applyModel(client, opened, wanted, { session_id: session.session_id, log: session.log });
       const model = plainCodexModel(applied.running_model);
       const modelRefused = applied.model_refused ? options.model : null;
+      // Codex starts with full access: a session that only looks starts without.
+      if (options.look_only) await client.setConfigOption(opened.sessionId, 'mode', 'read-only');
       // With the bracket form the effort travelled inside the model id.
       const effortInModel = !!wanted && wanted.includes('[');
       // Only values Codex accepts: 'default' is the UI's "send nothing" sentinel,
@@ -167,6 +169,11 @@ export function defineCodexConnector(ctx) {
         session.log('START', 'ignoring effort Codex does not accept', { effort: options.effort, accepted: CODEX_EFFORT_LEVELS.join('/') });
       }
       return { model, model_refused: modelRefused };
+    },
+
+    /** Looking at a picture (lib/describePictures.js): Luna, Codex's low-cost model, the newest it lists. */
+    pictureOptions(models) {
+      return { model: models.find(m => /luna/i.test(m.id))?.id || null, effort: 'low' };
     },
 
     startupError(err, options) {

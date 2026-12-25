@@ -175,6 +175,7 @@ On an unlocked server, `CLARITY_ALLOWED_HOSTS` covers every request. On a locked
 - If the environment and `.env` both set `CLAUDE_CMD_PATH` to different paths, the environment's is used. The log says so once at start.
 - `CLAUDE_CONFIG_DIR`: Claude Code's own settings folder. The default is `.claude` in your user profile.
 - `CLARITY_STOP_AFTER_IDLE_MINUTES`: how many minutes a quiet session waits before it stops by itself, for a project that sets no `stop_after_idle_minutes` of its own. Unset or 0 means never. It is then simply stopped and keeps its conversation; the next message starts it again.
+- `CLARITY_DESCRIBE_PICTURES`: set it to `1` and each agent writes alt text for pictures in its conversations that come without any. The agent uses its own sign-in, and a low-cost model of its own when it has one, so each such picture uses a little of that plan. Unset means off: a picture without alt text is known by its file name.
 
 The agents' API keys are in the next section.
 

@@ -52,6 +52,16 @@ export function defineClaudeConnector(ctx) {
             return !!latestConversation(workingDir);
         },
 
+        /**
+         * Looking at a picture (lib/describePictures.js): Haiku, whichever this
+         * install offers, with no tools and none of the person's own add-ons
+         * (--safe-mode keeps the sign-in).
+         */
+        pictureOptions(models) {
+            const small = models.find(m => /haiku/i.test(m.resolved_model || m.id));
+            return { model: small?.id || null, effort: small && !small.efforts ? null : 'low', alwaysApprove: false, agentArgs: ['--safe-mode', '--strict-mcp-config', '--tools', ''] };
+        },
+
         /** The model the session was started on; its size when the choice names one. */
         configure(_client, _opened, options) {
             return { model: options.model || null };

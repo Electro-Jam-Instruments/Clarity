@@ -157,6 +157,9 @@ export function idleStopMinutesDefault() {
     return Number.isFinite(n) && n > 0 ? n : null;
 }
 
+/** Does each agent write alt text for pictures that come without any (#140)? CLARITY_DESCRIBE_PICTURES=1. */
+export const describesPictures = () => String(process.env.CLARITY_DESCRIBE_PICTURES || '').trim() === '1';
+
 /**
  * A SLOW PROJECT LIST, for a test run only: CLARITY_TEST_PROJECTS_DELAY_MS
  * holds every answer to GET /api/projects back that long, as a server on a

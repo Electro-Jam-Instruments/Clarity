@@ -37,7 +37,7 @@ export function defineCopilotConnector(ctx) {
      */
     createClient(options, session) {
       const { command, prefixArgs } = ctx.resolveCommand(options, 'copilot');
-      const commandArgs = [...prefixArgs, ...BASE_ARGS];
+      const commandArgs = [...prefixArgs, ...BASE_ARGS.filter(a => !(options.look_only && a === '--allow-all'))];
 
       // --model, --effort and --agent are NOT flags here: in ACP mode Copilot
       // ignores them, so configure() sets each over ACP. --context has no ACP
@@ -59,6 +59,15 @@ export function defineCopilotConnector(ctx) {
         agent: options.agent || null, command, args: commandArgs
       });
       return new ctx.ACPClient({ command, commandArgs, promptTimeoutMs });
+    },
+
+    /**
+     * Looking at a picture (lib/describePictures.js): a small model of the ones
+     * this plan lists, by the names their makers give small models; with none,
+     * Copilot's own choice.
+     */
+    pictureOptions(models) {
+      return { model: models.find(m => /haiku|luna|-mini|flash/i.test(m.id))?.id || null, effort: 'low' };
     },
 
     /**
