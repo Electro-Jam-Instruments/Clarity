@@ -6,7 +6,7 @@ import http from 'http';
 import os from 'os';
 import path from 'path';
 import picturesRouter from '../../lib/routes/pictures.js';
-import { initPictures, picturesNamed, takePictures } from '../../lib/pictures.js';
+import { forgetPictures, initPictures, picturesNamed, readPicture, recordPictures, takePictures } from '../../lib/pictures.js';
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const where = { project_id: 'home-server:recipe-book', conversation_id: 'c1' };
@@ -97,4 +97,30 @@ describe('a picture an agent names in the project folder', () => {
         expect(fs.existsSync(path.join(work, 'linked', 'secret.png'))).toBe(true);
         expect(named('linked/secret.png')).toEqual([]);
     });
+});
+
+describe('a project deleted with its folder', () => {
+    const send = (bytes, over) => {
+        const at = { project_id: 'home-server:garden-app', conversation_id: 'c1', folder: work, ...over };
+        const taken = takePictures([image({ source: { data: bytes.toString('base64') } })], at);
+        recordPictures({ id: `u${bytes.length}${at.conversation_id}`, secondary_type: 'user_text', text_content: '', ...taken }, [], at);
+        return taken.images[0].id;
+    };
+    const kept = (id, project = 'garden-app') => !!readPicture(project, id);
+
+    test('takes its conversations\' pictures, and none of another folder\'s or project\'s', () => {
+        const more = (n) => Buffer.concat([PNG, Buffer.alloc(n)]);
+        const mine = send(more(1)), mineToo = send(more(2), { conversation_id: 'c2' }), shared = send(more(3));
+        send(more(3), { conversation_id: 'c3', folder: outside });                       // the same id on another server of this account
+        const theirs = send(more(4), { conversation_id: 'c3', folder: outside });
+        const other = send(more(1), { project_id: 'home-server:recipe-book' });
+        forgetPictures('garden-app', work);
+        expect([mine, mineToo, shared, theirs].map(id => kept(id))).toEqual([false, false, true, true]);
+        expect(kept(other, 'recipe-book')).toBe(true);
+        forgetPictures('garden-app', outside);
+        expect(kept(shared) || kept(theirs)).toBe(false);
+        expect(fs.existsSync(path.join(dir, 'garden-app'))).toBe(false);
+    });
+
+    test('a project with no pictures is no trouble', () => expect(() => forgetPictures('budget-tracker', work)).not.toThrow());
 });

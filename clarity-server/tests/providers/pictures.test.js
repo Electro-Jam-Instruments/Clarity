@@ -144,3 +144,37 @@ test.each([
     expect(session.messageHistory[0].content.map(b => b.text)).toEqual(['one', '[Image]', 'two', '[Image]', 'three']);
     expect(session.messageHistory[1].content).toBe('next');
 });
+
+test('an agent that leaves out a message that was only a picture (Copilot): it is back in its place, and the answers around it are two', async () => {
+    let session = await start({ turns: [reply('First answer.'), reply('A plum.'), reply('A plum.'), reply('Bye.')] });
+    const conversation = session.acp_session_id;
+    await provider.sendPrompt('s1', 'Hello');
+    await Promise.all([provider.sendPrompt('s1', [picture('one.png')]), provider.sendPrompt('s1', [picture()])]);   // the second waits its turn
+    await provider.sendPrompt('s1', 'Thanks');
+    const conversationWas = [['Hello', []], ['First answer.', []], ['', ['one.png']], ['A plum.', []], ['', [null]], ['A plum.', []], ['Thanks', []], ['Bye.', []]];
+    await stop();
+    const said1 = ['First ', 'answer.', 'A plum.', 'A plum.'].map(t => said('agent_message_chunk', t));
+    session = await start({ load: { session_id: conversation, replay: [
+        said('user_message_chunk', 'Hello'), ...said1, said('user_message_chunk', 'Thanks'), said('agent_message_chunk', 'Bye.')
+    ] }, turns: [reply('Again.')] }, { resume: true });
+    expect(shown(session)).toEqual(conversationWas);
+    expect(session.messageHistory.map(m => m.id)).toEqual([...new Set(session.messageHistory.map(m => m.id))]);
+
+    // And once more, after a message in the resumed conversation.
+    await provider.sendPrompt('s1', [picture('two.png')]);
+    await stop();
+    session = await start({ load: { session_id: conversation, replay: [
+        said('user_message_chunk', 'Hello'), ...said1, said('user_message_chunk', 'Thanks'), said('agent_message_chunk', 'Bye.'), said('agent_message_chunk', 'Again.')
+    ] }, turns: [] }, { resume: true });
+    expect(shown(session)).toEqual([...conversationWas, ['', ['two.png']], ['Again.', []]]);
+});
+
+test('a conversation its agent shortened: a picture whose place is gone is not put somewhere else', async () => {
+    let session = await start({ turns: [reply('One.'), reply('Two.')] });
+    const conversation = session.acp_session_id;
+    await provider.sendPrompt('s1', 'Hello');
+    await provider.sendPrompt('s1', [picture('one.png')]);
+    await stop();
+    session = await start({ load: { session_id: conversation, replay: [said('user_message_chunk', 'Later'), said('agent_message_chunk', 'Yes.')] }, turns: [] }, { resume: true });
+    expect(shown(session)).toEqual([['Later', []], ['Yes.', []]]);
+});

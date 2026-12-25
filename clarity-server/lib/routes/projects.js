@@ -25,6 +25,7 @@ import { projectsRoot, testProjectsDelayMs, wireVersion } from '../config.js';
 import { projectsTextToRead } from '../configNames.js';
 import { withProjectsFileLock, writeFileAtomic } from '../machineLock.js';
 import { isInsideFolder } from '../insideFolder.js';
+import { forgetPictures } from '../pictures.js';
 import { foldersElsewhere, heldElsewhere } from '../folderClaims.js';
 import { assertNotRunningOnSibling, normalizeWorkingDir } from '../siblingGuard.js';
 import { changeItThereMessage } from '../../../shared/config/folderInUse.js';
@@ -1377,6 +1378,7 @@ router.delete('/api/projects/:project_id', async (req, res) => {
     // Reload projectStore
     loadProjectsFromConfig();
     forgetProjectSessions(projectId);   // off the list for good: nothing to start again
+    if (filesDeleted) forgetPictures(projectId, project.working_dir);   // removed only: its conversation is still there
     // Recorded with the name it had (it is gone from the list now).
     recordControl(deleteFiles ? 'project-delete' : 'project-remove', callerFromRequest(req), { project_id: projectId, project_name: project.name, files_deleted: !!filesDeleted });
 

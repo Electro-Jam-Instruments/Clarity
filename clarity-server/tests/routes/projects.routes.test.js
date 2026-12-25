@@ -29,6 +29,7 @@ import projectsRouter, {
 } from '../../lib/routes/projects.js';
 import { ExitCode } from '../../lib/exitCodes.js';
 import { initSessionRecord, recordSessionStarted, recordSessionEnded, stoppedSession } from '../../lib/sessionRecord.js';
+import { readPicture, recordPictures, takePictures } from '../../lib/pictures.js';
 import { loadPlugins, PLUGIN_API_VERSION } from '../../lib/plugins.js';
 import { __resetCatalogCachesForTests, whenLiveQueriesSettled } from '../../lib/modelCatalog/index.js';
 
@@ -565,6 +566,25 @@ describe('DELETE /api/projects/:id (remove / delete)', () => {
     expect(body.success).toBe(true);
     expect(body.files_deleted).toBe(true);
     expect(fs.existsSync(dir)).toBe(false);
+  });
+
+  test("its conversation's pictures go when it is deleted, and stay when it is only removed (#139)", async () => {
+    const addProject = () => {
+      const folder = makeProjectDir('alpha');
+      writeProjectsJson([{ project_id: 'alpha', name: 'Alpha', relative_path: 'alpha' }]);
+      loadProjectsFromConfig();
+      return folder;
+    };
+    const where = { project_id: 'home-server:alpha', conversation_id: 'c1', folder: addProject() };
+    const taken = takePictures([{ type: 'image', data: 'iVBORw0KGgo=' }], where);
+    recordPictures({ id: 'u1', secondary_type: 'user_text', text_content: '', ...taken }, [], where);
+    const { id } = taken.images[0];
+
+    await api('DELETE', '/api/projects/alpha');
+    expect(readPicture('alpha', id)).not.toBeNull();
+    addProject();
+    await api('DELETE', '/api/projects/alpha?deleteFiles=true');
+    expect(readPicture('alpha', id)).toBeNull();
   });
 
   test('acks 404 for unknown project and 400 for the root project', async () => {

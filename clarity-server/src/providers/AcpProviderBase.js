@@ -1140,6 +1140,7 @@ class AcpProviderBase extends EventEmitter {
     this._closeStream(session);
     session.machine.send('PROMPT');
     session.turnPrompt = this._handOver(session, promptMessage);
+    recordPictures(session.turnPrompt, session.messageHistory, this._whereOf(session));
     // When this turn began - GET /api/activity says how long it has been working.
     session.turnStartedAt = new Date();
 
@@ -1297,7 +1298,6 @@ class AcpProviderBase extends EventEmitter {
         ...(clientMessageId ? { client_message_id: clientMessageId } : {})
       }
     };
-    recordPictures(message, session.messageHistory, this._whereOf(session));
     this._pushHistory(session, message);
     this.emit('session-output', { session_id: session.id, event: message });
     return message;
@@ -1305,7 +1305,7 @@ class AcpProviderBase extends EventEmitter {
 
   /** Whose pictures these are (lib/pictures.js). */
   _whereOf(session) {
-    return { project_id: session.project_id, conversation_id: session.acp_session_id };
+    return { project_id: session.project_id, conversation_id: session.acp_session_id, folder: session.working_dir };
   }
 
   /** A whole reply, just ended, with the pictures it names in the project folder. */

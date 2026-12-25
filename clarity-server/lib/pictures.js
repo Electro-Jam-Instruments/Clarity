@@ -14,8 +14,8 @@
 // A resumed conversation gets its pictures back from that record
 // (restorePictures), not from what the agent replays: Copilot replays only the
 // words, no agent replays a name, and a file an agent named may have changed.
-// A picture stays as long as its conversation does (Brett, 2026-12-24). Nothing
-// here deletes one.
+// A picture stays as long as its conversation does (Brett, 2026-12-24): it goes
+// when its project is deleted with its folder (forgetPictures), and only then.
 //
 // What a picture IS is read from its bytes, never taken from the sender: only
 // the five kinds below are kept and served, so none can be a page or a script.
@@ -94,16 +94,27 @@ const recordFile = ({ project_id: key, conversation_id: conversation }) =>
 
 // Which message this is: whose, its words, and how many before it have the same.
 // Agents replay the spaces between a message's pieces in their own ways.
-const kindOf = (m) => (m.secondary_type === 'user_text' || m.secondary_type === 'assistant_text' ? m.secondary_type : null);
-const keyOf = (m) => `${kindOf(m)}:${String(m.text_content || '').replace(/\s+/g, '')}`;
+const USER = 'user_text', REPLY = 'assistant_text';
+const bare = (text) => String(text || '').replace(/\s+/g, '');
+const keyOf = (m) => (m.secondary_type === USER || m.secondary_type === REPLY ? `${m.secondary_type}:${bare(m.text_content)}` : null);
+const NO_WORDS = `${USER}:`;
 
-/** Remember a message that has pictures, for when its conversation is resumed. history: what came before it. */
+/**
+ * Remember a message that has pictures, for when its conversation is resumed.
+ * history: the session's, with the message already in it (a prompt), or not yet (a reply).
+ */
 export function recordPictures(message, history, where) {
     if (!where.project_id || !where.conversation_id || !message.images?.length) return;
-    const key = keyOf(message);
-    const line = {
-        key, nth: history.filter(m => m.id !== message.id && keyOf(m) === key).length, images: message.images,
-        ...(kindOf(message) === 'user_text' ? { content: message.content, text_content: message.text_content } : {})
+    const own = history.findIndex(m => m.id === message.id);
+    const before = own < 0 ? history : history.slice(0, own);
+    const nth = (m, list) => list.filter(x => keyOf(x) === keyOf(m)).length;
+    const line = { folder: where.folder, key: keyOf(message), nth: nth(message, before), message };
+    // WHERE IT GOES, for an agent that leaves the message out (Copilot, one with
+    // no words): after this prompt, and after the last answer given by then.
+    const p = before.findLastIndex(m => m.secondary_type === USER);
+    line.after = {
+        prompt: p < 0 ? null : { key: keyOf(before[p]), nth: nth(before[p], before.slice(0, p)) },
+        answer: bare(history.slice(p + 1).findLast(m => m.secondary_type === REPLY)?.text_content)
     };
     try {
         const file = recordFile(where);
@@ -114,23 +125,76 @@ export function recordPictures(message, history, where) {
     }
 }
 
+function readRecord(file) {
+    let text;
+    try { text = fs.readFileSync(file, 'utf8'); } catch { return []; }
+    return text.split('\n').flatMap(line => { try { return [JSON.parse(line)]; } catch { return []; } });   // a line cut short, the last end
+}
+
+const findNth = (list, key, nth) => list.findIndex(m => keyOf(m) === key && nth-- === 0);
+
+/** Put back a message the agent left out. Its place gone too (a shortened conversation): it stays out. */
+function putBack(list, { message, after }) {
+    const start = after.prompt ? findNth(list, after.prompt.key, after.prompt.nth) : -1;
+    if (after.prompt && start < 0) return;
+    const next = list.findIndex((m, i) => i > start && m.secondary_type === USER);
+    const end = next < 0 ? list.length : next;
+    let at = start + 1;
+    if (after.answer) {
+        const i = list.findIndex((m, n) => n > start && n < end && m.secondary_type === REPLY && bare(m.text_content).startsWith(after.answer));
+        if (i < 0) return;
+        at = i + 1;
+        // With nothing between them, the answer before it and its own arrived as one.
+        const whole = String(list[i].text_content);
+        let cut = 0;
+        for (let seen = 0; seen < after.answer.length; cut++) if (/\S/.test(whole[cut])) seen++;
+        if (bare(whole.slice(cut))) {
+            const part = (text, over) => ({ ...list[i], content: text, text_content: text, ...over });
+            list.splice(i, 1, part(whole.slice(0, cut)), part(whole.slice(cut), { id: `${list[i].id}-2` }));
+        }
+    }
+    list.splice(at, 0, { ...message, is_history: true });
+}
+
 /** A resumed conversation's messages, those recorded with pictures as they were sent. */
 export function restorePictures(history, where) {
     if (!where.project_id || !where.conversation_id) return history;
-    let lines;
-    try { lines = fs.readFileSync(recordFile(where), 'utf8').split('\n').filter(Boolean); } catch { return history; }
-    const recorded = new Map();
-    for (const line of lines) {
-        try { const { key, nth, ...had } = JSON.parse(line); recorded.set(`${nth}:${key}`, had); } catch { /* a line cut short */ }
+    const list = [...history];
+    for (const line of readRecord(recordFile(where))) {
+        const { key, nth, message } = line;
+        const i = findNth(list, key, nth);
+        if (i >= 0) {
+            const { images, content, text_content } = message;
+            list[i] = { ...list[i], images, ...(message.secondary_type === USER ? { content, text_content } : {}) };
+        } else if (key === NO_WORDS) putBack(list, line);
     }
-    const seen = new Map();
-    return history.map(m => {
-        if (!kindOf(m)) return m;
-        const key = keyOf(m), nth = seen.get(key) || 0;
-        seen.set(key, nth + 1);
-        const had = recorded.get(`${nth}:${key}`);
-        return had ? { ...m, ...had } : m;
-    });
+    return list;
+}
+
+/**
+ * A project was deleted with its folder, and so its conversations: their
+ * pictures go. Servers of one account share this folder and can each have a
+ * project of this id, so only what was said in THAT folder goes, and a picture
+ * another conversation has stays.
+ */
+export function forgetPictures(projectId, folder) {
+    const dir = projectDir(projectId);
+    const records = path.join(dir, 'conversations');
+    const same = (a) => typeof a === 'string' && isInsideFolder(a, folder) && isInsideFolder(folder, a);
+    try {
+        if (!fs.existsSync(dir)) return;
+        const still = new Set();
+        for (const name of fs.existsSync(records) ? fs.readdirSync(records) : []) {
+            const file = path.join(records, name);
+            const lines = readRecord(file);
+            if (lines.length && lines.every(l => same(l.folder))) fs.rmSync(file);
+            else for (const l of lines) for (const p of l.message?.images || []) still.add(p.id);
+        }
+        for (const name of fs.readdirSync(dir)) if (ID.test(name) && !still.has(name)) fs.rmSync(path.join(dir, name));
+        if (!still.size) fs.rmSync(dir, { recursive: true, force: true });
+    } catch (e) {
+        console.warn(`[PICTURES] Could not remove the pictures of a deleted project (${e.message})`);
+    }
 }
 
 /** A kept picture: { bytes, mime }, or null. */

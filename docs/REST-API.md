@@ -349,7 +349,7 @@ Reads `projects.json` again. The server also does this by itself when the file c
 - Take the address from the `url` of the message's `images`: see [Headless API](./HEADLESS-API.md#pictures).
 - It needs a key, as any other call. A session pass is refused.
 - `Content-Type` is what the picture really is: png, jpeg, gif, webp or bmp.
-- 404 when the server doesn't have it.
+- 404 when the server doesn't have it, as after its project was deleted with its files.
 
 ## Agents and models
 
