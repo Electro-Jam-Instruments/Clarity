@@ -39,6 +39,12 @@ test('its alt text is its name when given; a message that is only a picture says
   expect(row().getAttribute('aria-label')).toMatch(/Image: Sales by month$/)
 })
 
+test('one the text names is in the row once, as its picture; one it does not show stays as words', () => {
+  const text = 'Here: ![red square](red.png) and ![blue square](blue.png)'
+  show([mine({ content: [{ type: 'text', text }], text_content: text, images: [picture({ name: 'red.png', alt: 'red square' })] })])
+  expect(row().getAttribute('aria-label')).toMatch(/Here: and blue square\nImage: red square$/)
+})
+
 test('one that is gone says so', async () => {
   global.fetch = jest.fn(async () => ({ ok: false, status: 404 }))
   show([mine()])

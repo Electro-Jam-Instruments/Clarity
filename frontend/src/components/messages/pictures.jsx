@@ -26,6 +26,17 @@ const useStyles = makeStyles({
 /** What a picture is called: its alt text when given, else its file name. */
 export const pictureName = (picture) => picture.alt || picture.name || 'picture'
 
+const fileOf = (target) => { try { target = decodeURIComponent(target) } catch { /* a plain % in a name */ } return target.split(/[\\/]/).pop() }
+/** A Markdown picture the page itself can load. A file on the agent's computer is not: the message's own pictures show it. */
+export const isWebPicture = (target) => /^(https?:|data:|\/\/)/i.test(target)
+/** Is this Markdown picture one of the message's own, shown under its text? */
+export const isShownPicture = (target, names) => !isWebPicture(target) && names.includes(fileOf(target))
+/** The text to speak, without the Markdown pictures that are named after it as the message's own. */
+export const withoutShownPictures = (text, pictures) => (pictures.length
+  ? String(text ?? '').replace(/!\[[^\]\n]*\]\((?:<([^>\n]+)>|([^)\s]+))(?:\s+"[^"\n]*")?\)/g,
+    (whole, angled, plain) => (isShownPicture(angled || plain, pictures.map(p => p.name)) ? '' : whole))
+  : text)
+
 /** The pictures of a message that can be shown. */
 export const picturesOf = (message) => (message?.images || []).filter(p => p.url)
 

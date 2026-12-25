@@ -93,3 +93,30 @@ describe('links', () => {
     expect(Date.now() - t0).toBeLessThan(6000)
   }, 20000)
 })
+
+// A file on the agent's computer cannot be loaded by the page: it was drawn as a
+// broken picture, above the same picture shown under the text (#139).
+describe('pictures', () => {
+  const red = [{ name: 'red.png' }]
+
+  test('one from the web is drawn', () => {
+    const img = html('![A cat](https://example.com/cat.png)').querySelector('img')
+    expect([img.getAttribute('src'), img.getAttribute('alt')]).toEqual(['https://example.com/cat.png', 'A cat'])
+  })
+
+  test('a file the message shows itself is not drawn or named a second time', () => {
+    for (const target of ['red.png', 'pictures/red.png', '<C:\\garden app\\red.png>']) {
+      const el = html(`Here: ![red square](${target}) done`, { pictures: red })
+      expect(el.querySelector('img')).toBeNull()
+      expect(el.textContent).not.toContain('red')
+      expect(el.textContent).toContain('done')
+    }
+  })
+
+  test('a file the message does not show is its words, never a broken picture', () => {
+    const el = html('Here: ![red square](red.png)')
+    expect(el.querySelector('img')).toBeNull()
+    expect(el.textContent.trim()).toBe('Here: red square')
+    expect(html('![](red.png)').textContent.trim()).toBe('red.png')
+  })
+})

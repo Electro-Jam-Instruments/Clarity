@@ -10750,12 +10750,14 @@ async function picturesCheck() {
 
   // The visible session's rows that name a picture, with how many pictures each has drawn.
   const drawn = () => a.inView(`return [...view.querySelectorAll('[role=option]')].filter(o => /Image: /.test(o.getAttribute('aria-label') || ''))
-    .map(o => (o.getAttribute('aria-label').split('Image: ')[1]) + ' ' + [...o.querySelectorAll('img')].filter(i => i.complete && i.naturalWidth > 0).length)`)
-  const WANT = JSON.stringify(['sketch.png 1', 'Sales by month 1'])
+    .map(o => (o.getAttribute('aria-label').split('Image: ')[1]) + ' ' + [...o.querySelectorAll('img')].map(i => (i.complete && i.naturalWidth > 0 ? 'drawn' : 'broken')).join())`)
+  const WANT = JSON.stringify(['sketch.png drawn', 'Sales by month drawn'])
   const bothDrawn = async () => JSON.stringify(await drawn()) === WANT
   await until(bothDrawn, 20000, 'both pictures on the page').catch(e => say('  ' + e.message))
   const live = await drawn()
   const focusAfter = await focusedOn(page)
+  const rowNames = await a.inView(`return [...view.querySelectorAll('[role=option]')].map(o => o.getAttribute('aria-label') || '').filter(l => /Sales by month/.test(l))`)
+  say(`  rows that name the chart: ${JSON.stringify(rowNames)}`)
   say(`  live: ${JSON.stringify(live)}; focus "${focusBefore}" -> "${focusAfter}"`)
 
   const given = heard.filter(m => m.images?.length).map(m => m.images[0])
@@ -10813,6 +10815,7 @@ async function picturesCheck() {
   u.close()
   page.close()
   const checks = {
+    chartNamedOnce: rowNames.length > 0 && rowNames.every(l => l.split('Sales by month').length === 2),
     bothShownLive: JSON.stringify(live) === WANT,
     focusNotMoved: focusAfter === focusBefore,
     programGetsBoth: fetched.length === 2 && fetched[0].bytes.equals(SENT) && fetched[1].bytes.equals(MADE) && fetched[1].type === 'image/gif',

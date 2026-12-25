@@ -1,6 +1,7 @@
 import { marked, Renderer } from 'marked';
 import DOMPurify from 'dompurify';
 import { useMemo } from 'react';
+import { isShownPicture, isWebPicture } from './pictures.jsx';
 import './MarkdownRenderer.css';
 
 const escapeAttr = (value) => String(value)
@@ -56,6 +57,13 @@ function createAccessibleRenderer() {
     return `<a href="${escapeAttr(token.href)}"${titleAttr}>${text}</a>`;
   };
 
+  // A picture named by a file is not one the page can load: drawn, it was a broken
+  // picture (#139). It is marked here, and is its words, or nothing, below.
+  renderer.image = function(token) {
+    if (isWebPicture(token.href)) return Renderer.prototype.image.call(this, token);
+    return `<span data-picture-file="${escapeAttr(token.href)}">${escapeAttr(token.text || token.href)}</span>`;
+  };
+
   // Accessible heading rendering - v17 API: token.text, token.depth, token.tokens
   // Use this.parser.parseInline to properly render any inline tokens within the heading
   renderer.heading = function(token) {
@@ -88,9 +96,12 @@ marked.use({
  *                                     Set to false in document reading mode to enable browse mode navigation
  * @param {boolean} props.visualOnly - The message's visual layer (hidden from screen readers, which read
  *                                     the row's own text): its links are kept out of the Tab order.
+ * @param {Object[]} props.pictures - The message's own pictures, shown under its text: a Markdown picture
+ *                                    that names one of them is not drawn here as well.
  * @param {string} props.emoji - Optional emoji to prepend to accessible text (only when ariaHidden=true)
  */
-export function MarkdownRenderer({ content, className = '', ariaHidden = true, emoji = '', visualOnly = false }) {
+export function MarkdownRenderer({ content, className = '', ariaHidden = true, emoji = '', visualOnly = false, pictures = [] }) {
+  const shown = pictures.map(p => p.name).join('\n');
   const html = useMemo(() => {
     if (!content || typeof content !== 'string') {
       return '';
@@ -122,10 +133,13 @@ export function MarkdownRenderer({ content, className = '', ariaHidden = true, e
       // reads the same text from the row, and document mode has real links).
       if (visualOnly) a.setAttribute('tabindex', '-1');
     }
+    for (const file of fragment.querySelectorAll('[data-picture-file]')) {
+      if (isShownPicture(file.dataset.pictureFile, shown.split('\n'))) file.remove();
+    }
     const holder = document.createElement('div');
     holder.appendChild(fragment);
     return holder.innerHTML;
-  }, [content, ariaHidden, visualOnly]);
+  }, [content, ariaHidden, visualOnly, shown]);
 
   if (!content) {
     return null;

@@ -6,7 +6,7 @@ import { getMessageTypeConfig } from '../../../../shared/config/messageTypeConfi
 import { stripMarkdownForSpeech } from '../../../../shared/utils/stripMarkdownForSpeech.js'
 import { MarkdownRenderer } from './MarkdownRenderer'
 import { MessageContextMenu } from './MessageContextMenu.jsx'
-import { MessagePictures, PictureDialog, pictureName, picturesOf } from './pictures.jsx'
+import { MessagePictures, PictureDialog, pictureName, picturesOf, withoutShownPictures } from './pictures.jsx'
 import { getOptionBorderStyle, getContentStyle } from './messagePalette.js'
 import { getMessageEmoji, getMessageIcon, getStreamingIcon } from './messageEmoji.jsx'
 import { isSubagentStart, isSubagentChild, isTodo, isToolProgress, isNoiseProgress, isShownKind, shownOf } from '@shared/utils/rowKinds.js'
@@ -1581,7 +1581,7 @@ export const UnifiedMessageDisplay = forwardRef(({
           // raw markers is heard as "star star Done star star" (2026-09-26). The
           // visible row still renders the markdown; only the spoken text changes.
           // Its pictures are named after its text.
-          const accessibleName = [stripMarkdownForSpeech(getAccessibleName()), ...pictures.map(p => `Image: ${pictureName(p)}`)].join('\n')
+          const accessibleName = [stripMarkdownForSpeech(withoutShownPictures(getAccessibleName(), pictures)), ...pictures.map(p => `Image: ${pictureName(p)}`)].join('\n')
 
           return (
             <Option
@@ -1764,7 +1764,7 @@ export const UnifiedMessageDisplay = forwardRef(({
                         {getMessageIcon(message, { done: isProgressHeader && progressGroup?.complete })}
                       </span>
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <MarkdownRenderer content={textContent} ariaHidden={false} />
+                        <MarkdownRenderer content={textContent} ariaHidden={false} pictures={pictures} />
                         <MessagePictures serverUrl={serverUrl} pictures={pictures} onShow={showPicture} tabStops />
                       </div>
                     </div>
@@ -1831,7 +1831,7 @@ export const UnifiedMessageDisplay = forwardRef(({
                               return firstLine.length <= 100 ? firstLine : `${firstLine.slice(0, 97)}...`;
                             }
                             // When expanded or non-expandable, show full text
-                            return textContent;
+                            return withoutShownPictures(textContent, pictures);
                           })())}
                         </span>
                         {/* The visual layer: hidden from screen readers (they read the row's own
@@ -1862,7 +1862,7 @@ export const UnifiedMessageDisplay = forwardRef(({
                               return firstLine.length <= 100 ? firstLine : `${firstLine.slice(0, 97)}...`;
                             }
                             // When expanded, show full markdown
-                            return <MarkdownRenderer content={textContent} ariaHidden={false} visualOnly />;
+                            return <MarkdownRenderer content={textContent} ariaHidden={false} visualOnly pictures={pictures} />;
                           })()}
                           <MessagePictures serverUrl={serverUrl} pictures={pictures} onShow={showPicture} />
                         </div>
