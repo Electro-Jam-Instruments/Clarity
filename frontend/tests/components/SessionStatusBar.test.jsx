@@ -34,11 +34,11 @@ const status = () => screen.getByTestId('session-status')
 // What is drawn: the parts after the spoken sentence (.sr-only).
 const drawnParts = () => [...status().children].filter(e => !e.classList.contains('sr-only'))
 
-test('draws ONE tidy line: the state, the model, a small bar and the percentage (Brett, 2026-10-30)', () => {
+test('draws two short lines: the state; then the model, a small bar and the percentage (Brett, 2026-12-25)', () => {
   renderBar()
-  expect(drawnParts().map(p => p.textContent).join(' | ')).toBe('Working | GPT-5.2 Codex | 44%')
+  expect(drawnParts().map(p => p.textContent).join(' | ')).toBe('Working | GPT-5.2 Codex44%')
   expect(status().textContent).not.toMatch(/Updated/)
-  expect(drawnParts()[2].querySelector('.fui-ProgressBar')).toBeTruthy()   // the little bar stays
+  expect(drawnParts()[1].querySelector('.fui-ProgressBar')).toBeTruthy()   // the little bar stays
 })
 
 test('is ONE stop that a screen reader hears as one sentence', () => {
@@ -108,14 +108,18 @@ it('socket.io reasons are said in words', () => {
   expect(describeDisconnect('something new')).toBe('something new')
 })
 
-it('only the state has a fixed slot (it is what changes); the rest keeps its own width (Brett, 2026-10-30)', () => {
-  renderBar()
-  const [stateSlot, model, context] = drawnParts()
-  expect(stateSlot.style.width).toBe('calc(16px + 13ch)')     // "Reconnecting" fits
-  expect(stateSlot.style.flex).toBe('0 1 calc(16px + 13ch)')   // fixed, giving way only when the row is too narrow
-  expect(model.style.width).toBe('')
-  const count = [...context.querySelectorAll('span')].pop()
-  expect(count.style.fontVariantNumeric).toBe('tabular-nums')
+it('nothing is on the state\'s line but the state, so no state word moves the rest; the model gives way first (Brett, 2026-12-25)', () => {
+  for (const state of ['Ready', 'Working', 'Reconnecting']) {
+    cleanup()
+    renderBar({ state })
+    const [first, second] = drawnParts()
+    expect(first.textContent).toBe(state)
+    expect(first.style.width).toBe('')
+    expect(second.textContent).toBe('GPT-5.2 Codex44%')
+    const [model, context] = second.children
+    expect([model.style.minWidth, model.style.overflow, context.style.flex]).toEqual(['0', 'hidden', '0 0 auto'])
+    expect([...context.querySelectorAll('span')].pop().style.fontVariantNumeric).toBe('tabular-nums')
+  }
 })
 
 // The session is Ready (you can talk to it) while background

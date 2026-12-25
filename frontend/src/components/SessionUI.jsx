@@ -187,10 +187,10 @@ export function SessionUI({
   const resolvedPlaceholder = hasError
     ? 'Project configuration error - cannot send messages'
     : (modelWords || placeholder || askLabel)
-  // WHILE YOU READ THE MESSAGES a prompt box that has grown goes back to its
-  // normal four-line size, so the messages get the room; it grows again when
-  // you return to it (Brett, 2026-10-24). True while focus is in the message list.
-  const [readingMessages, setReadingMessages] = useState(false)
+  // THE PROMPT BOX GROWS WHILE YOU WRITE IN IT, and goes back to its normal size
+  // when focus is anywhere else, so the messages get the room (Brett, 2026-12-25;
+  // sizes in fluentLexicalTheme.css). True while focus is in the prompt box.
+  const [writing, setWriting] = useState(false)
 
   // WHILE IT LOADS (Brett, 2026-11-17; services/loadQueue.js) the box stays
   // typeable and says so in its name; the list says what is coming. A send
@@ -298,7 +298,9 @@ export function SessionUI({
       {/* Main Content. ZOOMED IN FAR (Brett, 2026-10-24): when the window is too
           short for everything, this column SCROLLS - it never squeezes the
           message list under the prompt box. The message area takes the space
-          that is left (never less than 160px) and clips rather than spills; the
+          that is left (never less than 4em, about one message, so the buttons stay
+          in view in the smallest window Windows makes, 502 by 360 or 360 by 502
+          effective pixels: Brett, 2026-12-25) and clips rather than spills; the
           list's height follows it (useSessionView). headless-devtest.mjs zoom. */}
       <div
         id={resolvedContentId}
@@ -307,9 +309,7 @@ export function SessionUI({
         {/* Message History */}
         <div
           ref={messageAreaRef}
-          style={{ flex: '1 1 0', minHeight: '160px', overflow: 'hidden', width: '100%' }}
-          onFocus={() => setReadingMessages(true)}
-          onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setReadingMessages(false) }}
+          style={{ flex: '1 1 0', minHeight: '4em', overflow: 'hidden', width: '100%' }}
         >
           {isLoading && messages.length === 0 && (
             <div style={{ display: 'flex', alignItems: 'center', gap: tokens.spacingHorizontalM, marginBottom: tokens.spacingVerticalL }}>
@@ -350,7 +350,13 @@ export function SessionUI({
         </div>
 
         {/* Prompt Input */}
-        <div style={{ flexShrink: 0, padding: '0 10px' }}>
+        {/* Going to another window is not leaving the box: it is still the page's
+            focused control, and keeps its size. */}
+        <div
+          className={writing ? 'prompt-area prompt-area-writing' : 'prompt-area'}
+          onFocus={() => setWriting(true)}
+          onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget) && document.activeElement !== e.target) setWriting(false) }}
+        >
           <PromptEditor
             ref={promptRef}
             placeholder={resolvedPlaceholder}
@@ -366,13 +372,12 @@ export function SessionUI({
             onHeightChange={onEditorHeightChange}
             editorId={projectId}
             onExitTop={() => messageListRef.current?.focusList()}
-            compact={readingMessages}
             {...(editorIsVisible !== undefined ? { isVisible: editorIsVisible } : {})}
           />
         </div>
 
-        {/* Status (left) and Action Toolbar (right), one row; on a narrow row
-            the status is one tidy line (SessionStatusBar). */}
+        {/* Status (left) and Action Toolbar (right), one row, the
+            status in two short lines beside the buttons (SessionStatusBar). */}
         {/* A row too narrow for both (200% zoom: "Ready" was cut to "Re",
             Brett 2026-10-31) puts the toolbar on its own line below the status
             rather than cutting the status. */}

@@ -2058,7 +2058,7 @@ async function zoomCheck() {
 
     // The prompt box at this zoom: its normal size (4 lines, at most a quarter of
     // the window, never under 2) and grown with 15 lines (at most 40%; 25% on a
-    // narrow window), measured in lines and as a share of the window.
+    // narrow window; all the room there is in a short one, see actionrow), measured in lines and as a share of the window.
     const keyAt = async (key, vk, modifiers = 0) => {
       await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key, code: key.length === 1 ? 'Key' + key.toUpperCase() : key, windowsVirtualKeyCode: vk, modifiers })
       await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key.length === 1 ? 'Key' + key.toUpperCase() : key, windowsVirtualKeyCode: vk, modifiers })
@@ -2068,7 +2068,7 @@ async function zoomCheck() {
       const view = document.querySelector('.project-view.session-visible') || document
       const ed = view.querySelector('[contenteditable=true]')
       const lh = parseFloat(getComputedStyle(ed).lineHeight), h = ed.getBoundingClientRect().height
-      return JSON.stringify({ h: Math.round(h), lines: Math.round((ed.clientHeight - 16) / lh * 10) / 10, share: Math.round(h / innerHeight * 100), narrow: innerWidth <= 480 })
+      return JSON.stringify({ h: Math.round(h), lines: Math.round((ed.clientHeight - 16) / lh * 10) / 10, share: Math.round(h / innerHeight * 100), narrow: innerWidth <= 480, short: innerHeight <= 520 })
     })()`))
     await page.evaluate(`(() => { const view = document.querySelector('.project-view.session-visible') || document; view.querySelector('[contenteditable=true]').focus() })()`)
     const normal = await promptBox()
@@ -2078,7 +2078,7 @@ async function zoomCheck() {
     await keyAt('a', 65, 2); await keyAt('Backspace', 8)   // empty it again (drafts are kept)
     say(`  ${zoom * 100}% prompt box: normal ${normal.h}px (${normal.lines} lines, ${normal.share}% of the window); grown ${grown.h}px (${grown.share}%)`)
     results.push(normal.lines >= 1.8 && normal.lines <= 4.2 && (normal.share <= 26 || normal.lines <= 2.2) &&
-      grown.h >= normal.h && (grown.share <= (grown.narrow ? 26 : 41) || grown.h <= normal.h + 2))
+      grown.h >= normal.h && (grown.short || grown.share <= (grown.narrow ? 26 : 41) || grown.h <= normal.h + 2))
   }
 
   // WHILE YOU READ THE MESSAGES the prompt box shrinks (Brett, 2026-10-24): at
@@ -2227,7 +2227,7 @@ async function statusCheck() {
   say(`  message list focus: list outline "${ring.listOutline}", active row outline "${ring.rowOutline}", rings on the row: ${rowRings}`)
 
   // EVERY WIDTH (Brett, 2026-10-24: "the time landed after the stuff"): from a
-  // wide window down to a narrow one the status stays ONE line, nothing in it
+  // wide window down to a narrow one the status stays its two short lines, nothing in it
   // is cut, and it never reaches under the buttons - full form or small.
   const widths = []
   for (const w of [1900, 1600, 1440, 1300, 1200, 1100, 1000, 900, 800, 700, 600]) {
@@ -2247,13 +2247,13 @@ async function statusCheck() {
     })()`)))
   }
   for (const x of widths) say(`  window ${x.w}px (row ${x.row}px): ${x.form}, ${x.lines} line(s), cut: ${x.cut}, under the buttons: ${x.under}${x.toolbarBelow ? ' (buttons on their own line below)' : `, spare ${x.spare}px`}`)
-  const everyWidth = widths.every(x => x.form !== 'none' && x.lines === 1 && !x.cut && !x.under)
+  const everyWidth = widths.every(x => x.form !== 'none' && x.lines === 2 && !x.cut && !x.under)
   // The prompt box is named for its model (Brett, 2026-10-30): the model menu's own label - "Default, now Opus 5.5, 1M
   // context" once the session has said which model answers, "Default (Claude Code chooses), 1M context" before.
   const boxName = await page.evaluate("(() => { const v = document.querySelector('.project-view.session-visible') || document; const ed = v.querySelector('[contenteditable=true]'); return ed ? ed.getAttribute('aria-label') : null })()")
   say('  prompt box name: ' + boxName)
   page.close()
-  const pass = !!bar && bar.oneStop && /^Session status: Claude Code/.test(bar.heard || '') && /Ready/.test(bar.text) && bar.parts === 3 && /\d+%/.test(bar.text) && everyWidth && /^Default(, now \S.*| \(Claude Code chooses\)), 1M context$/.test(boxName || '') &&
+  const pass = !!bar && bar.oneStop && /^Session status: Claude Code/.test(bar.heard || '') && /Ready/.test(bar.text) && bar.parts === 2 && /\d+%/.test(bar.text) && everyWidth && /^Default(, now \S.*| \(Claude Code chooses\)), 1M context$/.test(boxName || '') &&
     bar.live === 0 && bar.exposedProgress === 0 && first === 'status' && second === 'buttons' && afterShiftTab === 'status' &&
     said.length === 1 && /context \d+ percent, .* of 200k tokens/.test(said[0]) &&
     /^none /.test(ring.listOutline) && /^solid 3px/.test(ring.rowOutline || '') && rowRings === 1
@@ -4235,31 +4235,120 @@ async function reducedFlashCheck() {
 }
 
 /**
- * ACTIONROW (Brett, 2026-10-31: at 200% "Ready" was cut to "Re"). At 100%, 200%
- * and 300%: is the state word cut, and did the toolbar move to its own line?
+ * ACTIONROW (Brett, 2026-10-31: at 200% "Ready" was cut to "Re"; 2026-12-25: the
+ * buttons dropped to their own line, and the row looked wrong). A session that is
+ * running, so Stop and the context are there. At 100%, 200% and 300%, and at
+ * every width down to a narrow one: the state word is never cut, the status is
+ * no taller than the buttons, and the buttons drop only when less than 10em is
+ * left beside them.
  */
 async function actionRowCheck() {
-  const { ok } = await startStack()
+  const { ok } = await startStack({ env: { CLAUDE_CMD_PATH: fakeClaude() } })
+  if (!ok) throw new Error('stack did not come up')
+  const c = await socketClient()
+  await joinProject(c, 'crash-lab')
+  await startSession(c, 'crash-lab', { prompt: 'Turn 1' })
+  await waitEvent(c, isTurnEnd, 20000, 'the first answer')
+  c.disconnect()
   const page = await startEdge()
   await page.send('Page.enable')
   await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(10000)
-  await page.evaluate(`(() => { const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && e.innerText && e.innerText.trim() === 'Crash Lab'); if (el) el.click() })()`)
-  await sleep(2500)
-  let pass = ok
-  for (const zoom of [1, 2, 3]) {
-    await page.send('Emulation.setDeviceMetricsOverride', { width: Math.round(1280 / zoom), height: Math.round(900 / zoom), deviceScaleFactor: zoom, mobile: false })
-    await sleep(1200)
-    const r = JSON.parse(await page.evaluate(`JSON.stringify((() => {
-      const v = document.querySelector('.project-view.session-visible')
-      const status = v.querySelector('[data-testid=session-status]'), slot = status.children[1], bar = v.querySelector('.session-action-row [role=toolbar]')
-      return { word: slot.innerText.trim(), cut: slot.scrollWidth > slot.clientWidth + 1, wrapped: bar.getBoundingClientRect().top > status.getBoundingClientRect().bottom - 1, rowW: Math.round(v.querySelector('.session-action-row').getBoundingClientRect().width) }
-    })())`))
-    const shot = await page.send('Page.captureScreenshot', { format: 'png' })
-    fs.writeFileSync(path.join(LOGS, `actionrow-${zoom * 100}.png`), Buffer.from(shot.result.data, 'base64'))
-    say(`  ${zoom * 100}%: row ${r.rowW}px, state "${r.word}" cut=${r.cut}, toolbar on its own line=${r.wrapped}`)
-    pass = pass && !r.cut
+  await until(() => page.evaluate(`(() => { const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && e.innerText && e.innerText.trim() === 'Crash Lab'); if (el) el.click(); return !!document.querySelector('.project-view.session-visible [data-testid=session-status]') })()`), 30000, 'Crash Lab on screen')
+  await until(() => page.evaluate(`(() => { const v = document.querySelector('.project-view.session-visible'); return /Ready[^]*%/.test(v.querySelector('[data-testid=session-status]').innerText) && !!v.querySelector('.session-action-row button[aria-label^="Stop"]') })()`), 20000, 'Ready, with the context and Stop')
+  // The page as drawn at this size: two frames on, the layout is done.
+  const at = async (width, height, zoom) => {
+    await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: zoom, mobile: false })
+    await until(() => page.evaluate(`innerWidth === ${width}`), 5000, `a window ${width}px wide`)
+    return JSON.parse(await page.evaluate(`new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => {
+      const v = document.querySelector('.project-view.session-visible'), row = v.querySelector('.session-action-row')
+      const status = v.querySelector('[data-testid=session-status]'), slot = status.children[1], bar = row.querySelector('[role=toolbar]')
+      const w = (e) => e.getBoundingClientRect().width, css = getComputedStyle(row)
+      const word = slot.querySelector('.fui-Text'), h = (e) => Math.round(e.getBoundingClientRect().height)
+      done(JSON.stringify({ word: word.innerText.trim(), cut: word.scrollWidth > word.clientWidth + 1, wrapped: bar.getBoundingClientRect().top > status.getBoundingClientRect().bottom - 1,
+        room: Math.round(row.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)), gap: parseFloat(css.columnGap),
+        status: Math.round(w(status)), buttons: Math.round(w(bar)), statusHeight: h(status), buttonsHeight: h(bar), em: parseFloat(getComputedStyle(status).fontSize) }))
+    })))`))
   }
+  let pass = true
+  const good = (r) => !r.cut && r.statusHeight <= r.buttonsHeight + 1 && r.wrapped === (r.room <= 10 * r.em + 252)
+  const picture = async (name) => {
+    const clip = JSON.parse(await page.evaluate(`(() => { const b = document.querySelector('.project-view.session-visible .session-action-row').getBoundingClientRect(); return JSON.stringify({ x: b.x, y: b.y - 60, width: b.width, height: b.height + 60, scale: 1 }) })()`))
+    fs.writeFileSync(path.join(LOGS, `actionrow-${name}.png`), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png', clip })).result.data, 'base64'))
+  }
+  for (const [name, width, height, zoom] of [['100', 1280, 900, 1], ['200', 640, 450, 2], ['300', 427, 300, 3], ['reported', 952, 600, 2]]) {
+    const r = await at(width, height, zoom)
+    await picture(name)
+    say(`  ${name}: ${good(r) ? 'good' : 'BAD'} ${JSON.stringify(r)}`)
+    pass = pass && good(r)
+  }
+  // THE SMALLEST WINDOWS WINDOWS MAKES, in effective pixels (Brett, 2026-12-25):
+  // 502 by 360 and 360 by 502 - as the page, and as the whole window, with about
+  // 88 gone to the browser's own bars. Send and Stop are in view and nothing but
+  // the messages scrolls, with an empty prompt and with a long one.
+  // Nothing is still sliding (the project list, as the width changes): the page as it stays.
+  const still = () => until(() => page.evaluate("document.getAnimations().every(a => a.playState !== 'running' || a.effect.getTiming().iterations === Infinity)"), 5000, 'the page still')
+  const fits = async (name) => {
+    await still()
+    const m = JSON.parse(await page.evaluate(`new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => {
+      const v = document.querySelector('.project-view.session-visible'), b = (e) => e.getBoundingClientRect()
+      const row = v.querySelector('.session-action-row'), content = row.parentElement, list = b(v.querySelector('[role=listbox]')), box = b(v.querySelector('[contenteditable=true]'))
+      const inView = [...row.querySelectorAll('button')].every(e => b(e).top >= 0 && b(e).bottom <= innerHeight && b(e).left >= 0 && b(e).right <= innerWidth && e.contains(document.elementFromPoint((b(e).left + b(e).right) / 2, (b(e).top + b(e).bottom) / 2)))
+      const side = document.querySelector('.sidebar'), covered = side && b(side).right > 1 && b(side).left < 1 ? Math.round(b(side).right) : 0
+      done(JSON.stringify({ buttonsInView: inView, projectListOver: covered, sideClass: side && side.className, spill: content.scrollHeight - content.clientHeight, list: Math.round(list.height), box: Math.round(box.height), row: Math.round(b(row).height), left: Math.round(innerHeight - b(row).bottom), notice: !!document.querySelector('.update-notification') }))
+    })))`))
+    say(`  ${name}: ${JSON.stringify(m)}`)
+    return m.buttonsInView && m.spill <= 1 && m.list >= 40
+  }
+  const small = [[502, 360], [360, 502], [502, 272], [360, 414], [543, 318]]
+  await at(502, 360, 2)
+  if (await page.evaluate("!!document.querySelector('.update-notification')")) {
+    for (const [w, h] of small) { await at(w, h, 2); await fits(`${w}x${h} with the update notice (told only)`) }
+    await page.evaluate("[...document.querySelectorAll('.update-notification button')].find(b => /dismiss|close|later/i.test(b.getAttribute('aria-label') || b.textContent)).click()")
+    await until(() => page.evaluate("!document.querySelector('.update-notification')"), 5000, 'the update notice gone')
+  }
+  for (const long of [false, true]) {
+    if (long) {
+      await page.evaluate("document.querySelector('.project-view.session-visible [contenteditable=true]').focus()")
+      await until(async () => page.evaluate("document.activeElement.isContentEditable"), 5000, 'focus in the prompt box')
+      await page.send('Input.insertText', { text: 'Bake the cake, then write down every step of it. '.repeat(30) })
+      await until(() => page.evaluate("document.activeElement.scrollHeight > document.activeElement.clientHeight + 20"), 5000, 'a prompt longer than its box')
+    }
+    for (const [w, h] of small) {
+      await at(w, h, 2)
+      const good = await fits(`${w}x${h}${long ? ', a long prompt' : ''}`)
+      pass = pass && good
+      fs.writeFileSync(path.join(LOGS, `small-${w}x${h}${long ? '-long' : ''}.png`), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64'))
+      // THE PROMPT BOX GROWS WHILE FOCUS IS IN IT (Brett, 2026-12-25): it has all the
+      // room but the messages' least height; with focus on the messages or on a button
+      // it is its normal size; back in it, it is as it was, the caret in view. The
+      // buttons never move, so a click on one lands.
+      if (!long) continue
+      const size = () => page.evaluate(`(() => { const v = document.querySelector('.project-view.session-visible'), b = (e) => e.getBoundingClientRect()
+        const ed = v.querySelector('[contenteditable=true]'), sel = getSelection(), caret = ed.contains(sel.focusNode) && sel.rangeCount ? sel.getRangeAt(0).getBoundingClientRect() : null
+        return JSON.stringify({ box: Math.round(b(ed).height), list: Math.round(b(v.querySelector('[role=listbox]')).height), send: Math.round(b(v.querySelector('button[aria-label=Send]')).top), caret: !caret || !caret.height || (caret.bottom <= b(ed).bottom + 1 && caret.top >= b(ed).top - 1) }) })()`).then(JSON.parse)
+      const go = async (selector, name) => {
+        await page.evaluate(`document.querySelector('.project-view.session-visible ${selector}').focus()`)
+        await until(() => page.evaluate(`document.activeElement.matches('${selector}')`), 5000, `focus on ${name}`)
+        await page.evaluate('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))')
+        return size()
+      }
+      const writing = await size()
+      const reading = await go('[role=listbox]', 'the messages'), button = await go('button[aria-label=Send]', 'Send'), back = await go('[contenteditable=true]', 'the prompt box')
+      const right = writing.list <= 70 && writing.box > reading.box && reading.list > writing.list && button.box === reading.box && back.box === writing.box &&
+        back.caret && [reading, button, back].every(s => s.send === writing.send)
+      say(`    writing ${JSON.stringify(writing)}; on the messages ${JSON.stringify(reading)}; on Send ${JSON.stringify(button)}; back ${JSON.stringify(back)}: ${right ? 'good' : 'BAD'}`)
+      pass = pass && right
+      fs.writeFileSync(path.join(LOGS, `small-${w}x${h}-long-back.png`), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64'))
+    }
+  }
+  await page.evaluate("document.activeElement.blur()")
+  let dropped = null
+  for (let width = 1280; width > 480; width -= 8) {
+    const r = await at(width, 900, 1)
+    if (!good(r)) { pass = false; say(`  BAD at ${width}: ${JSON.stringify(r)}`) }
+    if (r.wrapped && !dropped) dropped = { width, ...r }
+  }
+  say(`  the buttons drop at: ${JSON.stringify(dropped)}`)
   page.close()
   say('ACTIONROW RESULT: ' + (pass ? 'PASS' : 'FAIL'))
 }

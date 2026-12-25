@@ -1,6 +1,15 @@
 /* Fluent UI Lexical Theme */
 /* Uses Fluent UI CSS variables for automatic dark/light theme support */
 
+/* The prompt box's part of the session column. The height is worked out in lines
+   (lh) where it is used, so this has the box's own line height. */
+.prompt-area {
+  --prompt-normal-height: clamp(calc(2lh + 18px), 25vh, calc(4lh + 18px));
+  flex: none;
+  padding: 0 var(--spacingHorizontalMNudge);
+  line-height: var(--lineHeightBase300);
+}
+
 .prompt-editor-container {
   position: relative;
   width: 100%;
@@ -13,9 +22,9 @@
      Lines (lh) follow zoom and the text-size settings; the window share (vh)
      keeps room for the messages. 18px = the padding and border.
        normal - 4 lines, at most a quarter of the window, never under 2 lines.
-                Also where it shrinks back to while you read the messages.
-       grown  - while typing, up to 40% of the window, never under normal. */
-  --prompt-normal-height: clamp(calc(2lh + 18px), 25vh, calc(4lh + 18px));
+                Also where it shrinks back to while focus is anywhere else.
+       grown  - while focus is in it, up to 40% of the window, never under
+                normal; in a short window, all the room there is (below). */
   min-height: var(--prompt-normal-height);
   max-height: max(var(--prompt-normal-height), 40vh);
   overflow-y: auto;
@@ -39,11 +48,32 @@
   }
 }
 
-/* WHILE YOU READ THE MESSAGES (Brett, 2026-10-24): a prompt box that has grown
-   goes back to its normal four-line size - what you typed stays and scrolls
-   inside it - so the message list gets the room. It grows again when you
-   return to it. */
-.prompt-editor-compact .prompt-editor-input {
+/* A SHORT WINDOW (Brett, 2026-12-25): while focus is in the prompt box it grows
+   with its text into all the room there is. The messages keep their least height
+   (SessionUI), and the status and the buttons stay in view. By size only: a touch
+   computer may have a real keyboard, and a phone held upright is taller than this. */
+@media (max-height: 520px) {
+  .prompt-area-writing {
+    flex: 0 1 auto;
+    min-height: var(--prompt-normal-height);
+  }
+  .prompt-area-writing,
+  .prompt-area-writing .prompt-editor-container {
+    display: flex;
+    flex-direction: column;
+  }
+  .prompt-area-writing .prompt-editor-container {
+    min-height: 0;
+  }
+  .prompt-area-writing .prompt-editor-input {
+    max-height: none;
+  }
+}
+
+/* WHILE FOCUS IS ANYWHERE ELSE (Brett, 2026-12-25) a prompt box that has grown
+   goes back to its normal size - what you typed stays and scrolls inside it - so
+   the message list gets the room. It grows again when you return to it. */
+.prompt-area:not(.prompt-area-writing) .prompt-editor-input {
   max-height: var(--prompt-normal-height);
 }
 

@@ -11,6 +11,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Links and pictures inside a message:** press Enter to go into a message, then Tab to each link and picture. Enter opens it. A picture has its own menu, with "Show image" and "Save picture". (Issue #139.)
 - **Pictures for other programs:** a message carries the address of each of its pictures, so a program that follows a session can fetch them. `images` replaces `image_count`. (Issue #139.)
 
+### Changed
+- **The prompt box takes the room while you write in it:** in a short window it grows with your text, and goes back to its normal size when focus is anywhere else, so the messages get the room. (Issue #149.)
+- **The session status is two short lines beside the buttons,** or one line above them when there is no room for both. (Issue #147.)
+
+### Fixed
+- **Send and Stop stay in view in a small window,** down to 502 by 360 or 360 by 502 effective pixels. (Issue #149.)
+
 ## [0.9.19] - 2026-12-23
 
 This alpha is for testing only. Nothing prompts a regular install to update to it.

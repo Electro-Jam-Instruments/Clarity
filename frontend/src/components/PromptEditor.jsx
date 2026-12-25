@@ -823,8 +823,6 @@ const PromptEditor = memo(forwardRef(function PromptEditor(
     onShiftTab,
     onExitTop,
     isVisible,
-    // Back to its normal size while the user reads the message list (SessionUI).
-    compact = false,
   },
   ref
 ) {
@@ -882,7 +880,7 @@ const PromptEditor = memo(forwardRef(function PromptEditor(
 
   return (
     <LexicalExtensionComposer extension={editorExtension} contentEditable={null}>
-      <div ref={containerRef} className={compact ? 'prompt-editor-container prompt-editor-compact' : 'prompt-editor-container'}>
+      <div ref={containerRef} className="prompt-editor-container">
         <RichTextPlugin
           contentEditable={
             <ContentEditable

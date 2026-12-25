@@ -13,8 +13,9 @@
 // reports every 10-20 seconds, and a live region - or a progress bar, which NVDA
 // beeps for by default - would interrupt the whole time.
 // Steady: the words change only when something changes (utils/sessionStatus.js).
-// Small: one tidy line - state, model, a small bar and the percentage
-// (2026-10-30); the full detail is in the sentence.
+// Small: two short lines, together about as tall as the buttons beside them -
+// the state; then the model, a small bar and the percentage (Brett, 2026-12-25).
+// The full detail is in the sentence.
 
 import { useEffect } from 'react'
 import { ProgressBar, Text, tokens } from '@fluentui/react-components'
@@ -39,17 +40,13 @@ const isTrouble = (state) => state === 'Error' || state === 'Disconnected'
 const barColor = (percent) => (percent >= 90 ? 'error' : percent >= 70 ? 'warning' : 'brand')
 
 const part = { display: 'inline-flex', alignItems: 'center', gap: tokens.spacingHorizontalXS, whiteSpace: 'nowrap' }
-// THE STATE HAS A FIXED SLOT (Brett, 2026-10-30: "when Working goes away it
-// causes the line to jump"): as wide as "Reconnecting" and its icon, in
-// characters of the current font, so it follows Text size and Font. The rest
-// keeps its own width - fixed slots everywhere spread the line out ("really
-// spaced out"). The percentage is in equal-width digits, room for "100%".
-// In a narrow row the toolbar moves to its own line first (SessionUI); only
-// when even this line alone does not fit does it give way: the model is cut
-// with "..." first, then the state's slot shrinks to its icon (headless-devtest
-// status, a 700px window). The bar and percentage never shrink.
-const STATE_SLOT = { ...part, flex: '0 1 calc(16px + 13ch)', width: 'calc(16px + 13ch)', minWidth: '16px', overflow: 'hidden' }
-const MODEL = { ...part, flex: '0 100 auto', minWidth: 0, overflow: 'hidden' }
+// NOTHING FOLLOWS THE STATE ON ITS LINE, so a longer or shorter word never moves
+// anything (Brett, 2026-10-30: "when Working goes away it causes the line to
+// jump"), and no room is kept for the longest one. On the second line the model
+// gives way, cut with "..."; the bar and percentage never shrink. The
+// percentage is in equal-width digits, room for "100%".
+const LINE = { ...part, display: 'flex', minWidth: 0 }
+const MODEL = { ...part, minWidth: 0, overflow: 'hidden' }
 const CUT = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
 const COUNT = { fontVariantNumeric: 'tabular-nums', display: 'inline-block', minWidth: '4ch', textAlign: 'end' }
 
@@ -82,34 +79,31 @@ export function SessionStatusBar({ agentName, modelName = null, state, usage = n
     <div
       tabIndex={0}
       data-testid="session-status"
+      className="session-status"
       style={{
-        display: 'flex', alignItems: 'center', minWidth: 0, marginRight: 'auto',
-        columnGap: tokens.spacingHorizontalM,
         borderRadius: tokens.borderRadiusMedium, padding: `${tokens.spacingVerticalXXS} ${tokens.spacingHorizontalXS}`
       }}
     >
       {/* What a screen reader hears when it lands here: the whole status. */}
       <span className="sr-only">{`Session status: ${sentence}`}</span>
 
-      {/* What is drawn: ONE tidy line (Brett, 2026-10-30: "I like this smaller
-          view"). The state in its fixed slot - the part that changes, so the
-          line never jumps - then the model at its own width, then a small bar
-          and the percentage in equal-width digits. The agent's name and the
-          token count are in the sentence above, not drawn. */}
-      <span aria-hidden="true" style={STATE_SLOT}>
+      {/* What is drawn. The agent's name and the token count are in the sentence above, not here. */}
+      <span aria-hidden="true" style={{ ...LINE, flexShrink: 0, maxWidth: '100%' }}>
         {stateMark}
-        <Text size={300} weight="semibold">{state}</Text>
+        <Text size={300} weight="semibold" style={CUT}>{state}</Text>
         {subAgents > 0 && <Text size={200} style={{ fontVariantNumeric: 'tabular-nums' }}>{subAgents}</Text>}
       </span>
-      <span aria-hidden="true" style={MODEL}>
-        <Text size={300} style={CUT}>{modelName || agentName}</Text>
-      </span>
-      <span aria-hidden="true" style={{ ...part, flex: '0 0 auto' }}>
-        {context?.fraction != null && (
-          <ProgressBar value={context.fraction} thickness="large" shape="rounded"
-            color={barColor(context.percent)} style={{ width: '4em' }} />
-        )}
-        {contextShort && <Text size={300} style={COUNT}>{contextShort}</Text>}
+      <span aria-hidden="true" style={{ ...LINE, gap: tokens.spacingHorizontalS }}>
+        <span style={MODEL}>
+          <Text size={200} style={CUT}>{modelName || agentName}</Text>
+        </span>
+        <span style={{ ...part, flex: '0 0 auto' }}>
+          {context?.fraction != null && (
+            <ProgressBar value={context.fraction} thickness="large" shape="rounded"
+              color={barColor(context.percent)} style={{ width: '4em' }} />
+          )}
+          {contextShort && <Text size={200} style={COUNT}>{contextShort}</Text>}
+        </span>
       </span>
     </div>
   )

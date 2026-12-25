@@ -22,3 +22,28 @@
     padding: 0.5rem;
   }
 }
+
+/* THE STATUS AND THE BUTTONS (Brett, 2026-12-25). Side by side, the status is two
+   short lines, as wide as its words, and gives way first. With less than 10em
+   beside the buttons (240px, and the gap) they go below it, and the status is one
+   line, so that the two take no more height than they must. */
+.session-action-row {
+  container-type: inline-size;
+}
+.session-status {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 10em;
+  max-width: max-content;
+  min-width: 0;
+  margin-right: auto;
+}
+@container (max-width: calc(10em + 252px)) {
+  .session-status {
+    flex-direction: row;
+    align-items: center;
+    column-gap: var(--spacingHorizontalM);
+    flex-basis: 100%;
+    max-width: 100%;
+  }
+}
