@@ -321,6 +321,7 @@ export function SessionUI({
           <UnifiedMessageDisplay
             ref={messageListRef}
             messages={messages}
+            serverUrl={serverUrl}
             olderCounts={olderCounts}
             onLoadOlder={onLoadOlder}
             height={messageHeight}

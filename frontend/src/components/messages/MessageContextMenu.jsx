@@ -11,8 +11,9 @@
 // Every action is one the keys already do (Ctrl+C, Ctrl+V, Space, Ctrl+Enter).
 
 import { Menu, MenuTrigger, MenuPopover, MenuList, MenuItem } from '@fluentui/react-components'
-import { Copy16Regular, ClipboardPaste16Regular, ChevronDown16Regular, ChevronUp16Regular, Document16Regular } from '@fluentui/react-icons'
+import { Copy16Regular, ClipboardPaste16Regular, ChevronDown16Regular, ChevronUp16Regular, Document16Regular, Image16Regular } from '@fluentui/react-icons'
 import { ESCAPE_OWNER } from '../../utils/escapeOwnership.js'
+import { pictureName } from './pictures.jsx'
 import { useMenuFocusOnOpen } from '../../hooks/useMenuFocusOnOpen.js'
 
 /**
@@ -20,9 +21,10 @@ import { useMenuFocusOnOpen } from '../../hooks/useMenuFocusOnOpen.js'
  * @param {{ x: number, y: number }} position - where it was opened (a new object per opening)
  * @param {string} label - the menu's name for a screen reader
  * @param {boolean} canPaste - this view can paste a message into the prompt box
+ * @param {Object[]} pictures - the message's pictures, each with its own item
  * @param {'Expand'|'Collapse'|null} toggleLabel - null when the message does not expand
  */
-export function MessageContextMenu({ open, position, label, canPaste, toggleLabel, onOpenChange, onCopy, onPaste, onToggle, onDocument }) {
+export function MessageContextMenu({ open, position, label, canPaste, pictures = [], toggleLabel, onShowPicture, onOpenChange, onCopy, onPaste, onToggle, onDocument }) {
   const listRef = useMenuFocusOnOpen(open, position)
   const virtualElement = {
     getBoundingClientRect: () => ({
@@ -38,6 +40,9 @@ export function MessageContextMenu({ open, position, label, canPaste, toggleLabe
       <MenuPopover {...ESCAPE_OWNER}>
         <MenuList ref={listRef} aria-label={label}>
           <MenuItem icon={<Copy16Regular />} onClick={onCopy}>Copy message</MenuItem>
+          {pictures.map((p, i) => (
+            <MenuItem key={`${i}-${p.id}`} icon={<Image16Regular />} onClick={() => onShowPicture(p)}>{`Show image: ${pictureName(p)}`}</MenuItem>
+          ))}
           {canPaste && <MenuItem icon={<ClipboardPaste16Regular />} onClick={onPaste}>Paste into the prompt box</MenuItem>}
           {toggleLabel && (
             <MenuItem icon={toggleLabel === 'Collapse' ? <ChevronUp16Regular /> : <ChevronDown16Regular />} onClick={onToggle}>

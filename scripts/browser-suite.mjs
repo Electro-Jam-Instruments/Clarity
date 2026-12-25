@@ -106,6 +106,7 @@ export const CHECKS = [
   ['slowload', `a reload on a slow link (throttled): two locked servers, twelve projects each, long running histories - the rail right and the open session's newest message in time, and half the bytes it took before`],
   ['orderedload', 'sessions load one at a time, in rail order: after a throttled reload, no join is sent before the one before is answered, the open session goes first, each row says Connecting (the open one "Connecting, getting messages") while it waits, "N sessions found" is said once, then only "Loading <name>" and "<name> ready"'],
   ['slowlink', 'a slow link is not a dead server: throttled hard, the other server answering 12 s late - join, send, stop and start complete, "Still waiting" said at most once each, never "unresponsive", the rail steady; a server killed mid-request IS reported'],
+  ['pictures', "a picture a program sends and one the agent's reply names: shown and named live and after a reload, no focus moved, both fetched by the program at their addresses; Show image opens one large, focus on Close, Escape back to the list"],
   ['archive', 'a project archived through the API leaves the rail by itself, comes back by itself when restored, and its agent remembers the conversation'],
   ['idlestop', 'a quiet session stops by itself after its idle time (its row reads as any stopped session, nothing is read aloud), and the next message starts it again with its conversation'],
   ['showkept', 'each session keeps its own show buttons (thinking, tool calls) through a socket drop, a server restart and a reload, and never takes another session\'s'],
@@ -149,7 +150,7 @@ export const MODES_BY_AREA = {
   'connections and loading - socketConnection.js, loadQueue.js, useServerConnections.js, useUnifiedSession.js, peerTransport.js':
     ['slowload', 'orderedload', 'slowlink', 'servedstrict', 'realorigins', 'ownecho', 'speechmatrix'],
   'messages and the prompt box - components/messages/, PromptEditor.jsx, SessionUI.jsx, SessionView.jsx':
-    ['smoke', 'scroll', 'focusedstays', 'tabname', 'upkey', 'msgkeys', 'msgmouse', 'finalize-focus', 'subagents', 'pastebuilt', 'icons', 'widths', 'actionrow', 'ownecho'],
+    ['smoke', 'pictures', 'scroll', 'focusedstays', 'tabname', 'upkey', 'msgkeys', 'msgmouse', 'finalize-focus', 'subagents', 'pastebuilt', 'icons', 'widths', 'actionrow', 'ownecho'],
   'settings, models and look - Settings/, ModelSwitcher.jsx, modelCatalog.js, theme and focus CSS':
     ['settingstabs', 'gearkey', 'settingsesc', 'reducedflash', 'focuscolor', 'focustrace', 'settings', 'voicetab', 'addproject', 'projectstree']
 }

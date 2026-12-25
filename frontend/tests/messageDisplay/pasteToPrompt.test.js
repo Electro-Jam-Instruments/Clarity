@@ -21,6 +21,8 @@ import { render, fireEvent } from '@testing-library/react'
 // with plain elements that preserve exactly what the handler reads: the listbox
 // role, each option's id, and data-message-id.
 // The message menu is not under test here (it needs real Fluent menus); see the msgmouse browser check.
+// Nor are pictures: messagePictures.test.jsx.
+jest.mock('../../src/components/messages/pictures', () => ({ MessagePictures: () => null, PictureDialog: () => null, picturesOf: () => [] }))
 jest.mock('../../src/components/messages/MessageContextMenu', () => ({ MessageContextMenu: () => null }))
 jest.mock('@fluentui/react-components', () => {
   const React = require('react')

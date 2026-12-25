@@ -880,6 +880,38 @@
       "approved_by": "Brett",
       "date": "2026-12-23",
       "note": "Brett, 2026-12-23, on the Sub projects arrow: \"when i have focus ther and perss left it closes the all of the menu and shold go to the otion\" (wording unchanged; only Left moves to the name)"
+    },
+    {
+      "id": "eb603c4e0d9f",
+      "file": "frontend/src/components/messages/MessageContextMenu.jsx",
+      "summary": "what is shown: frontend/src/components/messages/MessageContextMenu.jsx line 44: now \"<MenuItem key={`${i}-${p.id}`} icon={<Image16Regular />} onClick={() => onShowPicture(p)}>{`Show ...\"",
+      "approved_by": "Brett",
+      "date": "2026-12-25",
+      "note": "For testing only, not the final yes: 'i think we are in the palce to do this' (2026-12-25), to a brief that says: 'Commit everything that is now on 3008, including the page work ... This is for testing only ... The wording and focus can still change after the test.'"
+    },
+    {
+      "id": "b2c6fa07b2fe",
+      "file": "frontend/src/components/messages/pictures.jsx",
+      "summary": "what is shown: frontend/src/components/messages/pictures.jsx line 62: now \"if (failed) return <span>{`${pictureName(picture)}: not available`}</span>\" and 8 more lines",
+      "approved_by": "Brett",
+      "date": "2026-12-25",
+      "note": "For testing only, not the final yes: 'i think we are in the palce to do this' (2026-12-25), to a brief that says: 'Commit everything that is now on 3008, including the page work ... This is for testing only ... The wording and focus can still change after the test.'"
+    },
+    {
+      "id": "5476c5534a63",
+      "file": "frontend/src/components/messages/UnifiedMessageDisplay.jsx",
+      "summary": "where focus goes: frontend/src/components/messages/UnifiedMessageDisplay.jsx line 900: now \"if (opener) requestAnimationFrame(() => (opener.isConnected ? opener : listboxRef.current)?.focus())\" and 1 more lines",
+      "approved_by": "Brett",
+      "date": "2026-12-25",
+      "note": "For testing only, not the final yes: 'i think we are in the palce to do this' (2026-12-25), to a brief that says: 'Commit everything that is now on 3008, including the page work ... This is for testing only ... The wording and focus can still change after the test.'"
+    },
+    {
+      "id": "fca152699104",
+      "file": "frontend/src/components/messages/pictures.jsx",
+      "summary": "where focus goes: frontend/src/components/messages/pictures.jsx line 93: now \"if (data.type !== 'menuItemClick') buttonRef.current?.focus()\" and 4 more lines",
+      "approved_by": "Brett",
+      "date": "2026-12-25",
+      "note": "For testing only, not the final yes: 'i think we are in the palce to do this' (2026-12-25), to a brief that says: 'Commit everything that is now on 3008, including the page work ... This is for testing only ... The wording and focus can still change after the test.'"
     }
   ]
 }

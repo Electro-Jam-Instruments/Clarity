@@ -6,6 +6,7 @@ import { getMessageTypeConfig } from '../../../../shared/config/messageTypeConfi
 import { stripMarkdownForSpeech } from '../../../../shared/utils/stripMarkdownForSpeech.js'
 import { MarkdownRenderer } from './MarkdownRenderer'
 import { MessageContextMenu } from './MessageContextMenu.jsx'
+import { MessagePictures, PictureDialog, pictureName, picturesOf } from './pictures.jsx'
 import { getOptionBorderStyle, getContentStyle } from './messagePalette.js'
 import { getMessageEmoji, getMessageIcon, getStreamingIcon } from './messageEmoji.jsx'
 import { isSubagentStart, isSubagentChild, isTodo, isToolProgress, isNoiseProgress, isShownKind, shownOf } from '@shared/utils/rowKinds.js'
@@ -39,6 +40,7 @@ import { copyText } from '../../utils/copyText.js'
  *
  * @param {Object} props
  * @param {Array} props.messages - Array of normalized messages to display
+ * @param {string} props.serverUrl - The session's server: its messages' pictures are fetched from it
  * @param {number} props.height - Height of scrollable area (default: 400)
  * @param {boolean} props.autoScroll - Auto-scroll to bottom (default: true)
  * @param {string|null} props.streamingMessageId - ID of currently streaming message
@@ -71,6 +73,7 @@ function ActiveRowController({ controllerRef }) {
 
 export const UnifiedMessageDisplay = forwardRef(({
   messages = [],
+  serverUrl = '',
   // OLDER HISTORY ON REQUEST: the rows the server has before the first
   // message here, by kind, and how to load the next page (null: none to load).
   olderCounts = null,
@@ -96,6 +99,7 @@ export const UnifiedMessageDisplay = forwardRef(({
   // Use selectedOptions array for Fluent UI focus control
   const [selectedOptions, setSelectedOptions] = useState([])
   const [messageMenu, setMessageMenu] = useState({ open: false, messageId: null, position: { x: 0, y: 0 } })
+  const [shownPicture, setShownPicture] = useState(null)   // open large, in its dialog: { picture, opener }
   const [copiedMessageId, setCopiedMessageId] = useState(null)
   // Only track USER expansion overrides (when they click to expand/collapse)
   // Config provides defaults - we only store when user explicitly toggles
@@ -888,6 +892,14 @@ export const UnifiedMessageDisplay = forwardRef(({
   // THE MESSAGE MENU (right-click, or Shift+F10 / the Menu key on the active row).
   const openMessageMenu = (messageId, position) => setMessageMenu({ open: true, messageId, position })
   const closeMessageMenu = () => setMessageMenu(m => ({ ...m, open: false }))
+  const showPicture = (picture, opener = null) => setShownPicture({ picture, opener })
+  // Back to the picture it was opened from, inside its message, else to the list.
+  const closePicture = () => {
+    const { opener } = shownPicture
+    setShownPicture(null)
+    if (opener) requestAnimationFrame(() => (opener.isConnected ? opener : listboxRef.current)?.focus())
+    else focusList()
+  }
   const focusList = () => requestAnimationFrame(() => (documentContentRef.current || listboxRef.current)?.focus())
 
   // Listbox-level keyboard handler for CTRL+C copy and Space/Enter toggle
@@ -1479,6 +1491,8 @@ export const UnifiedMessageDisplay = forwardRef(({
           const isBurstExpandable = !!burstSummary && burstSummary.count > 1
           const isBurstExpanded = isBurstExpandable ? groupExpansion.burst.isExpanded(message.id) : false
 
+          const pictures = picturesOf(message)
+
           // For progress group headers, show the latest step content + counter
           // For tool result group headers, show tool names + result count
           let textContent
@@ -1496,7 +1510,7 @@ export const UnifiedMessageDisplay = forwardRef(({
             const rawContent = message.text_content ||
               (typeof message.content === 'string' && message.content.trim() ? message.content : null) ||
               getMessageDisplayContent(message) ||
-              '[No content]'
+              (pictures.length ? '' : '[No content]')
             // Safety: ensure textContent is always a string (never an object/array that would crash React)
             textContent = typeof rawContent === 'string' ? rawContent : String(rawContent || '')
             // A PROMPT WAITING BEHIND A RUNNING TURN says so, seen and heard
@@ -1566,7 +1580,8 @@ export const UnifiedMessageDisplay = forwardRef(({
           // ("**Done**" -> "Done"): with punctuation reading on, a name carrying the
           // raw markers is heard as "star star Done star star" (2026-09-26). The
           // visible row still renders the markdown; only the spoken text changes.
-          const accessibleName = stripMarkdownForSpeech(getAccessibleName())
+          // Its pictures are named after its text.
+          const accessibleName = [stripMarkdownForSpeech(getAccessibleName()), ...pictures.map(p => `Image: ${pictureName(p)}`)].join('\n')
 
           return (
             <Option
@@ -1651,6 +1666,13 @@ export const UnifiedMessageDisplay = forwardRef(({
                     role="document"
                     tabIndex={-1}
                     onKeyDown={(e) => {
+                      // A link or a picture has the keys that work it: the list would take
+                      // Enter and Space for the message, and Shift+F10 for its menu.
+                      if ((e.key === 'Enter' || e.key === ' ' || e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey))
+                          && e.target.closest('a[href], button')) {
+                        e.stopPropagation()
+                        return
+                      }
                       if (e.key === 'Escape') {
                         e.preventDefault()
                         e.stopPropagation()
@@ -1704,7 +1726,8 @@ export const UnifiedMessageDisplay = forwardRef(({
 
                       // If focus is moving to an element inside the document (like a link), stay in document mode
                       // The message menu takes focus while it is open; Escape or an item brings it back.
-                      if (newFocusTarget && newFocusTarget.closest?.('[role="menu"]')) return
+                      // So does a picture's dialog, and closing it.
+                      if (newFocusTarget && newFocusTarget.closest?.('[role="menu"], [role="dialog"]')) return
                       if (newFocusTarget && documentDiv.contains(newFocusTarget)) {
                         logger.log(LOG_CATEGORIES.A11Y_ANNOUNCE, 'a11y_announce.document_blur_within', 'Document mode blur - focus moving within document, staying in document mode')
                         return
@@ -1742,6 +1765,7 @@ export const UnifiedMessageDisplay = forwardRef(({
                       </span>
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <MarkdownRenderer content={textContent} ariaHidden={false} />
+                        <MessagePictures serverUrl={serverUrl} pictures={pictures} onShow={showPicture} tabStops />
                       </div>
                     </div>
                   </div>
@@ -1840,6 +1864,7 @@ export const UnifiedMessageDisplay = forwardRef(({
                             // When expanded, show full markdown
                             return <MarkdownRenderer content={textContent} ariaHidden={false} visualOnly />;
                           })()}
+                          <MessagePictures serverUrl={serverUrl} pictures={pictures} onShow={showPicture} />
                         </div>
                       </div>
 
@@ -1978,6 +2003,8 @@ export const UnifiedMessageDisplay = forwardRef(({
         position={messageMenu.position}
         label="Message menu"
         canPaste={!!onPasteToPrompt}
+        pictures={picturesOf(messages.find(m => m.id === messageMenu.messageId))}
+        onShowPicture={(picture) => showPicture(picture)}
         toggleLabel={(() => {
           if (!messageMenu.open || !messageMenu.messageId) return null
           const expanded = listboxRef.current?.querySelector(`[data-message-id="${CSS.escape(messageMenu.messageId)}"]`)?.getAttribute('aria-expanded')
@@ -1994,6 +2021,9 @@ export const UnifiedMessageDisplay = forwardRef(({
         onToggle={() => { toggleMessageById(messageMenu.messageId); focusList() }}
         onDocument={() => enterDocumentModeById(messageMenu.messageId)}
       />
+      {shownPicture && (
+        <PictureDialog serverUrl={serverUrl} picture={shownPicture.picture} onClose={closePicture} />
+      )}
     </div>
   )
 })

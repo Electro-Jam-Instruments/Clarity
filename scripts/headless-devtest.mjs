@@ -10707,6 +10707,127 @@ async function idleStopCheck() {
 }
 
 /**
+ * PICTURES (#139): a program sends a picture to a session; the agent's reply
+ * names a picture file in the project folder. The page shows both, live and
+ * after a reload, their rows name them, and focus does not move. The program
+ * fetches both at the addresses the messages give and gets the same bytes.
+ * Show image in the message menu opens one large, focus on Close; Escape goes
+ * back to the list. Inside the reply (Enter): Tab goes to its link, then its
+ * picture; Enter opens it large and Escape comes back to it; Shift+F10 is its
+ * own menu; Escape twice is out to the list.
+ */
+async function picturesCheck() {
+  const PROJECT = ensureAcpProject()
+  const bytes = (rgba) => Buffer.from(rgba, 'base64')
+  const SENT = bytes('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==')
+  const MADE = bytes('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7')
+  fs.writeFileSync(path.join(ROOT, PROJECT, 'chart.gif'), MADE)
+  const scriptFile = path.join(LOGS, 'fake-acp-pictures.json')
+  fs.writeFileSync(scriptFile, JSON.stringify({ turns: [{ steps: [
+    { update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Here it is: ' } } },
+    { update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '![Sales by month](chart.gif), from [the figures](https://example.com/figures)' } } },
+    { end: { stopReason: 'end_turn' } }
+  ] }] }))
+  const { ok } = await startStack({ env: { FAKE_ACP_SCRIPT: scriptFile } })
+  if (!ok) throw new Error('stack did not come up')
+  const page = await startEdge()
+  const a = await acpViewer(page, 'A')
+  const { io } = createRequire(path.join(REPO, 'frontend', 'package.json'))('socket.io-client')
+  const u = io('http://127.0.0.1:3002/unified', { transports: ['websocket'] })
+  const heard = []
+  u.on('unified:message', m => heard.push(m))
+  await new Promise(r => u.on('connect', r))
+  const ask = (event, data) => new Promise(r => u.emit(event, data, r))
+  const project_id = await projectKey(PROJECT)
+  await ask('unified:join-project', { project_id })
+  const started = await ask('unified:start-session', { project_id, resume: true })
+  await until(async () => /^textbox: ACP Lab$/.test(await focusedOn(page)), 20000, 'the prompt box, loaded').catch(e => say('  ' + e.message))
+  const focusBefore = await focusedOn(page)
+  await ask('unified:send-message', { session_id: started.session_id, prompt: [
+    { type: 'text', text: 'Draw this' },
+    { type: 'image', name: 'sketch.png', source: { type: 'base64', media_type: 'image/png', data: SENT.toString('base64') } }
+  ] })
+
+  // The visible session's rows that name a picture, with how many pictures each has drawn.
+  const drawn = () => a.inView(`return [...view.querySelectorAll('[role=option]')].filter(o => /Image: /.test(o.getAttribute('aria-label') || ''))
+    .map(o => (o.getAttribute('aria-label').split('Image: ')[1]) + ' ' + [...o.querySelectorAll('img')].filter(i => i.complete && i.naturalWidth > 0).length)`)
+  const WANT = JSON.stringify(['sketch.png 1', 'Sales by month 1'])
+  const bothDrawn = async () => JSON.stringify(await drawn()) === WANT
+  await until(bothDrawn, 20000, 'both pictures on the page').catch(e => say('  ' + e.message))
+  const live = await drawn()
+  const focusAfter = await focusedOn(page)
+  say(`  live: ${JSON.stringify(live)}; focus "${focusBefore}" -> "${focusAfter}"`)
+
+  const given = heard.filter(m => m.images?.length).map(m => m.images[0])
+  const fetched = await Promise.all(given.map(i => fetch('http://127.0.0.1:3002' + i.url).then(async r => ({ type: r.headers.get('content-type'), bytes: Buffer.from(await r.arrayBuffer()) }))))
+  say(`  the program got: ${JSON.stringify(given.map((i, n) => [i.name, fetched[n].type, fetched[n].bytes.length]))}`)
+
+  const rowMenu = `(() => { const o = [...document.querySelectorAll('.project-view.session-visible [role=option]')].find(e => /Image: sketch/.test(e.getAttribute('aria-label') || ''));
+    const b = o.getBoundingClientRect(); o.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 9, clientY: b.top + 9 })) })()`
+  await page.evaluate(rowMenu)
+  const item = `[...document.querySelectorAll('[role=menuitem]')].find(e => e.textContent === 'Show image: sketch.png')`
+  await until(() => page.evaluate(`!!${item}`), 5000, 'Show image in the menu').catch(e => say('  ' + e.message))
+  await page.evaluate(`${item}?.click()`)
+  const onPicture = () => page.evaluate(`document.activeElement.tagName + ': ' + document.activeElement.alt`)
+  await until(async () => await onPicture() === 'IMG: sketch.png', 5000, 'focus on the picture').catch(e => say('  ' + e.message))
+  const inDialog = await onPicture()
+  await until(() => page.evaluate(`!!document.querySelector('[role=dialog] img')?.naturalWidth`), 5000, 'the large picture').catch(e => say('  ' + e.message))
+  const dialog = await page.evaluate(`(() => { const d = document.querySelector('[role=dialog]'); const t = d && document.getElementById(d.getAttribute('aria-labelledby')); return d ? { name: t && t.textContent, img: d.querySelector('img')?.alt } : null })()`)
+  for (const type of ['rawKeyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+  await until(async () => /^listbox: /.test(await focusedOn(page)), 5000, 'focus back on the list').catch(e => say('  ' + e.message))
+  const afterDialog = await focusedOn(page)
+  say(`  dialog ${JSON.stringify(dialog)}, focus "${inDialog}"; after Escape "${afterDialog}"`)
+
+  // INSIDE THE REPLY, by keyboard.
+  const press = async (key, vk, modifiers = 0, text) => {
+    await page.send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', key, code: key, windowsVirtualKeyCode: vk, modifiers, ...(text ? { text } : {}) })
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key, windowsVirtualKeyCode: vk, modifiers })
+  }
+  const at = () => page.evaluate(`(() => { const e = document.activeElement; const img = e.querySelector(':scope img'); return (e.getAttribute('role') || e.tagName.toLowerCase()) + ': ' + (e.alt || (e.tagName === 'BUTTON' && img) ? e.alt || img.alt : (e.textContent || '').trim().slice(0, 40)) + (e.closest('[role=document]') ? ' (inside)' : '') })()`)
+  const reach = async (want) => { await until(async () => want.test(await at()), 5000, String(want)).catch(e => say('  ' + e.message)); return at() }
+  const steps = []
+  await press('End', 35)
+  await page.evaluate(`(() => { const o = [...document.querySelectorAll('.project-view.session-visible [role=option]')].find(e => /Image: Sales/.test(e.getAttribute('aria-label') || '')); o.dataset.noToggle = '1'; o.click() })()`)
+  await press('Enter', 13, 0, '\r')
+  await reach(/^document: /)
+  await until(() => page.evaluate(`!!document.querySelector('[role=document] button img')`), 5000, 'the picture inside').catch(e => say('  ' + e.message))
+  await press('Tab', 9); steps.push(await reach(/^a: /))
+  await press('Tab', 9); steps.push(await reach(/^button: Sales/))
+  await press('Enter', 13, 0, '\r'); steps.push(await reach(/^img: Sales/))
+  // A picture bigger than the window, to see that it shrinks to leave room for the line under it.
+  await page.evaluate(`(async () => { const i = document.querySelector('[role=dialog] img'); i.src = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="4000" height="3000"/>'); await i.decode() })()`)
+  const box = await page.evaluate(`(() => { const d = document.querySelector('[role=dialog]'), [title, close] = [d.querySelector('h2'), [...d.querySelectorAll('button')].at(-1)].map(e => e.getBoundingClientRect()), img = d.querySelector('img').getBoundingClientRect(); return { oneLine: title.top < close.bottom && close.top < title.bottom, below: img.bottom <= Math.min(title.top, close.top), fits: close.bottom <= innerHeight && img.top >= 0 && d.scrollHeight <= d.clientHeight, share: Math.round(100 * img.height / innerHeight) } })()`)
+  say(`  layout: ${JSON.stringify(box)}`)
+  await press('Escape', 27); steps.push(await reach(/^button: Sales/))
+  await press('F10', 121, 8); steps.push(await reach(/^menuitem: /))
+  await press('Escape', 27); steps.push(await reach(/^button: Sales/))
+  await press('Escape', 27); steps.push((await reach(/^listbox: /)).slice(0, 8))
+  say(`  inside the reply: ${JSON.stringify(steps)}`)
+  const INSIDE = ['a: the figures (inside)', 'button: Sales by month (inside)', 'img: Sales by month', 'button: Sales by month (inside)', 'menuitem: Show image (inside)', 'button: Sales by month (inside)', 'listbox:']
+
+  await page.send('Page.reload')
+  await a.open('ACP Lab')
+  await until(bothDrawn, 20000, 'both pictures after a reload').catch(e => say('  ' + e.message))
+  const reloaded = await drawn()
+  say(`  after a reload: ${JSON.stringify(reloaded)}`)
+  u.close()
+  page.close()
+  const checks = {
+    bothShownLive: JSON.stringify(live) === WANT,
+    focusNotMoved: focusAfter === focusBefore,
+    programGetsBoth: fetched.length === 2 && fetched[0].bytes.equals(SENT) && fetched[1].bytes.equals(MADE) && fetched[1].type === 'image/gif',
+    noBytesInMessages: !JSON.stringify(heard).includes(SENT.toString('base64')),
+    dialogNamedFocusOnPicture: dialog?.name === 'sketch.png' && dialog?.img === 'sketch.png' && inDialog === 'IMG: sketch.png',
+    escapeBackToList: /^listbox: /.test(afterDialog),
+    nameAndButtonsOnOneLineBelow: box.oneLine && box.below && box.fits && box.share > 75,
+    insideByKeyboard: JSON.stringify(steps) === JSON.stringify(INSIDE),
+    bothShownAfterReload: JSON.stringify(reloaded) === WANT
+  }
+  say(`  ${JSON.stringify(checks)}`)
+  say('PICTURES RESULT: ' + (Object.values(checks).every(Boolean) ? 'PASS' : 'FAIL'))
+}
+
+/**
  * ARCHIVE (#110): a project archived and brought back keeps its conversation.
  * ACP Lab (the free fake agent, which offers a conversation to reload): one
  * turn; archive it through the API - its row leaves the rail, by itself;
@@ -13360,6 +13481,8 @@ try {
     await focusedStaysCheck()
   } else if (mode === 'tabname') {
     await tabNameCheck()
+  } else if (mode === 'pictures') {
+    await picturesCheck()
   } else if (mode === 'archive') {
     await archiveCheck()
   } else if (mode === 'idlestop') {
