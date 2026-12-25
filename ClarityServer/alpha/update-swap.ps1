@@ -1087,10 +1087,30 @@ function Set-DelayedStart {
     $svc = Get-ItemProperty -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Services\$Name" -ErrorAction SilentlyContinue
     if (-not $svc) { return "No service $Name, so its start was not changed" }
     if ($svc.Start -ne 2) { return "$Name does not start automatically, so its start was left as it is" }
-    if ($svc.DelayedAutostart -eq 1) { return "$Name already starts after Windows has settled (delayed automatic start)" }
+    # No such value on a service that was never delayed, and strict mode throws on a missing one.
+    if ($svc.PSObject.Properties['DelayedAutostart'] -and $svc.DelayedAutostart -eq 1) { return "$Name already starts after Windows has settled (delayed automatic start)" }
     $null = & sc.exe config $Name start= delayed-auto 2>&1
     if ($LASTEXITCODE -ne 0) { return "[WARN] $Name was not set to delayed automatic start (sc.exe exit $LASTEXITCODE). In an administrator terminal: sc.exe config $Name start= delayed-auto" }
     return "$Name now starts after Windows has settled (delayed automatic start)"
+}
+
+# After the switch, before the start. The server is stopped here, so nothing these
+# settings do may keep it stopped: what fails is a warning, and the start goes on.
+# (One threw, and left the server stopped and nothing rolled back: issue #139.)
+function Set-ServiceSettings {
+    param([string[]]$Names)
+    $steps = @(
+        # The service definition at the root keeps this machine's account, PATH and
+        # settings. Only its restart policy is brought up to this version's.
+        { Update-RestartPolicy -XmlPath (Join-Path $InstallPath (Get-ServiceXmlName)) -TemplatePath (Join-Path $StagingPath 'bin\ClarityServer.xml.template') }
+        # Windows restarts a crashed service by what it was last TOLD, not by the
+        # file: tell it the restart policy of the version now in place.
+        { foreach ($n in $Names) { Restore-RecoveryRestart $n } }
+        { foreach ($n in $Names) { $said = Set-DelayedStart $n; if ($said.StartsWith('[WARN] ')) { Write-Log "  $($said.Substring(7))" 'WARN' } else { Write-Log "  $said" } } }
+    )
+    foreach ($step in $steps) {
+        try { & $step } catch { Write-Log "  A service setting was not changed; the update goes on: $_" 'WARN' }
+    }
 }
 
 function Suspend-RecoveryRestart {
@@ -1581,14 +1601,7 @@ function Invoke-Swap {
     try { & (Join-Path $StagingPath 'scripts\root-commands.ps1') -Root $InstallPath; Write-Log "start-clarity.bat and stop-clarity.bat are in $InstallPath" }
     catch { Write-Log "start-clarity.bat and stop-clarity.bat were not written: $_" 'WARN' }
 
-    # The service definition at the root keeps this machine's account, PATH and
-    # settings. Only its restart policy is brought up to this version's.
-    Update-RestartPolicy -XmlPath (Join-Path $InstallPath (Get-ServiceXmlName)) -TemplatePath (Join-Path $StagingPath 'bin\ClarityServer.xml.template')
-
-    # Windows restarts a crashed service by what it was last TOLD, not by the
-    # file: tell it the restart policy of the version now in place.
-    foreach ($n in $services) { Restore-RecoveryRestart $n }
-    foreach ($n in $services) { $said = Set-DelayedStart $n; if ($said.StartsWith('[WARN] ')) { Write-Log "  $($said.Substring(7))" 'WARN' } else { Write-Log "  $said" } }
+    Set-ServiceSettings -Names $services
 
     Start-Services -Names $services
     if ($plain) { Start-PlainServer }
@@ -1805,8 +1818,15 @@ function Invoke-SelfTest {
         # and the switch brings the root's service definition up to the new
         # version's restart policy.
         Check 'no carry-over: a new version gets nothing from the old but its Kokoro request' ((-not (Get-Variable -Name CarryOver -Scope Script -ErrorAction SilentlyContinue)) -and ((Get-Command New-StagedTree).Definition -notmatch 'Copy-Item -LiteralPath \$from'))
-        Check 'restart policy: the switch updates <root>\<service>.xml' ((Get-Command Invoke-Swap).Definition -match [regex]::Escape('Update-RestartPolicy -XmlPath (Join-Path $InstallPath (Get-ServiceXmlName))'))
-        Check 'start: the switch sets each service to delayed automatic start, after restoring its restart-on-failure' ((Get-Command Invoke-Swap).Definition -match '(?s)Restore-RecoveryRestart \$n \}\s*foreach \(\$n in \$services\) \{ \$said = Set-DelayedStart \$n')
+        Check 'restart policy: the switch updates <root>\<service>.xml' ((Get-Command Set-ServiceSettings).Definition -match [regex]::Escape('Update-RestartPolicy -XmlPath (Join-Path $InstallPath (Get-ServiceXmlName))'))
+        Check 'start: the switch sets each service to delayed automatic start, after restoring its restart-on-failure' ((Get-Command Set-ServiceSettings).Definition -match '(?s)Restore-RecoveryRestart \$n \} \}\s*\{ foreach \(\$n in \$Names\) \{ \$said = Set-DelayedStart \$n')
+        Check 'start: the switch sets them just before the start' ((Get-Command Invoke-Swap).Definition -match '(?s)Set-ServiceSettings -Names \$services\s+Start-Services -Names \$services')
+        # A service that starts with Windows, never delayed: its registry key has no DelayedAutostart (issue #139).
+        $saidStart = & { function Get-ItemProperty { [pscustomobject]@{ Start = 2 } }; function sc.exe { $global:LASTEXITCODE = 0 }; Set-DelayedStart 'Auto' }
+        Check 'start: a service never delayed is set, though the value is not there' ($saidStart -ceq 'Auto now starts after Windows has settled (delayed automatic start)')
+        $threw = & { $script:toldAuto = @(); function Update-RestartPolicy { throw 'no file' }; function Restore-RecoveryRestart { param($Name) $script:toldAuto += "recovery $Name" }; function Set-DelayedStart { param($Name) $script:toldAuto += "start $Name"; throw 'no value' }
+            try { Set-ServiceSettings -Names @('Auto'); '' } catch { "$_" } }
+        Check 'start: a service setting that fails never stops the start, and the rest are still set' ((-not $threw) -and (($script:toldAuto -join ', ') -ceq 'recovery Auto, start Auto')) $threw
     } finally {
         if ($holder -and -not $holder.HasExited) { Stop-Process -Id $holder.Id -Force -ErrorAction SilentlyContinue; try { [void]$holder.WaitForExit(10000) } catch { } }
         foreach ($k in $ltSaved.Keys) { Set-Variable -Scope Script -Name $k -Value $ltSaved[$k] }
