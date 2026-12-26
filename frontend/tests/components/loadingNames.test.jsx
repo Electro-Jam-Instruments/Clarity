@@ -70,6 +70,15 @@ describe('rail names while sessions load', () => {
     expect(railNames({ loadStates: {}, projects: [], railSnapshot: [snap] })).toContain('Connecting, Zeta')
   })
 
+  // Issue 158: archived or removed elsewhere, it said Connecting for good.
+  test("a row from last time's list leaves once its server has answered without it", () => {
+    const snap = { composite_key: 'workstation:z', project_id: 'z', name: 'Zeta', server_url: URL, server_id: 'workstation' }
+    expect(railNames({ loadStates: {}, railSnapshot: [snap] }).join()).not.toContain('Zeta')
+    // Another server's list says nothing about it.
+    const other = { ...proj('d', 'Delta'), server_url: 'http://laptop' }
+    expect(railNames({ loadStates: {}, projects: [other], railSnapshot: [snap] })).toContain('Connecting, Zeta')
+  })
+
   test("a server row's description reads the tooltip lines its name does not already say", () => {
     const { items } = buildRailItems({
       projects: [proj('a', 'Alpha'), proj('b', 'Beta')],

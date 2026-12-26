@@ -250,9 +250,11 @@ export function buildRailItems({
   // server given up on (or refusing this browser) drops its remembered rows.
   const known = new Set(projects.map(p => p.composite_key || p.project_id))
   const enabledUrlSet = new Set(enabledServerUrls)
+  // Its server's projects are in and it is not among them: archived or removed (#158).
+  const listed = new Set(projects.filter(p => !p.from_cache).map(p => p.server_url))
   for (const snap of railSnapshot) {
     const settled = settledBand(serverStatus[snap.server_url]?.status) > 0
-    if (!known.has(snap.composite_key) && enabledUrlSet.has(snap.server_url) && !settled) {
+    if (!known.has(snap.composite_key) && enabledUrlSet.has(snap.server_url) && !listed.has(snap.server_url) && !settled) {
       activeSessions.push({ ...snap, _remembered: true, _originalIndex: Number.MAX_SAFE_INTEGER })
     }
   }

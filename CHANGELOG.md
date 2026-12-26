@@ -6,7 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **Alt text sent with a picture:** a program that sends a picture can send `alt` with it, in its own words. It is used in place of an automatic description. (Issue #152.)
+
 ### Fixed
+- **A session whose project was archived or removed leaves the open sessions list.** It stayed there, saying "Connecting". (Issue #158.)
 - **Sessions come back at once after the computer has slept.** Their old connections still looked connected, and it could take up to 45 seconds to notice. (Issue #130.)
 
 ## [0.9.21] - 2026-12-26
