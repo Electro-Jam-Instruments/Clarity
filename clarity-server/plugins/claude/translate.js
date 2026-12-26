@@ -46,6 +46,7 @@ export function runningAgents(tasks) {
  *   - messages: the rows to show now
  *   - usage: { used, size } when the context use changed
  *   - agents: the running sub-agents, when background_tasks_changed said so
+ *   - compacting: true as a compaction starts, false as it ends
  *   - init: the event, when a turn starts (system/init)
  *   - result: the event, when the main conversation's turn ends
  *   - control: the event, for a control_response
@@ -110,8 +111,11 @@ export function createTranslator({ model = null, effort = null, describeModel = 
         if (event.type === 'system' && event.subtype === 'status' && event.status === 'compacting') {
             if (compacting) return out;
             compacting = true;
-        } else if ((event.type === 'system' && event.subtype === 'compact_boundary') || event.type === 'result') {
+            out.compacting = true;
+        } else if (compacting && ((event.type === 'system' && (event.subtype === 'compact_boundary' || (event.subtype === 'status' && event.compact_result))) || event.type === 'result')) {
+            // compact_result: how a compaction ended, a failed one too, which has no boundary.
             compacting = false;
+            out.compacting = false;
         }
         const used = noteUsage(event);
         if (used) out.usage = used;

@@ -682,7 +682,7 @@ describe('unified-handlers', () => {
         // the model it is really running; none recorded here
         model: null,
         // not mid-turn (2026-10-29): the server's own record
-        working: false,
+        working: false, compacting: false,
         // no sub-agents running (2026-11-11): always said, so a joining client keeps no old count
         background_agents: 0
       });
@@ -751,7 +751,7 @@ describe('unified-handlers', () => {
         buffered_events: [{ id: 'msg-1', text_content: 'Hello', is_history: true }],
         // its newest page and where it sits: here all there is
         start: 0, older: 0, older_counts: {}, total: 1,
-        working: false
+        working: false, compacting: false
       });
     });
 
@@ -768,7 +768,7 @@ describe('unified-handlers', () => {
 
       socket.trigger('unified:join-session', { session_id: 's1' }, ack);
 
-      expect(ack).toHaveBeenCalledWith({ ok: true, running: true, buffered_events: [], start: 0, older: 0, older_counts: {}, total: 0, working: false });
+      expect(ack).toHaveBeenCalledWith({ ok: true, running: true, buffered_events: [], start: 0, older: 0, older_counts: {}, total: 0, working: false, compacting: false });
     });
 
     it('reports running:false when no session exists under that id', () => {
@@ -779,7 +779,7 @@ describe('unified-handlers', () => {
 
       socket.trigger('unified:join-session', { session_id: 'ghost' }, ack);
 
-      expect(ack).toHaveBeenCalledWith({ ok: true, running: false, buffered_events: [], start: 0, older: 0, older_counts: {}, total: 0, working: false });
+      expect(ack).toHaveBeenCalledWith({ ok: true, running: false, buffered_events: [], start: 0, older: 0, older_counts: {}, total: 0, working: false, compacting: false });
     });
 
     it('should error on missing sessionId', () => {

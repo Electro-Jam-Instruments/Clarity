@@ -389,6 +389,10 @@ function wireProviderEvents(provider, unifiedNs) {
     unifiedNs.to(`unified-${data.session_id}`).emit('unified:working', data);
   });
 
+  provider.on('session-compacting', (data) => {
+    unifiedNs.to(`unified-${data.session_id}`).emit('unified:compacting', data);
+  });
+
   // Stop took queued prompts back: every client takes their lines away.
   provider.on('session-prompts-withdrawn', (data) => {
     unifiedNs.to(`unified-${data.session_id}`).emit('unified:prompts-withdrawn', data);
@@ -513,6 +517,7 @@ export function attachUnifiedHandlers(io, providers = {}) {
           model: running.session.running_model || null,
           // Mid-turn now? The server's own record, never guessed by the client.
           working: running.session.state === 'prompting',
+          compacting: !!running.session.compacting,
           // Sub-agents still running - always said, so a joining client keeps no old count.
           background_agents: running.provider.getBackgroundTasks?.(sessionId)?.agents || 0 });
       }
@@ -835,7 +840,9 @@ export function attachUnifiedHandlers(io, providers = {}) {
       // tagHistory (011 inv5); only the newest page goes (pageAnswer).
       const { events: bufferedEvents, ...page } = pageAnswer(running ? provider.getHistoryPage(sessionId) : historyPage([]));
       if (typeof ack === 'function') {
-        ack({ ok: true, running, buffered_events: bufferedEvents, ...page, working: running && provider.sessions?.get?.(sessionId)?.state === 'prompting' });
+        ack({ ok: true, running, buffered_events: bufferedEvents, ...page,
+          working: running && provider.sessions?.get?.(sessionId)?.state === 'prompting',
+          compacting: running && !!provider.sessions?.get?.(sessionId)?.compacting });
       }
     });
 

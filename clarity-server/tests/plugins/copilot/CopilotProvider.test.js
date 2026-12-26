@@ -340,7 +340,10 @@ describe('CopilotProvider', () => {
       await provider.startSession('s1', '/project');
       const out = [];
       provider.on('session-output', (e) => out.push(e.event));
+      const said = [];
+      provider.on('session-compacting', (e) => said.push(e.compacting));
       await provider.sendPrompt('s1', '/compact');
+      expect(said).toEqual([true, false]);
       // The prompt first (every client is sent it as it is accepted), then the notice.
       expect(out[0]).toMatchObject({ primary_category: 'USER', text_content: '/compact' });
       expect(out[1]).toMatchObject({ primary_category: 'SYSTEM', text_content: 'Compacting conversation...', metadata: { is_compacting_status: true } });
@@ -350,6 +353,7 @@ describe('CopilotProvider', () => {
       out.length = 0;
       await provider.sendPrompt('s1', 'hello');
       expect(out.some(m => m.metadata?.is_compacting_status)).toBe(false);
+      expect(said).toEqual([true, false]);
     });
 
     it('should reject if session not found', async () => {

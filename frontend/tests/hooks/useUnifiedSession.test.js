@@ -1665,17 +1665,34 @@ describe('useUnifiedSession', () => {
       expect(result.current.isStreaming).toBe(true);
     });
 
-    it('a /compact turn is compacting from the server\'s notice until the turn ends', () => {
+    // Issue 151: it said "Compacting" until the whole turn ended.
+    it('is compacting while the server says so, and working again after, in the same turn', () => {
       const { result } = mount();
       connectWithRunningSession();
+      const compacting = (on, id = RUNNING_ID) => act(() => { mockSocket._handlers['unified:compacting']({ session_id: id, compacting: on }); });
       act(() => { mockSocket._handlers['unified:working']({ session_id: RUNNING_ID, working: true }); });
+      compacting(true, 'another-session');
       expect(result.current.isCompacting).toBe(false);
-      act(() => {
-        mockSocket._handlers['unified:message']({ id: 'c', primary_category: 'SYSTEM', secondary_type: 'system_notification', content: 'Compacting conversation...', metadata: { is_compacting_status: true } });
-      });
+      compacting(true);
       expect(result.current.isCompacting).toBe(true);
-      act(() => { mockSocket._handlers['unified:working']({ session_id: RUNNING_ID, working: false }); });
+      compacting(false);
       expect(result.current.isCompacting).toBe(false);
+      expect(result.current.isStreaming).toBe(true);
+    });
+
+    it('a page that joins partway through a compaction says so, and one that joins after it does not', () => {
+      const { result } = mount();
+      const join = (compacting) => {
+        mockSocket.emit.mockImplementation((event, data, ack) => {
+          if (event === 'unified:join-project' && ack) ack({ ok: true, running: true, session_id: RUNNING_ID, buffered_events: [], working: true, compacting });
+        });
+        act(() => { mockSocket._handlers.connect(); });
+      };
+      join(true);
+      expect(result.current.isCompacting).toBe(true);
+      join(false);
+      expect(result.current.isCompacting).toBe(false);
+      expect(result.current.isStreaming).toBe(true);
     });
 
     it('a reconnect that finds the session gone ends the turn it had seen start', () => {

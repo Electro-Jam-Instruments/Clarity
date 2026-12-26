@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 - **A session whose project was archived or removed leaves the open sessions list.** It stayed there, saying "Connecting". (Issue #158.)
+- **"Compacting" goes when Claude Code has finished compacting,** and the session says "Working" again. It stayed until the whole turn ended. (Issue #151.)
 - **Sessions come back at once after the computer has slept.** Their old connections still looked connected, and it could take up to 45 seconds to notice. (Issue #130.)
 
 ## [0.9.21] - 2026-12-26

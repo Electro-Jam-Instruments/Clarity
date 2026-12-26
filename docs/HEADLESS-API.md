@@ -98,7 +98,7 @@ On `/unified`, a project is named `<server_id>:<project_id>`.
 `unified:join-project`: `{ project_id, session_type?, with_history? }`
 
 - Ack: `{ ok, running, session_id, buffered_events }`.
-- When a session is running, the ack also has `session_type`, `model`, `working`, `usage` and `background_agents`.
+- When a session is running, the ack also has `session_type`, `model`, `working`, `compacting`, `usage` and `background_agents`.
 - With `with_history: true`, `buffered_events` holds the newest history page, with `start`, `older`, `older_counts` and `total`.
 - A running session of a different agent than `session_type` is reported as not running.
 - A connection can join as many projects as it likes, one request each. Joining one again does no harm.
@@ -134,7 +134,7 @@ On `/unified`, a project is named `<server_id>:<project_id>`.
 `unified:join-session`: `{ session_id }`
 
 - Rejoins after a reconnect.
-- Ack: `{ ok, running, buffered_events, start, older, older_counts, total, working }`.
+- Ack: `{ ok, running, buffered_events, start, older, older_counts, total, working, compacting }`.
 
 `unified:get-history`: `{ project_id, before?, limit? }`
 
@@ -163,6 +163,7 @@ Each goes to every connection in the session's room:
 - `unified:session-model`: `{ session_id, model }`. The model the session now runs: a live change it took, or the model the agent says it ran.
 - `unified:message`: one message, in Clarity's own format. See below.
 - `unified:working`: `{ session_id, project_id, working }`. `true` as a turn starts, `false` as it ends.
+- `unified:compacting`: `{ session_id, project_id, compacting }`. `true` as the agent starts to compact its conversation, `false` as it finishes. The turn can go on after it.
 - `unified:activity`: a turn is alive but quiet.
 - `unified:tasks`: sub-agents still running.
 - `unified:prompts-withdrawn`: a stop took waiting prompts back.

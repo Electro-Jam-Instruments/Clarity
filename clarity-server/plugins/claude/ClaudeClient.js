@@ -52,7 +52,7 @@ export default class ClaudeClient extends EventEmitter {
      * @param {string} opts.command - the claude program
      * @param {string[]} [opts.prefixArgs] - arguments before Clarity's (a wrapper's subcommand)
      * @param {Object} opts.options - the session's start options
-     * @param {Object} opts.session - the session handle (working, endTurn, subagentStarted, subagentFinished, log)
+     * @param {Object} opts.session - the session handle (working, compacting, endTurn, subagentStarted, subagentFinished, log)
      * @param {Object} opts.ctx - the plugin context (spawnAgent, killTree, describeModel, ownConversation)
      */
     constructor({ command, prefixArgs = [], options = {}, session, ctx }) {
@@ -290,6 +290,7 @@ export default class ClaudeClient extends EventEmitter {
             this.ownTurn = true;
             this.session?.working(true);
         }
+        if ('compacting' in out && !this.replaying) this.session?.compacting?.(out.compacting);
         if (out.messages.length) this.emit('messages', out.messages);
         if (out.usage) this.emit('session-update', { sessionId: this.conversationId, update: { sessionUpdate: 'usage_update', used: out.usage.used, size: out.usage.size } });
         if (out.result) this._onResult(out.result);

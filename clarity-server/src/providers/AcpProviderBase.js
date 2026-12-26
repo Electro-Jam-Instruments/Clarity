@@ -35,6 +35,7 @@
  *   message ends with its whole text and metadata.is_final - see _closeStream;
  *   an accepted prompt is one too, metadata.source 'user')
  * - 'session-working': { session_id, project_id, working } (a turn starts or ends)
+ * - 'session-compacting': { session_id, project_id, compacting } (a compaction starts or ends)
  * - 'session-prompts-withdrawn': { session_id, message_ids } (Stop took queued prompts back)
  * - 'session-error': { session_id, error, type } ('prompt': one turn failed;
  *   the session lives on unless a session-ended follows)
@@ -371,6 +372,7 @@ class AcpProviderBase extends EventEmitter {
       working: (on) => provider.emit('session-working', {
         session_id: session.id, project_id: session.project_id, working: !!on, since: on ? new Date().toISOString() : null
       }),
+      compacting: (on) => provider._setCompacting(session, on),
       endTurn: () => provider._closeStream(session),
       modelRunning: (model) => provider._modelRunning(session, model)
     });
@@ -1010,7 +1012,10 @@ class AcpProviderBase extends EventEmitter {
           // another device showed "Ready" all through it (SongSketch's Codex, a long
           // browser test). Entering and leaving this state is said to every client.
           $enter: () => this.emit('session-working', { session_id: session.id, project_id: session.project_id, working: true }),
-          $exit: () => this.emit('session-working', { session_id: session.id, project_id: session.project_id, working: false }),
+          $exit: () => {
+            this._setCompacting(session, false);
+            this.emit('session-working', { session_id: session.id, project_id: session.project_id, working: false });
+          },
           TURN_DONE: 'ready',
           // BUG-A1 fix: back to ready ONLY while the ACPClient survived the
           // failed turn; otherwise the session dies honestly.
@@ -1036,6 +1041,17 @@ class AcpProviderBase extends EventEmitter {
   }
 
   /**
+   * COMPACTING, AS THE SERVER KNOWS IT (#151): said to every client as it starts
+   * and as it ends. Claude Code says both, in the middle of a turn. The other
+   * agents send nothing while they compact, so there a /compact turn is it.
+   */
+  _setCompacting(session, on) {
+    if (!!session.compacting === !!on) return;
+    session.compacting = !!on;
+    this.emit('session-compacting', { session_id: session.id, project_id: session.project_id, compacting: !!on });
+  }
+
+  /**
    * ended-entry action — the ONE teardown home (invariant 1: ended ⇒
    * deregistered, even when child teardown fails).
    * DEREGISTER FIRST (bug fix 2026-07-15): stop must ALWAYS free the session
@@ -1051,6 +1067,7 @@ class AcpProviderBase extends EventEmitter {
   _endSession(session, ctx) {
     // FIRST, so every queued waiter is freed even if the teardown below throws.
     session._tripEndedSignal?.();
+    this._setCompacting(session, false);
     this.sessions.delete(session.id);
     releaseFolder(session.id);   // the folder is free for another server (lib/folderClaims.js)
     this._sweepTerminals(session.id);
@@ -1169,6 +1186,7 @@ class AcpProviderBase extends EventEmitter {
       const notice = buildCompactingMessage({ source: this.source });
       this._pushHistory(session, notice);
       this.emit('session-output', { session_id: session.id, event: notice });
+      this._setCompacting(session, true);
     }
 
     const imageCount = Array.isArray(prompt) ? prompt.filter(b => b.type === 'image').length : 0;

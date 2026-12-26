@@ -58,7 +58,7 @@ export const CHECKS = [
   ['scroll', 'one-line sends reach the list, which follows its bottom; focus stays in the editor'],
   ['focusedstays', 'a focused message stays put, and keeps focus, while new output arrives'],
   ['tabname', 'the tab reads "<session> - Clarity"; the prompt box is named for its session, its grey text shows the model'],
-  ['compacts', 'no "Ready" between two compactions'],
+  ['compacts', '"Working", never "Ready", between two compactions'],
   ['settingstabs', 'Settings tabs by arrow key, remembered; About'],
   ['gearkey', 'Enter on Settings lands on its chosen tab'],
   ['settingsesc', 'Escape from Settings goes back where you were'],

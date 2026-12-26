@@ -100,7 +100,7 @@ describe('every agent (Claude Code, Codex, Grok, Copilot)', () => {
     it("the session's end (every road into ended) frees the folder", async () => {
         const { session_id } = await resumeAcpSession({ codex: codexWith(async () => ({})) }, { project_id: `${serverIdentity().server_id}:p-acp` });
         expect(claim()).not.toBeNull();
-        const provider = { sessions: new Map(), _sweepTerminals() {}, emit() {}, _log() {} };
+        const provider = { sessions: new Map(), _sweepTerminals() {}, _setCompacting() {}, emit() {}, _log() {} };
         AcpProviderBase.prototype._endSession.call(provider, { id: session_id, client: { destroy() {} } }, {});
         expect(claim()).toBeNull();
     });

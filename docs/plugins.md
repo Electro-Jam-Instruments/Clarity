@@ -124,6 +124,7 @@ Hooks get a handle for the session, never its internal state.
 - **acp_session_id:** the agent's own id for the session, once it is open.
 - **log(tag, message, data):** writes a line to the server log, tagged with the session.
 - **working(on):** tells the page a turn of the agent's own started or ended.
+- **compacting(on):** tells the page the agent began to compact its conversation, or finished. Without it, a `/compact` turn counts as compacting from start to end.
 - **endTurn():** closes the message being streamed, at the end of a turn the agent began on its own.
 - **subagentStarted(key, name), subagentFinished(key):** report the agent's sub-agents for the page.
 
@@ -240,6 +241,7 @@ The session core emits these to the page. A plugin doesn't emit them itself. The
   - A streamed message ends with one message holding its whole text, with `metadata.is_final` true.
   - Each turn ends with a `session_result` message, whose `metadata.stop_reason` is the turn's stop reason.
 - **session-working:** `{ session_id, project_id, working }`. A turn started or ended.
+- **session-compacting:** `{ session_id, project_id, compacting }`. The agent began to compact its conversation, or finished.
 - **session-error:** `{ session_id, error, type }`.
   - `startup`: the start failed. The message is the connector's `startupError` if it gave one.
   - `prompt`: one turn failed. The session lives on unless a `session-ended` follows.

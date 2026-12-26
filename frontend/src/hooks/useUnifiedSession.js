@@ -190,12 +190,8 @@ export function useUnifiedSession({
     setHistoryPageState(next);
   }, []);
   const [isStreaming, _setIsStreaming] = useState(false);
-  // A /compact TURN: the ACP agents send nothing while they compact -
-  // Codex took 16s with not one event (headless-devtest.mjs codexcompact,
-  // 2026-10-30) - so the turn itself is the signal: compacting while it runs.
-  // The server marks such a turn by sending its "Compacting" notice as it
-  // begins, which every device sees alike.
-  const [compactTurn, setCompactTurn] = useState(false);
+  // Compacting now, as the server says it ('unified:compacting' and the join answer, #151).
+  const [compacting, setCompacting] = useState(false);
   // THE MODEL THE SESSION IS REALLY RUNNING, as the server says - an
   // agent can refuse the one asked for (Codex: "Internal error") and run its
   // own default. modelRefused: the model it refused, said once by the view.
@@ -494,6 +490,7 @@ export function useUnifiedSession({
       // Nothing running is nothing working: a turn this view saw start before
       // its connection dropped is over if its session is gone.
       applyServerWorkingRef.current(response.running ? response.working : false);
+      setCompacting(!!response.compacting);
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId, sessionType, adoptSessionId, sendView]);
@@ -507,7 +504,6 @@ export function useUnifiedSession({
   // piece of every message before it says the turn is over.
   const applyServerWorking = useCallback((working) => {
     if (typeof working !== 'boolean' || working === isStreamingRef.current) return;
-    setCompactTurn(false); // a new turn, or the end of one; its notice says compact
     setIsStreaming(working);
     sendView(working ? 'SEND' : 'TURN_DONE'); // → 'streaming' / → 'ready'
   }, [sendView]);
@@ -833,7 +829,6 @@ export function useUnifiedSession({
       } else {
         // A whole message (tool call, plan, session_result, …). The server has
         // already closed any stream before it.
-        if (event.metadata?.is_compacting_status) setCompactTurn(true);
         appendMessages(event);
       }
     });
@@ -902,6 +897,11 @@ export function useUnifiedSession({
     socket.on('unified:working', (data) => {
       if (data?.session_id && data.session_id !== sessionIdRef.current) return;
       applyServerWorkingRef.current(data?.working);
+    });
+
+    socket.on('unified:compacting', (data) => {
+      if (data?.session_id && data.session_id !== sessionIdRef.current) return;
+      setCompacting(!!data?.compacting);
     });
 
     // The sub-agents still running after the turn ended (Brett, 2026-11-11).
@@ -1376,6 +1376,7 @@ export function useUnifiedSession({
           if (response.running) {
             sendView('SESSION_STARTED'); // joined a live session → active ('ready')
             applyServerWorkingRef.current(response.working);
+            setCompacting(!!response.compacting);
           }
           resolve(response);
         } else {
@@ -1432,7 +1433,7 @@ export function useUnifiedSession({
     messages,
     isStreaming,
     // Compacting = a /compact turn still running.
-    isCompacting: compactTurn && isStreaming,
+    isCompacting: compacting && isStreaming,
     // The model really running, and one the agent refused.
     running_model: runningModel,
     model_refused: modelRefused,

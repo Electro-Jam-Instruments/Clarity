@@ -28,6 +28,20 @@ test('a sub-agent\'s finish (task_notification) is a row, not progress', () => {
     expect(t.take({ type: 'system', subtype: 'task_notification', task_id: 'a1', status: 'completed', summary: 'Done.' }).messages).toHaveLength(1);
 });
 
+test('says when a compaction starts and ends: its boundary, its result, or the end of the turn (#151)', () => {
+    const t = createTranslator();
+    const status = (over) => ({ type: 'system', subtype: 'status', ...over });
+    const ends = [{ type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'auto' } },
+        status({ status: null, compact_result: 'failed' }), { type: 'result', subtype: 'success', result: 'ok' }];
+    for (const end of ends) {
+        expect(t.take(status({ status: 'compacting' })).compacting).toBe(true);
+        expect(t.take(status({ status: 'compacting' }))).not.toHaveProperty('compacting');
+        expect(t.take(status({ status: 'requesting' }))).not.toHaveProperty('compacting');
+        expect(t.take(end).compacting).toBe(false);
+        expect(t.take(end)).not.toHaveProperty('compacting');
+    }
+});
+
 test('one "compacting" per compaction: repeats dropped until its boundary or the result', () => {
     const t = createTranslator();
     const compacting = { type: 'system', subtype: 'status', status: 'compacting' };

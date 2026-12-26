@@ -395,6 +395,8 @@ for (const f of fs.existsSync(PROFILE_DIR) ? fs.readdirSync(PROFILE_DIR) : []) {
   if (/^fleet-devtest-\d+\.json$/.test(f)) fs.rmSync(path.join(PROFILE_DIR, f), { force: true })
 }
 fs.writeFileSync(RUN_ENV, '# scratch env for one headless run\n')
+// An agent's session has the settings of the Clarity it runs in: they are not the test's.
+for (const k of ['CLARITY_ROLE', 'CLARITY_SERVICE_NAME', 'CLARITY_DESCRIBE_PICTURES']) delete process.env[k]
 Object.assign(process.env, { CLARITY_TEST_RUN: '1', SERVER_ID: RUN_ID, SERVER_NAME: 'server-4', CLARITY_ENV_FILE: RUN_ENV })
 
 const report = []
@@ -3621,8 +3623,10 @@ async function compactsCheck() {
   const between = first >= 0 ? st.slice(first, lastC + 1) : []
   const compactsSeen = st.filter(x => /compacting/i.test(x.s)).length
   const readyBetween = between.some(x => /ready/i.test(x.s))
-  say(`  compacting shown ${compactsSeen} time(s); "ready" between them: ${readyBetween}`)
-  say('COMPACTS RESULT: ' + (ok && first >= 0 && !readyBetween ? 'PASS' : 'FAIL'))
+  // Issue 151: each compaction ends when Claude Code says so, in the status and in the row.
+  const workingBetween = between.some(x => { const [status, row] = x.s.split(' || row: '); return /working/i.test(status) && /working/i.test(row) })
+  say(`  compacting shown ${compactsSeen} time(s); between them "ready": ${readyBetween}, "working": ${workingBetween}`)
+  say('COMPACTS RESULT: ' + (ok && first >= 0 && !readyBetween && workingBetween ? 'PASS' : 'FAIL'))
 }
 
 /**
