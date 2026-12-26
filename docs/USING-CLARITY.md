@@ -251,8 +251,10 @@ These are only said while "Show sub agent" is on.
 
 While an agent works, what you hear follows the session's show buttons:
 
-- While "Show sub agent" is on, you hear its sub-agents starting, and how many tasks they've done.
+- While "Show sub agent" is on, you hear its sub-agents starting.
 - While "Show tool calls" is on, you hear its tool steps and, at the end of a turn, how many tool operations it did.
+- While both are on, you also hear each sub-agent's own tasks, such as "2 of 5".
+- You always hear the agent's own task list.
 
 Turn a button off and those rows are hidden and not read, for that session only. Replies and errors are always read.
 

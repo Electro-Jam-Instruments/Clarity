@@ -1964,6 +1964,9 @@ function messagesOfEvent(event) {
     }
   });
 
+  // A sub-agent's list says whose it is too: it is not the session's own.
+  if (workOf) todoAnnouncements.forEach(todo => { todo.metadata.agent_work = workOf; });
+
   if (todoAnnouncements.length > 0) {
     validMessages.push(...todoAnnouncements);
   }

@@ -352,6 +352,8 @@ export const UnifiedMessageDisplay = forwardRef(({
         if (current.taskCount === 0) {
           return  // Don't announce "Running (0 tasks)"
         }
+        // Its tasks are its detail: read with "Show tool calls" on too (#157).
+        if (show.showToolCalls === false) return
         text = `${displayName} - ${taskText}`
       }
 
@@ -361,7 +363,7 @@ export const UnifiedMessageDisplay = forwardRef(({
     // Update previous state BEFORE announcing to prevent duplicates
     prevGroupStatusesRef.current = currentStates
 
-    // Announce changes (only groups shown: "Show sub-agents" decides)
+    // Announce changes (starts: "Show sub-agents" decides; counts: "Show tool calls" too)
     toAnnounce.forEach(({ text }) => {
       announceToScreenReader(text)
     })

@@ -1,7 +1,8 @@
 /**
  * PROGRESS IS READ AS IT IS SHOWN (Brett, 2026-12-21): there is no separate
  * "read progress" setting. The session's own show buttons decide: sub-agent
- * task counts follow "Show sub-agents", tool steps follow "Show tool calls".
+ * starts follow "Show sub-agents", tool steps follow "Show tool calls", and a
+ * sub-agent's own tasks need both.
  * And only news is said, never a replay.
  */
 import React from 'react'
@@ -191,5 +192,56 @@ describe('tool progress replayed after a reconnect says nothing', () => {
     expect(bashSaid(announceProgress)).toEqual([])
     view.rerender(list([...[1, 2, 3, 4, 5, 6].map(i => step(i, true)), step(7), step(8), step(9)], props))
     expect(bashSaid(announceProgress)).toEqual(['Bash: 9 steps - step 9'])
+  })
+})
+
+// Issue 157: a sub-agent's own task steps were read whatever the show buttons
+// said, and its list took the place of the session's own.
+describe('a sub-agent\'s own tasks need "Show sub agent" and "Show tool calls" both on', () => {
+  const { messagesOfEvent } = require('../../../shared/utils/messageNormalizer.js')
+  const { isTodo, rowKind, shownOf } = require('../../../shared/utils/rowKinds.js')
+  const { isMessageShown } = require('../../src/components/messages/messageVisibility.js')
+  const todoOf = (parent) => messagesOfEvent({
+    type: 'assistant',
+    ...(parent ? { parent_tool_use_id: parent } : {}),
+    message: { role: 'assistant', content: [{ type: 'tool_use', id: `t-${parent}`, name: 'TodoWrite', input: { todos: [
+      { content: 'Read the file', activeForm: 'Reading the file', status: 'completed' },
+      { content: 'Write the test', activeForm: 'Writing the test', status: 'in_progress' }
+    ] } }] }
+  }).find(m => m.type === 'todo')
+  const both = { showSubagents: true, showToolCalls: true }
+
+  it.each([
+    [both, true],
+    [{ showSubagents: true, showToolCalls: false }, false],
+    [{ showSubagents: false, showToolCalls: true }, false],
+    [{ showSubagents: false, showToolCalls: false }, false]
+  ])('its task steps with %j: shown and read = %s; the session\'s own always are', (show, expected) => {
+    const own = todoOf(null)
+    const sub = todoOf('toolu_ap')
+    expect(isMessageShown(sub, [own, sub], show)).toBe(expected)
+    expect(isMessageShown(own, [own, sub], show)).toBe(true)
+    // The rows not loaded yet are counted by the same rule.
+    expect(shownOf({ [rowKind(sub)]: 2 }, show)).toBe(expected ? 2 : 0)
+  })
+
+  it('its list never replaces the session\'s own', () => {
+    expect(isTodo(todoOf('toolu_ap'))).toBe(false)
+    expect(isTodo(todoOf(null))).toBe(true)
+  })
+
+  it('with tool calls hidden its start is said and its task count is not', () => {
+    const start = normalizeMessage({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_ap', name: 'Agent', input: { description: 'Audio packs', subagent_type: 'audio-packs', prompt: 'x' } }] } })[0]
+    const task = { id: 'task-1', type: 'subagent_prompt', secondary_type: 'subagent_prompt', primary_category: 'SUBAGENT', message_type: 'SUBAGENT:subagent_prompt', text_content: 'task 1', metadata: { parent_tool_use_id: 'toolu_ap', agent_type: 'audio-packs' } }
+    const said = (showToolCalls) => {
+      const say = jest.fn()
+      const list = (messages) => <FluentProvider theme={webLightTheme}><UnifiedMessageDisplay messages={messages} autoScroll={false} announceToScreenReader={say} showToolCalls={showToolCalls} /></FluentProvider>
+      const view = render(list([start]))
+      view.rerender(list([start, task]))
+      cleanup()
+      return say.mock.calls.map(([t]) => t)
+    }
+    expect(said(false)).toEqual(['Audio packs - Running'])
+    expect(said(true)).toEqual(['Audio packs - Running', 'Audio packs - 1 task'])
   })
 })

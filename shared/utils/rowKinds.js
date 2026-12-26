@@ -8,10 +8,10 @@
 // the whole session before the older pages are loaded.
 //
 // A row's KIND says which of the toolbar's show options it needs:
-//   always, tool, thinking, subagent, tool_thinking, subagent_thinking
+//   always, tool, thinking, subagent, tool_thinking, tool_subagent, subagent_thinking
 // and three kinds the list folds whatever the options:
 //   subagent_child  a sub-agent's own message: inside its launch's row
-//   todo            only the newest todo list is a row
+//   todo            only the session's own newest todo list is a row
 //   none            never a row (tool output, noise progress, hidden types)
 
 import { getMessageTypeConfig } from '../config/messageTypeConfig.js'
@@ -30,8 +30,14 @@ export const isThinking = (message) => message?.secondary_type === 'thinking'
 /** A sub-agent's own message - shown inside its launch's row, not as one of its own. */
 export const isSubagentChild = (message) => !isSubagentStart(message) && !!message.metadata?.parent_tool_use_id
 
-/** A todo list (a TodoWrite's summary): only the newest is a row. */
-export const isTodo = (message) => message.type === 'todo' || message.secondary_type === 'todo'
+const isTodoList = (message) => message.type === 'todo' || message.secondary_type === 'todo'
+
+// A SUB-AGENT'S OWN TASK STEPS are its detail, not the session's: they need "Show
+// sub agent" and "Show tool calls" both on, and never replace the session's list (#157).
+const isSubagentTodo = (message) => isTodoList(message) && !!message.metadata?.agent_work
+
+/** The session's own todo list (a TodoWrite's summary): only the newest is a row. */
+export const isTodo = (message) => isTodoList(message) && !isSubagentTodo(message)
 
 /** A tool progress step (task_progress from the Claude CLI). */
 export const isToolProgress = (message) => message.type === 'tool_progress' || message.secondary_type === 'tool_progress'
@@ -57,6 +63,7 @@ export const ROW_KINDS = Object.freeze({
   thinking: ['showThinking'],
   subagent: ['showSubagents'],
   tool_thinking: ['showToolCalls', 'showThinking'],
+  tool_subagent: ['showToolCalls', 'showSubagents'],
   subagent_thinking: ['showThinking', 'showSubagents']
 })
 const KIND_OF_NEEDS = Object.fromEntries(Object.entries(ROW_KINDS).map(([kind, needs]) => [needs.join(','), kind]))
@@ -68,9 +75,9 @@ function needs(message) {
   if (!getMessageTypeConfig(message).visual.show) return null
   const n = []
   // Tool calls follow their toggle; a sub-agent's launch is a sub-agent, not a tool.
-  if ((isToolMessage(message) || isToolProgress(message) || isToolCount(message)) && message.primary_category !== 'SUBAGENT') n.push('showToolCalls')
+  if (((isToolMessage(message) || isToolProgress(message) || isToolCount(message)) && message.primary_category !== 'SUBAGENT') || isSubagentTodo(message)) n.push('showToolCalls')
   if (isThinking(message)) n.push('showThinking')
-  if (message.primary_category === 'SUBAGENT') n.push('showSubagents')
+  if (message.primary_category === 'SUBAGENT' || isSubagentTodo(message)) n.push('showSubagents')
   return n
 }
 

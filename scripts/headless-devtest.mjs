@@ -11807,8 +11807,8 @@ async function slowLoadCheck() {
 /**
  * TASKREREAD - A SUB-AGENT'S TASKS ARE SAID ONCE (Brett, 2026-11-17: after a
  * reload on a slow link, once the data flowed in again, only the sub-agent
- * tasks were read again). His settings: sub-agents shown, tool calls and
- * thinking hidden. Two locked servers; the session is on B, which is slow to
+ * tasks were read again). Sub-agents and tool calls shown, which a sub-agent's
+ * tasks need (#157); thinking hidden. Two locked servers; the session is on B, which is slow to
  * give its project list and answers every socket request late, and the
  * browser's network is throttled (CDP). A turn runs a sub-agent (the fake
  * CLI's SUBAGENT turn) that works through its tasks one at a time. While it
@@ -11820,7 +11820,7 @@ async function slowLoadCheck() {
  * PASS when, after each, no task said before it is said again (every task
  * count said is higher than any said before, and "Running" is said only at
  * the start), new tasks ARE still said after each, the finish is said once,
- * and nothing hidden (HIDDEN- in the fake's thinking, tool calls and the
+ * and nothing hidden (HIDDEN- in the fake's thinking, tool results and the
  * sub-agent's own narration) is ever said.
  * Then the reconnect and the reload once more, when the sub-agent has run past
  * the newest page (its launch older than the page a join gets).
@@ -11916,13 +11916,13 @@ async function taskRereadCheck() {
   const fleet = await fleetOfTwo({ auth: 'locked', label: 'taskreread',
     cliEnv: { FAKE_CLI_SUBAGENT_TASKS: String(TASKREREAD_TASKS), FAKE_CLI_SUBAGENT_GAP_MS: String(TASKREREAD_GAP_MS) },
     envB: { CLARITY_TEST_ACK_DELAY_MS: String(TASKREREAD_ACK_MS), CLARITY_TEST_PROJECTS_DELAY_MS: String(TASKREREAD_LIST_MS) } })
-  // Brett's show options for Echo B (each session keeps its own, #70): tool
-  // calls and thinking hidden, sub-agents shown.
+  // The show options for Echo B (each session keeps its own, #70): sub-agents
+  // and tool calls shown, so its tasks are said; thinking hidden.
   const echoB = 'laptop:echo-b'   // server B is 'laptop' (fleetOfTwo)
   const page = await startEdge()
   // ...and every socket the page opens (to close them under it).
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
-    localStorage.setItem(${JSON.stringify('clarity_show:' + echoB)}, JSON.stringify({ tool_calls: false, thinking: false, subagents: true }))
+    localStorage.setItem(${JSON.stringify('clarity_show:' + echoB)}, JSON.stringify({ tool_calls: true, thinking: false, subagents: true }))
     window.__sockets = []
     const RealSocket = window.WebSocket
     window.WebSocket = function (url, protocols) {
@@ -12060,7 +12060,7 @@ async function taskRereadCheck() {
   const notRising = seq.filter((n, i) => i > 0 && n <= seq[i - 1])
   const running = all.filter(l => l === `${AGENT} - Running`).length
   const finished = all.filter(l => l.startsWith(`${AGENT} finished`)).length
-  const hidden = all.filter(l => l.includes('HIDDEN-'))
+  const hidden = all.filter(l => /HIDDEN-(?!TOOL-CALL|SUB-TOOL)/.test(l))   // tool calls are shown here
   say(`  every task count said, in order: ${JSON.stringify(seq)}; not rising: ${JSON.stringify(notRising)}`)
   say(`  "${AGENT} - Running" said ${running} time(s); its finish said ${finished} time(s); hidden kinds said: ${JSON.stringify(hidden)}`)
   say(`  everything said: ${JSON.stringify(heard.map(h => `[${h.phase}] ${h.line}`))}`)
