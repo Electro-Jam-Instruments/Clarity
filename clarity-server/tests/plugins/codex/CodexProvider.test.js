@@ -17,7 +17,7 @@
 
 import { jest } from '@jest/globals';
 import { formatCodexStartupError, codexModelId, plainCodexModel } from '../../../plugins/codex/CodexProvider.js';
-import { mkdtempSync, mkdirSync, symlinkSync, rmdirSync, rmSync } from 'fs';
+import { mkdtempSync, mkdirSync, symlinkSync, unlinkSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { pickResumableSession, applyModel } from '../../../src/providers/AcpProviderBase.js';
@@ -67,7 +67,7 @@ describe('pickResumableSession', () => {
       expect(pickResumableSession({ sessions: [session({ cwd: real })] }, link)).toBe('s1');
       expect(pickResumableSession({ sessions: [session({ cwd: link })] }, real)).toBe('s1');
     } finally {
-      rmdirSync(join(root, 'link')); // removes the link only, never what it points at
+      unlinkSync(join(root, 'link')); // removes the link only, never what it points at
       rmSync(root, { recursive: true, force: true });
     }
   });
