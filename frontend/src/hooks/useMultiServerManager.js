@@ -102,6 +102,7 @@ function loadCachedProjects(server_id) {
  *   - isLoading: Boolean indicating fetch in progress
  *   - error: Error message if all servers failed
  *   - refresh: Function to manually refresh all servers
+ *   - listedServers: Set of the addresses whose own project list has arrived
  *   - serverResults: Array of per-server fetch results (for summary announcements)
  */
 export function useMultiServerManager({ onProgress, onOtherWire } = {}) {
@@ -114,6 +115,8 @@ export function useMultiServerManager({ onProgress, onOtherWire } = {}) {
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState(null)
   const [serverResults, setServerResults] = useState([])
+  // The servers whose own project list is in `projects`, by address: an empty list counts (#158).
+  const [listedServers, setListedServers] = useState(() => new Set())
   // Servers whose list was refused for want of a key (401), asked again when one arrives.
   const refusedRef = useRef(new Set())
   const noteRefusal = (url, result) => { if (result.refused) refusedRef.current.add(url); else refusedRef.current.delete(url) }
@@ -279,6 +282,7 @@ export function useMultiServerManager({ onProgress, onOtherWire } = {}) {
 
     setProjects(mergedProjects)
     setServerResults(results)
+    setListedServers(new Set(results.filter(r => r.success).map(r => r.url)))
     setIsLoading(false)
   }, [getEnabledServers, serverStatus, updateServerStatus, noteKeyRefused, noteRefused, checkServerHealth, onProgress])
 
@@ -297,6 +301,7 @@ export function useMultiServerManager({ onProgress, onOtherWire } = {}) {
   // page's server closed with it (a Join dialog waiting for its answer, rc25 Pass A).
   const dropServerProjects = useCallback((url) => {
     seenUrlsRef.current?.delete(url)
+    setListedServers(prev => new Set([...prev].filter(u => u !== url)))
     setProjects(prev => prev.some(p => p.server_url === url) ? prev.filter(p => p.server_url !== url) : prev)
   }, [])
 
@@ -360,6 +365,8 @@ export function useMultiServerManager({ onProgress, onOtherWire } = {}) {
 
         return [...beforeServer, ...newProjects, ...afterServer]
       })
+
+      setListedServers(prev => new Set(prev).add(serverUrl))
 
       // Cache the projects
       cacheServerProjects(result.server_id, result.projects)
@@ -430,7 +437,8 @@ export function useMultiServerManager({ onProgress, onOtherWire } = {}) {
     refresh,
     fetchServerProjects,
     dropServerProjects,
-    serverResults
+    serverResults,
+    listedServers
   }
 }
 

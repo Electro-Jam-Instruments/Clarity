@@ -131,7 +131,8 @@ export const AppWithSidebar = () => {
     isLoading: projectsLoading,
     refresh: refreshProjects,
     fetchServerProjects,
-    dropServerProjects
+    dropServerProjects,
+    listedServers
   } = useMultiServerManager({
     onProgress: (...args) => serverProgressRef.current?.(...args),
     onOtherWire: (url) => closeOtherWireRef.current?.(url)
@@ -807,6 +808,7 @@ export const AppWithSidebar = () => {
       projects, allProjectStates, serverStatuses, serverStatus, enabledServers, activeSort, loadStates,
       hasLoaded: loadQueue.hasLoaded,
       railLoaded: railLoadedRef.current,
+      listedServers,
       seenLive: seenLiveRef.current,
       railSnapshot: railSnapshotRef.current,
       rememberedReply: rememberedReplyRef.current,
@@ -817,7 +819,7 @@ export const AppWithSidebar = () => {
     // Remembered for next time (written below, after the render).
     railTopRef.current = railTop
     return items
-  }, [projects, allProjectStates, serverStatuses, enabledServers, serverStatus, projectsLoading, activeSort, loadStates])
+  }, [projects, allProjectStates, serverStatuses, enabledServers, serverStatus, projectsLoading, listedServers, activeSort, loadStates])
   // The tab says which session and server it is on (hooks/useTabTitle.js).
   useTabTitle(treeItems, activeProjectId, getApiBase())
 

@@ -35,13 +35,13 @@ const flush = () => act(async () => { await new Promise(r => setTimeout(r, 0)) }
 const URL = 'http://workstation'
 const proj = (id, name) => ({ project_id: id, name, composite_key: `workstation:${id}`, server_id: 'workstation', server_name: 'WORKSTATION', server_url: URL })
 
-function railNames({ loadStates, socketStatus = 'connected', projects = [proj('a', 'Alpha'), proj('b', 'Beta'), proj('c', 'Gamma')], railSnapshot = [] }) {
+function railNames({ loadStates, socketStatus = 'connected', projects = [proj('a', 'Alpha'), proj('b', 'Beta'), proj('c', 'Gamma')], railSnapshot = [], listedServers = new Set() }) {
   const { items } = buildRailItems({
     projects,
     allProjectStates: { 'workstation:a': { sessionStatus: 'active', status_known: true }, 'workstation:b': { sessionStatus: 'idle' }, 'workstation:c': { sessionStatus: 'idle' } },
     serverStatuses: { [URL]: { status: socketStatus } },
     serverStatus: { [URL]: { status: 'connected', server_id: 'workstation', server_name: 'WORKSTATION' } },
-    enabledServers: [{ url: URL }], activeSort: 'newest', loadStates, railLoaded: true,
+    enabledServers: [{ url: URL }], activeSort: 'newest', loadStates, railLoaded: true, listedServers,
     seenLive: new Set(), railSnapshot, rememberedReply: {}, railNames: {},
     displayStatusOf: (k) => (k === 'workstation:a' ? 'connected' : 'idle'), appVersion: 'test'
   })
@@ -73,10 +73,13 @@ describe('rail names while sessions load', () => {
   // Issue 158: archived or removed elsewhere, it said Connecting for good.
   test("a row from last time's list leaves once its server has answered without it", () => {
     const snap = { composite_key: 'workstation:z', project_id: 'z', name: 'Zeta', server_url: URL, server_id: 'workstation' }
-    expect(railNames({ loadStates: {}, railSnapshot: [snap] }).join()).not.toContain('Zeta')
+    const listedServers = new Set([URL])
+    expect(railNames({ loadStates: {}, railSnapshot: [snap], listedServers }).join()).not.toContain('Zeta')
+    // A server with no projects left has answered too.
+    expect(railNames({ loadStates: {}, projects: [], railSnapshot: [snap], listedServers }).join()).not.toContain('Zeta')
     // Another server's list says nothing about it.
     const other = { ...proj('d', 'Delta'), server_url: 'http://laptop' }
-    expect(railNames({ loadStates: {}, projects: [other], railSnapshot: [snap] })).toContain('Connecting, Zeta')
+    expect(railNames({ loadStates: {}, projects: [other], railSnapshot: [snap], listedServers: new Set(['http://laptop']) })).toContain('Connecting, Zeta')
   })
 
   test("a server row's description reads the tooltip lines its name does not already say", () => {

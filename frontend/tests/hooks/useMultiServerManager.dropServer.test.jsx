@@ -51,3 +51,18 @@ it("a server leaving the rail: its rows go; no other server's list is asked agai
   await new Promise(r => setTimeout(r, 50))
   expect(asked()).toBe(before)
 })
+
+// Issue 158: a session remembered from last time leaves once its server's own list is in, an empty one too.
+it('a server counts as listed once its own list has arrived, even an empty one, and not when it did not answer', async () => {
+  const answers = global.fetch
+  let laptop = () => { throw new Error('down') }
+  global.fetch = jest.fn(async (url) => (String(url) === `${B}/api/projects` ? laptop() : answers(url)))
+  const { result } = renderHook(() => useMultiServerManager(), { wrapper })
+  await waitFor(() => expect(result.current.projects.map(p => p.composite_key)).toEqual(['home-server:p1']))
+  expect([...result.current.listedServers]).toEqual([LOCAL])
+  laptop = () => reply({ server_id: 'laptop', server_name: 'laptop', wire_version: WIRE_VERSION, projects: [] })
+  await act(async () => { await result.current.fetchServerProjects(B) })
+  expect([...result.current.listedServers].sort()).toEqual([B, LOCAL].sort())
+  act(() => { result.current.dropServerProjects(B) })
+  expect([...result.current.listedServers]).toEqual([LOCAL])
+})

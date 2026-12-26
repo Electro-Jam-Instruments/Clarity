@@ -47,6 +47,7 @@ export const settledBand = (healthStatus) => SETTLED_BAND[healthStatus] || 0
  * @param {object} [rail.loadStates] - key -> 'connecting' | 'loading' while a session waits its turn or loads (services/loadQueue.js)
  * @param {(key: string) => boolean} [rail.hasLoaded] - its session has answered; until then its row says Connecting
  * @param {boolean} rail.railLoaded - the servers' first answer is in
+ * @param {Set<string>} rail.listedServers - the servers whose own project list has arrived
  * @param {Set} rail.seenLive - sessions seen running live (added to here)
  * @param {object[]} rail.railSnapshot - last time's top list
  * @param {object} rail.rememberedReply - last reply time per key, from last time
@@ -57,7 +58,7 @@ export const settledBand = (healthStatus) => SETTLED_BAND[healthStatus] || 0
  */
 export function buildRailItems({
   projects, allProjectStates, serverStatuses, serverStatus, enabledServers, activeSort, loadStates = {}, hasLoaded = () => true,
-  railLoaded, seenLive, railSnapshot, rememberedReply, railNames, displayStatusOf, appVersion
+  railLoaded, listedServers = new Set(), seenLive, railSnapshot, rememberedReply, railNames, displayStatusOf, appVersion
 }) {
   const items = []
 
@@ -250,11 +251,10 @@ export function buildRailItems({
   // server given up on (or refusing this browser) drops its remembered rows.
   const known = new Set(projects.map(p => p.composite_key || p.project_id))
   const enabledUrlSet = new Set(enabledServerUrls)
-  // Its server's projects are in and it is not among them: archived or removed (#158).
-  const listed = new Set(projects.filter(p => !p.from_cache).map(p => p.server_url))
+  // Its server's own list is in and it is not there: archived or removed (#158).
   for (const snap of railSnapshot) {
     const settled = settledBand(serverStatus[snap.server_url]?.status) > 0
-    if (!known.has(snap.composite_key) && enabledUrlSet.has(snap.server_url) && !listed.has(snap.server_url) && !settled) {
+    if (!known.has(snap.composite_key) && enabledUrlSet.has(snap.server_url) && !listedServers.has(snap.server_url) && !settled) {
       activeSessions.push({ ...snap, _remembered: true, _originalIndex: Number.MAX_SAFE_INTEGER })
     }
   }
