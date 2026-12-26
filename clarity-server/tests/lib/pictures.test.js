@@ -6,7 +6,7 @@ import http from 'http';
 import os from 'os';
 import path from 'path';
 import picturesRouter from '../../lib/routes/pictures.js';
-import { forgetPictures, initPictures, picturesNamed, readPicture, recordPictures, takePictures } from '../../lib/pictures.js';
+import { forgetPictures, initPictures, keepPictureWords, picturesNamed, readPicture, recordPictures, takePictures } from '../../lib/pictures.js';
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const where = { project_id: 'home-server:recipe-book', conversation_id: 'c1' };
@@ -39,6 +39,15 @@ describe('a picture a person sends', () => {
         expect(res.headers.get('content-type')).toBe('image/png');
         expect(res.headers.get('x-content-type-options')).toBe('nosniff');
         expect(Buffer.from(await res.arrayBuffer()).equals(PNG)).toBe(true);
+    });
+
+    // Issue 152: a program that sends a picture says what is in it.
+    test('keeps the alt text it was sent with, over words an agent wrote for the same picture', () => {
+        const kept = { ...where, project_id: 'home-server:photo-sorter' };
+        const [{ id }] = takePictures([image()], kept).images;
+        keepPictureWords(kept.project_id, id, 'Written by an agent.');
+        const alts = [image({ alt: '  A cake,\n three layers. ' }), image({ alt: '   ' }), image({ alt: 7 }), image({ alt: 'x'.repeat(2000) })];
+        expect(takePictures(alts, kept).images.map(i => i.alt)).toEqual(['A cake, three layers.', 'Written by an agent.', 'Written by an agent.', 'x'.repeat(1000)]);
     });
 
     test('has the same id again, and only the name it was sent with', () => {

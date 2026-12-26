@@ -238,8 +238,12 @@ export const hasPictures = (content) => Array.isArray(content) && content.some(i
 export function takePictures(blocks, where) {
     return {
         content: blocks.map(b => (isPicture(b) ? { type: 'text', text: '[Image]' } : b)),
-        images: blocks.filter(isPicture).map(b => keep(Buffer.from(String(b.source?.data ?? b.data ?? ''), 'base64'), {
-            ...where, name: typeof b.name === 'string' && b.name.trim() ? path.win32.basename(b.name.trim()).slice(0, 200) : null
+        images: blocks.filter(isPicture).map(b => ({
+            ...keep(Buffer.from(String(b.source?.data ?? b.data ?? ''), 'base64'), {
+                ...where, name: typeof b.name === 'string' && b.name.trim() ? path.win32.basename(b.name.trim()).slice(0, 200) : null
+            }),
+            // The sender's own words for it always win over ones an agent wrote (#152).
+            ...(typeof b.alt === 'string' && b.alt.trim() ? { alt: b.alt.replace(/\s+/g, ' ').trim().slice(0, 1000) } : {})
         }))
     };
 }

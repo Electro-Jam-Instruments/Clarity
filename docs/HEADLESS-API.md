@@ -99,7 +99,7 @@ On `/unified`, a project is named `<server_id>:<project_id>`.
 
 - A message to a stopped session starts it again with its conversation, then is given to it. The ack is then `{ ok: true, started: true, session_id }`, with the new session's id.
 
-- `prompt` is text, or a list of blocks: `{ type: 'text', text }` and `{ type: 'image', name?, source: { type: 'base64', media_type, data } }`. One socket message can be 10 MB at most.
+- `prompt` is text, or a list of blocks: `{ type: 'text', text }` and `{ type: 'image', name?, alt?, source: { type: 'base64', media_type, data } }`. One socket message can be 10 MB at most. `alt` is the picture's alt text, in your own words: up to 1000 characters.
 - Ack: `{ ok: true }` once the prompt is taken. The reply comes as events.
 - On failure: `{ error }`.
 
@@ -168,7 +168,7 @@ A message with pictures has `images: [{ id, name, mime, size, url, alt? }]`, liv
 - On a person's message: the pictures sent with it. `content` has an `[Image]` text block for each one, in the same order.
 - On a reply: each png, jpg, gif, webp or bmp file in the project folder that the reply names by its path, up to 10. It is a copy, made as the reply ended.
 - `id` is the SHA-256 of the picture, so the same picture always has the same `id`.
-- `name` is the file name, or `null` when the sender gave none. `alt` is there when the reply gave one, or when the agent has written one since: see `unified:picture`. One the agent wrote ends in " (automatic description)".
+- `name` is the file name, or `null` when the sender gave none. `alt` is there when the sender or the reply gave one, or when the agent has written one since: see `unified:picture`. One the agent wrote ends in " (automatic description)".
 - `url` is a path on the same server. Read it with your key, as any other call: see [REST API](./REST-API.md#get-a-picture). It is `null` when the picture could not be kept.
 - After a restart, a resumed conversation has the same pictures and names again.
 - A picture is kept as long as its conversation. It goes when its project is deleted with its files. Removing or archiving a project keeps it.
