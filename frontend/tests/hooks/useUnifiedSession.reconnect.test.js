@@ -100,3 +100,38 @@ it('a stop the server does not confirm resolves as a failure', async () => {
   await act(async () => { result = await hook.result.current.stopSession() })
   expect(result).toEqual({ success: false, error: 'it would not stop' })
 })
+
+// Issue 154: the page's connection dropped while its sessions were loading. The
+// one whose turn it was asked again; those still waiting had no connection of
+// their own to ask from, and said "Connecting" until the page was reloaded.
+it('a session still waiting its turn as the connection drops is asked for once the server is back', async () => {
+  const url = 'http://localhost:3001'
+  loadQueue.setOrder(['SongSketch', 'GardenApp'])   // the rail's order, as the page gives it
+  const first = renderHook(() => useUnifiedSession({ serverUrl: url, project_id: 'SongSketch', session_type: 'codex' }))
+  const second = renderHook(() => useUnifiedSession({ serverUrl: url, project_id: 'GardenApp', session_type: 'codex' }))
+  await flush()
+  expect(loadQueue.getSnapshot()).toEqual({ 'SongSketch': 'loading', 'GardenApp': 'connecting' })
+  expect(sockets).toHaveLength(1)
+
+  // The drop, as useServerConnections and the first session's socket tell it.
+  act(() => { loadQueue.abort(() => true); last().fire('disconnect', 'io client disconnect') })
+  expect(loadQueue.getSnapshot()).toEqual({})
+
+  act(() => { sockets[0].connected = true; sockets[0].fire('connect') })
+  await flush(); await flush()
+  expect(first.result.current.viewState).toBe('active')
+  expect(sockets).toHaveLength(2)   // the second session's own connection
+  act(() => { last().connected = true; last().fire('connect') })
+  await flush()
+  expect(second.result.current.viewState).toBe('active')
+  expect(loadQueue.getSnapshot()).toEqual({})
+})
+
+it('a session the user disconnected stays disconnected when the server connects', async () => {
+  const hook = await disconnectedView('acp-w3')
+  const before = sockets.length
+  act(() => { window.dispatchEvent(new CustomEvent('clarity-server-socket-connected', { detail: { serverUrl: 'http://localhost:3001' } })) })
+  await flush()
+  expect(sockets).toHaveLength(before)
+  expect(hook.result.current.viewState).toBe('disconnected')
+})

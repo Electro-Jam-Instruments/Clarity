@@ -16,7 +16,7 @@
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { createSocket, subscribeToManager, releaseSocket as closeSocketForGood } from '../services/socketConnection.js';
+import { createSocket, subscribeToManager, releaseSocket as closeSocketForGood, SERVER_SOCKET_CONNECTED } from '../services/socketConnection.js';
 import { revalidateServerCapabilities } from '../services/agents.js';
 import { extractNextPhrase } from '../../../shared/utils/streamingPhraseBreaker.js';
 import { createTransportMachine } from '../../../shared/lifecycle/transportMachine.js';
@@ -1406,10 +1406,18 @@ export function useUnifiedSession({
   // socket instead of opening a duplicate. A user "Disconnect" still calls
   // disconnect() directly (real teardown) — see the return object.
   useEffect(() => {
-    if (autoConnect && serverUrl) {
+    if (!autoConnect || !serverUrl) return;
+    askInTurnRef.current();
+    // Dropped from the queue before its turn came (the server's connection went,
+    // or Stop retries), this view has no socket whose 'connect' would ask again:
+    // it asks when the server is reached. One the user disconnected stays so.
+    const onServerConnected = (e) => {
+      if (e.detail.serverUrl !== serverUrl || socketRef.current || viewRef.current.state === 'disconnected') return;
       askInTurnRef.current();
-    }
+    };
+    window.addEventListener(SERVER_SOCKET_CONNECTED, onServerConnected);
     return () => {
+      window.removeEventListener(SERVER_SOCKET_CONNECTED, onServerConnected);
       loadQueue.abort(projectId);
       releaseSocket();
     };
