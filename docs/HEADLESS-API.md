@@ -51,9 +51,26 @@ The handshake's `auth` can carry:
 A new install made by the installer is locked. Each device and program is paired with the server, and every connection needs the key it got by pairing. Pairing and groups are explained in [How access works](./HOW-ACCESS-WORKS.md).
 
 - Put the key in the handshake's `auth.token`. A key in the address is never read.
-- A connection the server refuses fails with a `connect_error`.
+- A connection the server refuses fails with a `connect_error`. Its `message` says why:
+  - `Unauthorized: this server needs pairing`: the key is missing, wrong or removed. Pair again.
+  - It starts with `Refused:`: the server doesn't accept the page or the address the connection came from.
+  - It starts with `Meant for`: the address belongs to another server than the `server_id` you sent.
+  - Anything else, such as `websocket error`: the server didn't answer.
 - An unlocked server needs no key. It still refuses a connection from a page of another website, or one that reaches it under a name that isn't its own. A script is not a page, so it gets in.
 - A connection with a key can start agents, and the agents run commands on the server's machine. Give a key only to a program you would let run code there.
+
+#### Getting a key without a web page
+
+1. Make a pairing link. On a paired device, open Settings, Devices, press "Pair a new device", then "Copy link". Or, on the server's own computer, run `clarity-pair.cmd --print`.
+2. Take the part of the link after `#pair=`. It is JSON in base64url: `{ server, id, code }`.
+3. Send `POST /api/auth/pair/redeem` to that `server`, with `{ code, device_id, device_name }`. The answer has the key. See [REST API](./REST-API.md#pairing).
+4. Keep the key somewhere safe. The server gives it once.
+
+A link works once, for 10 minutes.
+
+```js
+const { server, code } = JSON.parse(Buffer.from(link.split('#pair=')[1], 'base64url').toString())
+```
 
 A session pass can connect too. It can only watch, start, stop, restart, interrupt and send to sessions. Any other request is refused.
 
@@ -84,6 +101,8 @@ On `/unified`, a project is named `<server_id>:<project_id>`.
 - When a session is running, the ack also has `session_type`, `model`, `working`, `usage` and `background_agents`.
 - With `with_history: true`, `buffered_events` holds the newest history page, with `start`, `older`, `older_counts` and `total`.
 - A running session of a different agent than `session_type` is reported as not running.
+- A connection can join as many projects as it likes, one request each. Joining one again does no harm.
+- A connection that joined a project also hears every session started in it later. It doesn't need to join again.
 
 `unified:start-session`: `{ project_id, resume? }`
 
@@ -97,7 +116,7 @@ On `/unified`, a project is named `<server_id>:<project_id>`.
 
 `unified:send-message`: `{ session_id, prompt, client_message_id? }`
 
-- A message to a stopped session starts it again with its conversation, then is given to it. The ack is then `{ ok: true, started: true, session_id }`, with the new session's id.
+- A message to a stopped session starts it again with its conversation, then is given to it. The ack is then `{ ok: true, started: true, session_id }`, with the new session's id. The connection hears the new session already.
 
 - `prompt` is text, or a list of blocks: `{ type: 'text', text }` and `{ type: 'image', name?, alt?, source: { type: 'base64', media_type, data } }`. One socket message can be 10 MB at most. `alt` is the picture's alt text, in your own words: up to 1000 characters.
 - Ack: `{ ok: true }` once the prompt is taken. The reply comes as events.
@@ -143,12 +162,15 @@ Each goes to every connection in the session's room:
 - `unified:session-started`.
 - `unified:session-model`: `{ session_id, model }`. The model the session now runs: a live change it took, or the model the agent says it ran.
 - `unified:message`: one message, in Clarity's own format. See below.
-- `unified:working`: whether a turn is in progress.
+- `unified:working`: `{ session_id, project_id, working }`. `true` as a turn starts, `false` as it ends.
 - `unified:activity`: a turn is alive but quiet.
 - `unified:tasks`: sub-agents still running.
 - `unified:prompts-withdrawn`: a stop took waiting prompts back.
 - `unified:picture`: `{ session_id, project_id, picture_id, alt }`. A picture that came without alt text has some now. It is for every message of the session with that picture. History carries it too.
-- `unified:error`: `{ session_id, error, type }`.
+- `unified:error`: `{ session_id, error, type }`. `type` is one of:
+  - `prompt`: a turn failed, or an answer to the agent's question did. The session goes on, unless `unified:session-ended` follows.
+  - `startup`: the session didn't start.
+  - `process`: the agent's program failed. `unified:session-ended` follows.
 - `unified:session-ended`: `{ session_id, project_id, stop_reason }`. `stop_reason` is `idle` when the server stopped a quiet session (`stop_after_idle_minutes`).
 
 ### What unified:message carries
@@ -158,8 +180,31 @@ Clarity turns each agent's ACP messages into one format:
 - `session_id` and `project_id`: the session and project it belongs to. Every message has them, so one connection can follow several sessions.
 - `primary_category`: who it is from, such as `ASSISTANT`, `USER`, `SYSTEM`, `TOOL` or `SESSION`.
 - `secondary_type`: what it is, such as `assistant_text` for reply text, or `thinking` for the agent's reasoning.
+- `id`: the message's own id. Every piece of a streamed message has the same one.
 - `content`: the text.
 - `metadata.is_delta`: `true` when this is one streamed piece of a longer message.
+- `metadata.is_final`: `true` on the last piece. Its `content` is the whole message, not only what is new.
+
+A message is complete when `is_final` is `true`, or when `is_delta` isn't. To show a reply as it is written, add up the pieces, then replace them with the last one. To get only complete messages, skip each one with `is_delta` and no `is_final`.
+
+### When a turn is finished, and which text is the answer
+
+A turn that ends normally sends one `unified:message` with the `secondary_type` `session_result`:
+
+- `content`: the answer. It is the agent's own summary of the turn, or else the last reply text. A stopped turn has "Stopped". A turn with no text has "Completed".
+- `metadata.stop_reason`: `end_turn`, `cancelled` for a stopped turn, or another reason the agent gives.
+
+A turn that fails sends `unified:error` with the type `prompt` instead. A session that ends during a turn sends `unified:session-ended`.
+
+Messages have no turn id. Prompts sent to one session are taken one at a time, in order, so each `session_result` belongs to the oldest prompt still open. Leave out the ones `unified:prompts-withdrawn` names.
+
+An agent can also start a turn by itself, such as when its background work ends. That turn sends `unified:working` and its messages, and no `session_result`.
+
+### Permissions and questions
+
+- Clarity approves an agent's requests for permission by itself. Nothing is sent to your program.
+- An agent's question arrives as ordinary reply text. Your next `unified:send-message` answers it.
+- No event says that a reply is a question. Clarity doesn't promise one yet.
 
 ### Pictures
 
@@ -194,11 +239,11 @@ socket.on('connect', () => {
   })
 })
 
-// A reply streams in pieces. Each message says which session it belongs to.
+// A reply streams in pieces, then comes whole. This prints only whole ones.
 socket.on('unified:message', (m) => {
-  if (m.primary_category === 'ASSISTANT' && m.secondary_type === 'assistant_text') {
-    process.stdout.write(m.content)
-  }
+  const whole = m.metadata?.is_final || !m.metadata?.is_delta
+  if (m.secondary_type === 'assistant_text' && whole) console.log(m.content)
+  if (m.secondary_type === 'session_result') console.log('The turn is finished.')
 })
 ```
 
