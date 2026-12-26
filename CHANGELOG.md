@@ -6,11 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.9.21] - 2026-12-26
+
+This alpha is for testing only. Nothing prompts a regular install to update to it.
+
 ### Changed
 - **A sub-agent's own tasks are read and shown only while "Show sub agent" and "Show tool calls" are both on.** Its steps, such as "2 of 5", were read whatever the buttons said. With only "Show sub agent" on, you hear each one start and finish. A sub-agent's task list no longer takes the place of the agent's own. (Issue #157.)
 
 ### Fixed
 - **A session no longer stays on "Connecting"** when the connection drops while the page is loading its sessions: each one that was still waiting is asked for when the server is back. (Issue #154.)
+
+### Known issues
+- After a reload on a slow link, sessions load more slowly than in 0.9.18. (Issue #130.)
+- With a message queued during a Claude Code reply, "Completed" and "sent" are heard in a varying order. (Issue #131.)
+- When Claude Code compacts by itself during a turn, the session goes on saying "Compacting" until the turn ends. (Issue #151.)
 
 ## [0.9.20] - 2026-12-25
 
