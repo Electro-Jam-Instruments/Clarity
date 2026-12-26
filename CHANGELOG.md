@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- **Sessions come back at once after the computer has slept.** Their old connections still looked connected, and it could take up to 45 seconds to notice. (Issue #130.)
+
 ## [0.9.21] - 2026-12-26
 
 This alpha is for testing only. Nothing prompts a regular install to update to it.

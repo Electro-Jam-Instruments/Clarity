@@ -105,6 +105,29 @@ describe('an ACP socket whose retries ran out', () => {
     expect(sock.connect).toHaveBeenCalledTimes(2)
   })
 
+  // Issue 130: after sleep each session's socket still says connected; nothing
+  // noticed it was dead for up to 45 s more. The session comes back on the wake.
+  it('a socket that slept past its pings is dialled again on a wake; a live one is left alone', async () => {
+    const S = 'http://home-server:3001'
+    const hook = await acpView(S)
+    const sock = acpOf(S)
+    let asleep = false
+    sock.io.engine = { _hasPingExpired: () => asleep }
+    sock.disconnect.mockImplementation(function () { this.connected = false; this.fire('disconnect', 'io client disconnect') })
+
+    act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+    expect(sock.connect).not.toHaveBeenCalled()
+
+    asleep = true
+    sock.active = true
+    act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+    expect(sock.disconnect).toHaveBeenCalledTimes(1)
+    expect(sock.connect).toHaveBeenCalledTimes(1)
+    asleep = false
+    await up(sock)
+    expect(hook.result.current.viewState).toBe('active')
+  })
+
   // rc16 item 10: a tab back from the background must not wait out socket.io's backoff (up to 30 s).
   it('a socket whose retry is waiting out its backoff is dialled AT ONCE on a wake: the waiting retry ends first, quietly', async () => {
     const S = 'http://workstation:3001'

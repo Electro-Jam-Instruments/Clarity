@@ -95,6 +95,11 @@ export const SERVER_SOCKET_REFUSED = 'clarity-server-socket-refused'
  * server menu's Connect (userAsked). What was joined comes back through each
  * family's own 'connect' (rejoinRoomsForServer; the /unified view's askInTurn).
  *
+ * ASLEEP PAST ITS PINGS (#130). A computer that slept comes back with sockets
+ * that say connected and are dead: the server ended them long ago, and the timer
+ * that would notice was asleep too, so each waited up to 45 s more. socket.io
+ * keeps the time its next ping was due; past it, the socket is dialled here.
+ *
  * A socket still connecting or retrying is told to connect too: socket.io
  * ignores that while it has a dial or a retry under way, so it is harmless.
  * Never reopened by anything but Connect: a server the user chose Stop retries
@@ -105,7 +110,8 @@ export const SERVER_SOCKET_REFUSED = 'clarity-server-socket-refused'
  * @param {boolean} [opts.userAsked] Connect: held and refused sockets too
  */
 export function reviveSockets({ serverUrl = null, userAsked = false } = {}) {
-  const due = [...liveSockets].filter(entry => !((serverUrl && entry.serverUrl !== serverUrl) || entry.socket.connected)
+  const up = (socket) => socket.connected && !socket.io?.engine?._hasPingExpired()
+  const due = [...liveSockets].filter(entry => !((serverUrl && entry.serverUrl !== serverUrl) || up(entry.socket))
     && (userAsked || !(entry.held || entry.presented.refused)))
   // NOW, NOT AFTER THE RETRY'S WAIT (rc16 item 10). A tab back from the background
   // (Edge throttles and freezes those; the server ends a socket that missed its pings)

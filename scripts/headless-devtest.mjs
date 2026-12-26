@@ -12479,6 +12479,8 @@ async function disconnectJamCheck() {
  *     (Network.setBlockedURLs, offline) past the budget, then unblocked and
  *     online; and the same while hidden, then frozen, unblocked, running
  *     (Page.setWebLifecycleState), visible and online: both recover as above;
+ *     and asleep past its pings, every connection still looking alive: each is
+ *     opened again on the wake (#130);
  *  4. STOP RETRIES while B is down, B back (left alone: the row stays
  *     Offline), then CONNECT: both families recover.
  */
@@ -12502,6 +12504,10 @@ async function outageCheck() {
     window.WebSocket = function (url, protocols) { const ws = new RealSocket(url, protocols); window.__sockets.push(ws); return ws }
     Object.assign(window.WebSocket, RealSocket)
     window.WebSocket.prototype = RealSocket.prototype
+    let slept = 0
+    const now = Date.now.bind(Date)
+    Date.now = () => now() + slept
+    window.__sleep = (ms) => { slept += ms }
     let hidden = false
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (hidden ? 'hidden' : 'visible') })
@@ -12512,7 +12518,7 @@ async function outageCheck() {
   const results = []
   const check = (what, ok, detail = '') => { results.push({ what, ok }); say(`  ${ok ? 'ok' : 'WRONG'}: ${what}${detail ? ' - ' + detail : ''}`) }
 
-  const rowLabel = (name) => page.evaluate(`(() => { const r = [...document.querySelectorAll('[role=treeitem]')].find(e => { const l = e.getAttribute('aria-label') || ''; return l === ${JSON.stringify(name)} || l.startsWith(${JSON.stringify(name + ',')}) }); return r ? r.getAttribute('aria-label') : null })()`)
+  const rowLabel = (name) => page.evaluate(`(() => { const r = [...document.querySelectorAll('[role=treeitem]')].find(e => { const l = e.getAttribute('aria-label') || ''; return l === ${JSON.stringify(name)} || l.startsWith(${JSON.stringify(name + ',')}) || l.endsWith(${JSON.stringify(', ' + name)}) || l.includes(${JSON.stringify(', ' + name + ',')}) }); return r ? r.getAttribute('aria-label') : null })()`)
   const rowIs = async (name, re) => re.test((await rowLabel(name)) || '')
   const pick = async (name, item) => {
     const opened = await page.evaluate(`(() => { const r = [...document.querySelectorAll('[role=treeitem]')].find(e => (e.getAttribute('aria-label') || '').startsWith(${JSON.stringify(name + ',')})); if (!r) return false; r.focus(); const b = r.getBoundingClientRect(); r.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 20, clientY: b.top + 5 })); return true })()`)
@@ -12536,12 +12542,12 @@ async function outageCheck() {
     await v.open(name)
     try { await until(async () => !/connecting|reconnecting|offline|not connected|disconnected/i.test(await v.status()), 30000, `${what}: ${name} connected`) } catch (e) { say('  ' + e.message) }
     await settle([v], 1500)
-    const count = async () => (await v.rows()).filter(r => r.includes(reply)).length
-    const before = await count()
+    // The list draws only its newest rows, so the reply is found by its place: after this send's own row.
+    const answered = async () => { const rows = await v.rows(); const at = rows.findLastIndex(r => r.includes(prompt)); return at >= 0 && rows.slice(at + 1).some(r => r.includes(reply)) }
     const saidBefore = (await v.said()).length
     await v.send(prompt)
     let shown = false
-    try { await until(async () => (await count()) > before, 45000, `${what}: the reply on ${name}`); shown = true } catch (e) { say('  ' + e.message) }
+    try { await until(answered, 45000, `${what}: the reply on ${name}`); shown = true } catch (e) { say('  ' + e.message) }
     await settle([v], 2000)
     const saidTimes = (await v.said()).slice(saidBefore).filter(l => l.includes(reply)).length
     check(`${what}: a send to ${name} is answered and said once`, shown && saidTimes === 1, `shown ${shown}, said ${saidTimes} time(s), status "${await v.status()}"`)
@@ -12660,6 +12666,25 @@ async function outageCheck() {
   await judgeSaid('frozen and woken', from)
   await turn('after the wake', 'Echo B ACP', 'outage four: Play the STREAM turn.', ACP_REPLY)
   await turn('after the wake', 'Echo B', 'outage four', CLAUDE_REPLY)
+
+  // ASLEEP PAST ITS PINGS (#130): the clock moves on while no timer ran, so every
+  // connection still says it is up. The wake must open each one again, at once.
+  say('STEP 5b - sleep: ten minutes pass with every connection still looking alive; then visible')
+  from = (await v.said()).length
+  const open = () => page.evaluate(`window.__sockets.filter(ws => ws.readyState === 1).length`)
+  const was = await open()
+  await page.evaluate(`(window.__setHidden(true), window.__before = window.__sockets.length, window.__sleep(600000))`)
+  const wokeAt = Date.now()
+  await page.evaluate(`window.__setHidden(false)`)
+  const reopened = () => page.evaluate(`window.__sockets.slice(window.__before).filter(ws => ws.readyState === 1).length`)
+  let again = true
+  try { await until(async () => (await reopened()) >= was, 10000, 'every connection opened again') } catch (e) { again = false; say('  ' + e.message) }
+  check('asleep past its pings: every connection is opened again on the wake', again && was > 2, `${was} before, ${await reopened()} opened again after ${Date.now() - wokeAt} ms`)
+  await recovered('awake', 30000)
+  await settle([v], 3000)
+  await judgeSaid('asleep past its pings', from)
+  await turn('after sleeping past its pings', 'Echo B ACP', 'outage six: Play the STREAM turn.', ACP_REPLY)
+  await turn('after sleeping past its pings', 'Echo B', 'outage six', CLAUDE_REPLY)
 
   // 4. STOP RETRIES, THEN CONNECT.
   say('STEP 6 - B killed; Stop retries while it is retrying; B back (left alone); Connect')
