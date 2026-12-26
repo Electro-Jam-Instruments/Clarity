@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.9.22] - 2026-12-26
+
+This alpha is for testing only. Nothing prompts a regular install to update to it.
+
 ### Added
 - **Alt text sent with a picture:** a program that sends a picture can send `alt` with it, in its own words. It is used in place of an automatic description. (Issue #152.)
 
@@ -13,6 +17,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **A session whose project was archived or removed leaves the open sessions list.** It stayed there, saying "Connecting". (Issue #158.)
 - **"Compacting" goes when Claude Code has finished compacting,** and the session says "Working" again. It stayed until the whole turn ended. (Issue #151.)
 - **Sessions come back at once after the computer has slept.** Their old connections still looked connected, and it could take up to 45 seconds to notice. (Issue #130.)
+
+### Known issues
+- A page with many sessions loads slowly: about half a second for each session. (Issue #130.)
+- With a message queued during a Claude Code reply, "Completed" and "sent" are heard in a varying order. (Issue #131.)
+- When an OpenAI key is set on the computer, starting a Codex session uses it and replaces the saved ChatGPT sign-in. (Issue #123.)
+- When a server restarts in the middle of a reply, the reply is lost and nothing says so. (Issue #127.)
 
 ## [0.9.21] - 2026-12-26
 
