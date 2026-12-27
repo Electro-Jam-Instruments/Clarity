@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- **Sessions are ready sooner on a slow connection:** what the server sends is now compressed. In a test with 8 running sessions, all were ready in 5.6 seconds instead of 8.6. (Issue #130.)
+
 ## [0.9.22] - 2026-12-26
 
 This alpha is for testing only. Nothing prompts a regular install to update to it.

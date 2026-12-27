@@ -24,7 +24,9 @@ export function initializeServerSocket(httpServer, getProjectConfig, injectedIo 
         transports: ['websocket', 'polling'],
         // Images go over the socket as base64: 10MB, the Express body limit.
         // socket.io's 1MB default drops the connection ("transport close").
-        maxHttpBufferSize: 10 * 1024 * 1024
+        maxHttpBufferSize: 10 * 1024 * 1024,
+        // History pages are text: compressed, they take a fraction of a slow link (#130).
+        perMessageDeflate: { threshold: 1024 }
     });
 
     // TCP keepalive on the raw sockets: the OS finds a stale connection
