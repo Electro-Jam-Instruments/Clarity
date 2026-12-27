@@ -197,9 +197,12 @@ A turn that ends normally sends one `unified:message` with the `secondary_type` 
 
 A turn that fails sends `unified:error` with the type `prompt` instead. A session that ends during a turn sends `unified:session-ended`.
 
-Messages have no turn id. Prompts sent to one session are taken one at a time, in order, so each `session_result` belongs to the oldest prompt still open. Leave out the ones `unified:prompts-withdrawn` names.
+Messages have no turn id. Prompts sent to one session are taken one at a time, in order, so their `session_result` messages come in the same order. Leave out the ones `unified:prompts-withdrawn` names.
 
-An agent can also start a turn by itself, such as when its background work ends. That turn sends `unified:working` and its messages, and no `session_result`.
+An agent can also start a turn by itself, such as when its background work ends. That turn sends `unified:working` and its messages.
+
+- With Claude Code, it ends with a `session_result` too. With Grok, it doesn't.
+- Nothing marks such a turn yet. So a program can't be sure that the next `session_result` answers its own prompt.
 
 ### Permissions and questions
 
