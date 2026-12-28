@@ -9360,7 +9360,7 @@ const MSGKEYS_EXPECTED = [
   "Up: 👤 Fence me please, with bold  | - | list | ",
   "Home: 👤 Fence me please, with bold  | - | list | ",
   "Down: ℹ️ Default (Claude Code choose | closed | list | ",
-  "End: 🏁 ok | - | list | ",
+  "End: 🤖 ok | - | list | ",
   "Page Up: 👤 Fence me please, with bold  | - | list | ",
   "Home, Down: ℹ️ Default (Claude Code choose | closed | list | ",
   "Right: ℹ️ Session initialized Directo | open | list | ",
@@ -9375,13 +9375,13 @@ const MSGKEYS_EXPECTED = [
   "Ctrl+C: 👤 Fence me please, with bold  | - | list | ",
   "  clipboard now: \"Fence me please, with **bold** words.\"",
   "Ctrl+V: 👤 Fence me please, with bold  | - | prompt box | Fence me please, with bold w",
-  "focus the list: 🏁 ok | - | list | Fence me please, with bold w",
-  "End: 🏁 ok | - | list | Fence me please, with bold w",
-  "Ctrl+Enter: 🏁 ok | - | document | Fence me please, with bold w",
-  "Escape: 🏁 ok | - | list | Fence me please, with bold w",
-  "Down on the newest: 🏁 ok | - | prompt box | Fence me please, with bold w",
-  "Up from the prompt box: 🏁 ok | - | prompt box | Fence me please, with bold w",
-  "Left on a row with nothing to collapse: 🏁 ok | - | rail | Fence me please, with bold w"
+  "focus the list: 🤖 ok | - | list | Fence me please, with bold w",
+  "End: 🤖 ok | - | list | Fence me please, with bold w",
+  "Ctrl+Enter: 🤖 ok | - | document | Fence me please, with bold w",
+  "Escape: 🤖 ok | - | list | Fence me please, with bold w",
+  "Down on the newest: 🤖 ok | - | prompt box | Fence me please, with bold w",
+  "Up from the prompt box: 🤖 ok | - | prompt box | Fence me please, with bold w",
+  "Left on a row with nothing to collapse: 🤖 ok | - | rail | Fence me please, with bold w"
 ]
 
 async function msgKeysCheck() {
@@ -10411,6 +10411,9 @@ async function acpViewer(page, label, { url = 'http://localhost:5174/', project 
       await until(() => page.evaluate(`!!${railItem}`), 60000, `${label}: ${name} in the rail`)
       await page.evaluate(`${railItem}.click()`)
       await until(() => inView(`return !!view.querySelector('[contenteditable=true]')`), 30000, `${label}: the ${name} prompt box`)
+      // Drawn before the server is connected: a send then is answered "Not sent". The page says when it is.
+      await until(() => inView(`const ed = view.querySelector('[contenteditable=true]'); const bar = view.querySelector('[data-testid="session-status"]')
+        return !!ed && !!bar && !/Disconnected|Reconnecting/.test(bar.textContent) && !/, loading$/.test(ed.getAttribute('aria-label') || '')`), 30000, `${label}: ${name} connected`)
     }
   }
   await v.open(project)
@@ -11369,12 +11372,12 @@ async function ownEchoCheck() {
     const rows = await v.rows()
     // The prompt is shown once: the server's copy is known by its id as the one shown at the send.
     const promptRows = rows.filter(r => r.includes(c.prompt)).length
-    // Claude's turn ends on its result row (the finish flag). ACP shows no result row.
+    // The reply is one row, with every agent: the turn's end repeats it and has none (#42).
     const labels = await v.inView(`return [...view.querySelectorAll('[aria-label="Messages"] [role=option]')].map(o => o.getAttribute('aria-label') || '')`)
-    const finished = c.acp || labels.some(l => l.startsWith('🏁') && l.includes(c.reply))
+    const replyRows = labels.slice(labels.findIndex(l => l.includes(c.prompt))).filter(l => l.includes(c.reply)).length
     say(`  [${c.name}] said: ${JSON.stringify(lines.map(l => l.slice(0, 80)))}`)
-    say(`  [${c.name}] prompt said: ${echoed}; prompt rows: ${promptRows}; reply said ${replyAt.length} time(s); one bare "Completed" after it: ${completedAfter}; ready: ${ready}; result row: ${finished}`)
-    results.push(!echoed && promptRows === 1 && replyAt.length === 1 && completedAfter && ready && finished)
+    say(`  [${c.name}] prompt said: ${echoed}; prompt rows: ${promptRows}; reply said ${replyAt.length} time(s); one bare "Completed" after it: ${completedAfter}; ready: ${ready}; rows with the reply: ${replyRows}`)
+    results.push(!echoed && promptRows === 1 && replyAt.length === 1 && completedAfter && ready && replyRows === 1)
   }
   const everEchoed = (await v.said()).some(l => l.includes(PROMPT))
   say(`  the prompt said at any time: ${everEchoed}`)

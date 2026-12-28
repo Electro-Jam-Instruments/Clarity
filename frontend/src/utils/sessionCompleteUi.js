@@ -16,10 +16,7 @@
  */
 
 import { applyReadingMode } from '../../../shared/utils/readingModeHelper.js'
-// ONE "done enough" definition (research 006 drift D5 resolved): the shared
-// messageNormalizer impl. The local re-implementation that also accepted a bare
-// `type === 'session_result'` on non-SESSION messages was deleted with H2.
-import { isDoneEnoughMessage } from '../../../shared/utils/messageNormalizer.js'
+import { detectQuestionsForUser } from '../../../shared/utils/messageNormalizer.js'
 
 /**
  * Normalize text for assistant_text ↔ session_result dedup.
@@ -67,29 +64,23 @@ export function buildSessionCompleteAnnouncement(fullText, lastAssistantNormaliz
 }
 
 /**
- * Whether this message should be copied into the prompt box (Claude CLI parity).
+ * Whether this message is copied into the prompt box: the end of a turn, and
+ * nothing else, so one answer is copied once (#42).
  *
  * @param {Object} message
  * @param {Object} opts
- * @param {boolean} opts.isIOS - Skip session_result fill on iOS (clutter); still allow questions
- * @param {boolean} opts.allowed - Message id was marked for append this turn
+ * @param {boolean} opts.isIOS - only an answer that asks the person something (less clutter)
  * @returns {boolean}
  */
-export function shouldCopySessionCompleteToPrompt(message, { isIOS = false, allowed = false } = {}) {
-  if (!message || !allowed) return false
+export function shouldCopySessionCompleteToPrompt(message, { isIOS = false } = {}) {
+  if (message?.primary_category !== 'SESSION' || message.secondary_type !== 'session_result') return false
   if (message.is_history) return false
   if (message.isSynthetic === true) return false
   // A user-cancelled turn surfaces as a session_result with stopReason 'cancelled'
   // (the "Stopped" confirmation). It's an acknowledgement, not content — announce it,
   // but never auto-copy "Stopped" into the prompt box.
   if (message.metadata?.stop_reason === 'cancelled') return false
-
-  const needsUser = message.requires_user_input === true
-  const doneEnough = isDoneEnoughMessage(message)
-
-  if (needsUser) return true
-  if (doneEnough && !isIOS) return true
-  return false
+  return !isIOS || detectQuestionsForUser(getSessionCompletePromptBody(message))
 }
 
 /**

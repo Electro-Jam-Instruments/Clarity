@@ -95,7 +95,7 @@ describe('Claude and the ACP agents end a turn identically', () => {
     ['a question', 'Which delay do you want?']
   ]
   const message = (textContent) => ({ id: 'r', type: 'session_result', primary_category: 'SESSION', secondary_type: 'session_result', text_content: textContent })
-  const context = (variant, isVisible) => ({ variant, voiceSettings: { voiceMode: 'screenReader' }, isVisible, browserHasFocus: true, lastAssistantNormalized: null, lastAssistantRoute: null, streamingDedupPending: false, isIOS: false, allowedToAppend: true })
+  const context = (variant, isVisible) => ({ variant, voiceSettings: { voiceMode: 'screenReader' }, isVisible, browserHasFocus: true, lastAssistantNormalized: null, lastAssistantRoute: null, streamingDedupPending: false, isIOS: false })
 
   test.each(REPLIES)('%s', (name, text) => {
     for (const isVisible of [true, false]) {

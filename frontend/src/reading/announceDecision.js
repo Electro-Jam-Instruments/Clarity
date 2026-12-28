@@ -16,10 +16,8 @@
  *  - D3  assistant_text dedup store: UNCONDITIONAL (root). Gating on the TTS
  *        voice-category flag silenced replies in screen-reader mode — root's
  *        in-code comment documented the fix; copilot's gate was the regression.
- *  - D5  isDoneEnoughMessage: the SHARED impl (shared/utils/messageNormalizer)
- *        is the one definition; sessionCompleteUi's local twin was deleted.
- *        Bare `type === 'session_result'` on a non-SESSION message no longer
- *        counts as "done enough" for the prompt copy.
+ *  - D5  the prompt box is filled by the end of a turn (SESSION:session_result)
+ *        and nothing else, so one answer is copied once (#42).
  *  - session_result DETECTION: type === 'session_result' OR
  *        secondaryType === 'session_result' (copilot). The normalizer emits
  *        secondaryType; keying on the legacy `type` literal alone missed them.
@@ -34,8 +32,7 @@
  *        announced (copilot). Root normalized message.textContent only and
  *        stored '' for content-only messages, breaking its own dedup.
  *  - autoRead vs prompt-copy: the prompt-copy decision runs REGARDLESS of
- *        autoRead (copilot). Root's early return meant a question carried by a
- *        non-autoRead type could never fill the prompt box.
+ *        autoRead (copilot).
  *  - history / cancelled-stop append guard: shouldCopySessionCompleteToPrompt
  *        (copilot) — refuses isHistory, isSynthetic and stopReason 'cancelled'
  *        messages. Root copying 'Stopped' into the prompt box was a bug.
@@ -82,7 +79,6 @@
 import { getMessageTypeConfig } from '../../../shared/config/messageTypeConfig.js'
 import { getVoiceCategoryForMessage } from '../../../shared/config/voiceMapping.js'
 import { applyReadingMode } from '../../../shared/utils/readingModeHelper.js'
-import { isDoneEnoughMessage } from '../../../shared/utils/messageNormalizer.js'
 import {
   normalizeForSessionCompleteComparison,
   buildSessionCompleteAnnouncement,
@@ -127,7 +123,6 @@ function baseDecision(ctx) {
     // Prompt-box copy decision
     appendToPrompt: false,
     appendText: null,                // exact body to insert (caller adds the '---' separator)
-    appendReason: null,              // for the editor.auto_append log
     // Logger events, replayed by useSessionView (level/category/name/message/data)
     trace: []
   }
@@ -174,7 +169,6 @@ function audibleRouteFor(route, voiceCategory, ctx) {
  *   was audibly delivered on (null = never audible) — lastAssistantRouteRef value
  * @param {boolean} [ctx.streamingDedupPending] - Claude hook's streamingAnnounceState dedupFlag
  * @param {boolean} ctx.isIOS - deviceInfo.isIOS sampled by the caller
- * @param {boolean} ctx.allowedToAppend - allowedToAppendRef.current.has(message.id)
  * @param {boolean} [ctx.shown=true] - the message is shown in its list
  *   (components/messages/messageVisibility.js isMessageShown): only what is
  *   shown is read aloud - a hidden kind (thinking, sub-agents, tool calls) and
@@ -448,20 +442,16 @@ export function decideAnnouncement(message, ctx = {}) {
 
   // --- Prompt box copy: full message for detailed SR review ---
   // Runs regardless of autoRead (resolved drift). shouldCopySessionCompleteToPrompt
-  // owns the gate: allowed mark, history, synthetic, cancelled-stop, iOS,
-  // "done enough" (shared isDoneEnoughMessage) and requiresUserInput.
-  if (shouldCopySessionCompleteToPrompt(message, { isIOS: ctx.isIOS, allowed: ctx.allowedToAppend })) {
+  // owns the gate: the end of a turn, history, synthetic, cancelled-stop, iOS.
+  if (shouldCopySessionCompleteToPrompt(message, { isIOS: ctx.isIOS })) {
     const body = getSessionCompletePromptBody(message)
     if (body.trim()) {
       d.appendToPrompt = true
       d.appendText = body
-      d.appendReason = isSessionResult ? 'session_result'
-        : isDoneEnoughMessage(message) ? 'summary_heading'
-        : 'requiresUserInput'
       trace.push({
         level: 'info', category: 'EDITOR', name: 'editor.auto_append',
         message: 'Auto-appending to edit field',
-        data: { reason: d.appendReason, messageId: message.id }
+        data: { messageId: message.id }
       })
     }
   }

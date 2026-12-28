@@ -26,7 +26,6 @@ const ctx = (overrides = {}) => ({
   lastAssistantRoute: null,
   streamingDedupPending: false,
   isIOS: false,
-  allowedToAppend: false,
   ...overrides
 })
 

@@ -12,7 +12,8 @@
 // and three kinds the list folds whatever the options:
 //   subagent_child  a sub-agent's own message: inside its launch's row
 //   todo            only the session's own newest todo list is a row
-//   none            never a row (tool output, noise progress, hidden types)
+//   none            never a row (tool output, noise progress, hidden types, a
+//                   turn's end that only repeats its reply)
 
 import { getMessageTypeConfig } from '../config/messageTypeConfig.js'
 
@@ -56,6 +57,9 @@ const isToolMessage = (message) =>
 // decide what is read; there is no separate progress setting).
 const isToolCount = (message) => message.metadata?.subtype === 'progress_summary'
 
+/** A turn's end that only repeats the turn's last reply (AcpProviderBase _noteRepeat): that reply is its row. */
+export const isRepeatedReply = (message) => message.metadata?.repeats_reply === true
+
 /** The show options each kind needs, all of them on. */
 export const ROW_KINDS = Object.freeze({
   always: [],
@@ -72,6 +76,7 @@ const KIND_OF_NEEDS = Object.fromEntries(Object.entries(ROW_KINDS).map(([kind, n
 function needs(message) {
   // Tool results and command output are never rows (the tool call stands for them).
   if (message.type === 'tool' && (message.secondary_type === 'tool_result' || message.secondary_type === 'bash_output')) return null
+  if (isRepeatedReply(message)) return null
   if (!getMessageTypeConfig(message).visual.show) return null
   const n = []
   // Tool calls follow their toggle; a sub-agent's launch is a sub-agent, not a tool.

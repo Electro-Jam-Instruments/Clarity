@@ -194,6 +194,7 @@ A turn that ends normally sends one `unified:message` with the `secondary_type` 
 
 - `content`: the answer. It is the agent's own summary of the turn, or else the last reply text. A stopped turn has "Stopped". A turn with no text has "Completed".
 - `metadata.stop_reason`: `end_turn`, `cancelled` for a stopped turn, or another reason the agent gives.
+- `metadata.repeats_reply`: `true` when `content` only repeats the last reply, which you already have as a message. Clarity's own page then shows no second row for it.
 
 A turn that fails sends `unified:error` with the type `prompt` instead. A session that ends during a turn sends `unified:session-ended`.
 

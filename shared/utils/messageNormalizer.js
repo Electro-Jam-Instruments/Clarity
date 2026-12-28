@@ -105,54 +105,6 @@ const CONTEXT_FLAGS = {
 }
 
 /**
- * SUMMARY heading pattern - detects markdown summary headings
- * Matches: # BRIEF SUMMARY:, ## SUMMARY, # SUMMARY (case-insensitive, at line start)
- */
-export const SUMMARY_HEADING_PATTERN = /^#{1,2}\s*(BRIEF\s+)?SUMMARY:?/im
-
-/**
- * Check if a message is "done enough" to trigger:
- * - Copy to edit field
- * - Bold/bright text in session list
- * - Reorder to top of session list
- *
- * A message is "done enough" if:
- * 1. It's a session_result (session complete), OR
- * 2. It contains a SUMMARY heading (# BRIEF SUMMARY:, ## SUMMARY, # SUMMARY)
- *
- * @param {Object} message - Normalized message object
- * @returns {boolean} True if message is "done enough"
- */
-export function isDoneEnoughMessage(message) {
-  const primaryCategory = message.primary_category || message.metadata?.primary_category
-  const secondaryType = message.secondary_type || message.metadata?.secondary_type
-
-  // NEVER consider subagent messages as "done enough"
-  // Subagent completion doesn't mean the main session is done - work continues after
-  if (primaryCategory === PRIMARY_CATEGORIES.SUBAGENT) {
-    return false
-  }
-
-  // Session complete (Claude finished responding)
-  if (primaryCategory === PRIMARY_CATEGORIES.SESSION &&
-      secondaryType === SECONDARY_TYPES.session_result) {
-    return true
-  }
-
-  // Check for SUMMARY heading in text content
-  // Only for ASSISTANT messages - not subagent results or tool outputs
-  const textContent = message.text_content || message.content || ''
-  if (typeof textContent === 'string' && SUMMARY_HEADING_PATTERN.test(textContent)) {
-    // Additional guard: only match if this is assistant text, not tool/subagent content
-    if (primaryCategory === PRIMARY_CATEGORIES.ASSISTANT || !primaryCategory) {
-      return true
-    }
-  }
-
-  return false
-}
-
-/**
  * Agent Type Cache
  *
  * Maps tool_use_id → agent type for subagent messages.
@@ -545,7 +497,7 @@ function generateMessageId() {
  * @param {string} content - Message content to analyze
  * @returns {boolean} True if message contains questions for user
  */
-function detectQuestionsForUser(content) {
+export function detectQuestionsForUser(content) {
   if (!content || typeof content !== 'string') {
     return false;
   }
@@ -957,9 +909,6 @@ function normalizeClaudeCliEvent(event) {
         const blockId = `${parentId}-${index}`
 
         if (block.type === 'text') {
-          // Detect if text contains questions requiring user input
-          const requiresUserInput = detectQuestionsForUser(block.text);
-
           const metadata = {
             source: 'claude-cli',
             parent_id: parentId,
@@ -987,7 +936,6 @@ function normalizeClaudeCliEvent(event) {
             content: block.text,
             text_content: block.text,
             timestamp,
-            requires_user_input: requiresUserInput,
             metadata,
             is_history: isHistory
           }, event, metadata))
@@ -1106,7 +1054,6 @@ function normalizeClaudeCliEvent(event) {
     // Fallback for simple text
     const content = event.content || event.text || event.message
     const textContent = typeof content === 'string' ? content : extractTextContent(content)
-    const requiresUserInput = detectQuestionsForUser(textContent);
     const metadata = { source: 'claude-cli' }
 
     return [addCategories({
@@ -1115,7 +1062,6 @@ function normalizeClaudeCliEvent(event) {
       content,
       text_content: textContent,
       timestamp,
-      requires_user_input: requiresUserInput,
       metadata,
       is_history: isHistory
     }, event, metadata)]
@@ -1132,7 +1078,6 @@ function normalizeClaudeCliEvent(event) {
     const deltaText = (typeof rawDelta === 'string' ? rawDelta : rawDelta.text || rawDelta.thinking || event.text || '')
     // Note: For streaming deltas, we detect on each chunk
     // The frontend will need to re-evaluate when streaming completes
-    const requiresUserInput = detectQuestionsForUser(deltaText);
     const metadata = {
       source: 'claude-cli',
       streaming: true,
@@ -1145,7 +1090,6 @@ function normalizeClaudeCliEvent(event) {
       content: deltaText,
       text_content: deltaText,
       timestamp,
-      requires_user_input: requiresUserInput,
       metadata,
       is_history: isHistory
     }, event, metadata)]
@@ -1848,7 +1792,7 @@ function normalizeClaudeCliEvent(event) {
 // This is a pure deletion of a never-called function: no behavior changes.
 
 // ES6 exports — the module's single export surface.
-// Note: isDoneEnoughMessage / SUMMARY_HEADING_PATTERN / PRIMARY_CATEGORIES /
+// Note: detectQuestionsForUser / PRIMARY_CATEGORIES /
 // SECONDARY_TYPES are already `export function` / `export const` at their
 // definitions above. generateMessageId is module-internal (de-exported 2026-07,
 // zero external importers). The old CommonJS `module.exports` block was removed

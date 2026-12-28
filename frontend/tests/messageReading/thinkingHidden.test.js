@@ -14,7 +14,7 @@ const ctx = (overrides = {}) => ({
   voiceSettings: { voiceMode: 'screenReader' },
   isVisible: true, browserHasFocus: true,
   lastAssistantNormalized: null, lastAssistantRoute: null,
-  streamingDedupPending: false, isIOS: false, allowedToAppend: false,
+  streamingDedupPending: false, isIOS: false,
   ...overrides
 })
 // Read only when shown: the list's own rule (messageVisibility.js), with thinking on or off.

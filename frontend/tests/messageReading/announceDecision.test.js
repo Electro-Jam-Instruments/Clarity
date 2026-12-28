@@ -37,7 +37,6 @@ function ctx(variant, overrides = {}) {
     lastAssistantRoute: null,
     streamingDedupPending: false,
     isIOS: false,
-    allowedToAppend: false,
     ...overrides
   }
 }
@@ -190,7 +189,7 @@ describe('decideAnnouncement guards', () => {
 
   test.each(['root', 'copilot'])('%s: null / category-less message decides nothing', (variant) => {
     for (const msg of [null, undefined, { id: 'x', text_content: 'no category' }]) {
-      const d = decideAnnouncement(msg, ctx(variant, { lastAssistantNormalized: 'prev', allowedToAppend: true }))
+      const d = decideAnnouncement(msg, ctx(variant, { lastAssistantNormalized: 'prev' }))
       expect(d.route).toBe(ROUTE_NONE)
       expect(d.appendToPrompt).toBe(false)
       expect(d.lastAssistantNormalized).toBe('prev') // untouched
@@ -212,8 +211,7 @@ describe('decision matrix snapshots (category × voiceMode × focus × variant)'
           for (const [stateName, state] of Object.entries(FOCUS_STATES)) {
             const d = decideAnnouncement(message, ctx(variant, {
               voiceSettings: { voiceMode },
-              ...state,
-              allowedToAppend: true // expose the append decision for eligible types
+              ...state
             }))
             results[`${voiceMode} / ${stateName}`] = forSnapshot(d)
           }
@@ -272,40 +270,34 @@ describe('root ↔ copilot parity (same behavior today)', () => {
     expect(d.lastAssistantNormalized).toBeNull()
   })
 
-  test.each(['root', 'copilot'])('%s: session_result fills the prompt box when allowed (desktop)', (variant) => {
-    const d = decideAnnouncement(FIXTURES.session_result, ctx(variant, { allowedToAppend: true }))
+  test.each(['root', 'copilot'])('%s: session_result fills the prompt box (desktop)', (variant) => {
+    const d = decideAnnouncement(FIXTURES.session_result, ctx(variant))
     expect(d.appendToPrompt).toBe(true)
     expect(d.appendText).toBe(FIXTURES.session_result.text_content)
   })
 
-  test.each(['root', 'copilot'])('%s: session_result does NOT fill the prompt box without the allowed mark', (variant) => {
-    const d = decideAnnouncement(FIXTURES.session_result, ctx(variant, { allowedToAppend: false }))
-    expect(d.appendToPrompt).toBe(false)
-  })
-
   test.each(['root', 'copilot'])('%s: iOS skips the session_result prompt fill but keeps question prompts', (variant) => {
-    const result = decideAnnouncement(FIXTURES.session_result, ctx(variant, { allowedToAppend: true, isIOS: true }))
+    const result = decideAnnouncement(FIXTURES.session_result, ctx(variant, { isIOS: true }))
     expect(result.appendToPrompt).toBe(false)
 
     const question = {
-      ...FIXTURES.assistant_text,
+      ...FIXTURES.session_result,
       id: 'm-question',
-      requires_user_input: true,
-      text_content: 'Which database should I target? Reply with dev or prod.'
+      text_content: 'Please answer: which database should I target, dev or prod?'
     }
-    const q = decideAnnouncement(question, ctx(variant, { allowedToAppend: true, isIOS: true }))
+    const q = decideAnnouncement(question, ctx(variant, { isIOS: true }))
     expect(q.appendToPrompt).toBe(true)
     expect(q.appendText).toBe(question.text_content)
   })
 
   test.each(['root', 'copilot'])('%s: synthetic compact summary never fills the prompt box', (variant) => {
     const compact = { ...FIXTURES.session_result, id: 'm-compact', isSynthetic: true }
-    const d = decideAnnouncement(compact, ctx(variant, { allowedToAppend: true }))
+    const d = decideAnnouncement(compact, ctx(variant))
     expect(d.appendToPrompt).toBe(false)
   })
 
   test.each(['root', 'copilot'])('%s: history session_init announces nothing', (variant) => {
-    const d = decideAnnouncement(FIXTURES.session_init_history, ctx(variant, { allowedToAppend: true }))
+    const d = decideAnnouncement(FIXTURES.session_init_history, ctx(variant))
     expect(d.route).toBe(ROUTE_NONE)
     expect(d.appendToPrompt).toBe(false)
   })
@@ -316,9 +308,9 @@ describe('root ↔ copilot parity (same behavior today)', () => {
   })
 
   test.each(['root', 'copilot'])('%s: subagent results are silent on this path (UnifiedMessageDisplay announces groups)', (variant) => {
-    const d = decideAnnouncement(FIXTURES.subagent_result, ctx(variant, { allowedToAppend: true }))
+    const d = decideAnnouncement(FIXTURES.subagent_result, ctx(variant))
     expect(d.route).toBe(ROUTE_NONE)
-    expect(d.appendToPrompt).toBe(false) // SUBAGENT is never "done enough" in either impl
+    expect(d.appendToPrompt).toBe(false) // only the end of a turn fills it
   })
 
   test.each(['root', 'copilot'])('%s: speak route carries the message id for cross-tab dedup', (variant) => {
@@ -351,8 +343,8 @@ describe('DRIFT resolutions (H2 useSessionView — one behavior per drift)', () 
   })
 
   // RESOLVED → SHARED IMPL (root's side of D5): sessionCompleteUi's local
-  // isDoneEnoughMessage twin was deleted; a bare type === 'session_result' on a
-  // non-SESSION message no longer counts as "done enough" for the prompt copy.
+  // own rule was deleted; a bare type === 'session_result' on a non-SESSION
+  // message is not the end of a turn for the prompt copy.
   test.each(['root', 'copilot'])('D5 resolved (shared impl): %s announces the hybrid as session_result but does NOT fill the prompt', (variant) => {
     const msg = {
       id: 'm-hybrid',
@@ -361,12 +353,11 @@ describe('DRIFT resolutions (H2 useSessionView — one behavior per drift)', () 
       secondary_type: 'assistant_text',
       text_content: 'Result body here. Done.'
     }
-    const d = decideAnnouncement(msg, ctx(variant, { allowedToAppend: true }))
+    const d = decideAnnouncement(msg, ctx(variant))
 
     // Announcement: session_result detection keys on type OR secondaryType
     expect(d.announcement).toMatch(/Completed$/)
-    // Prompt copy: shared isDoneEnoughMessage requires SESSION:session_result
-    // (or an ASSISTANT SUMMARY heading) — ASSISTANT hybrid does not qualify
+    // Prompt copy: SESSION:session_result only
     expect(d.appendToPrompt).toBe(false)
   })
 
@@ -386,23 +377,13 @@ describe('DRIFT resolutions (H2 useSessionView — one behavior per drift)', () 
     expect(d.lastAssistantNormalized).toBeNull() // dedup state cleared after checking
   })
 
-  // RESOLVED → COPILOT: the prompt-copy decision runs regardless of autoRead —
-  // a question carried by a non-autoRead type must still fill the prompt box.
-  test.each(['root', 'copilot'])('autoRead ordering resolved (copilot): %s appends a requiresUserInput question even when the type is not auto-read', (variant) => {
-    const msg = {
-      ...FIXTURES.tool_call,
-      id: 'm-tool-q',
-      requires_user_input: true,
-      text_content: 'Choose an option: A or B?'
-    }
-    const d = decideAnnouncement(msg, ctx(variant, { allowedToAppend: true }))
-
-    // Still not announced (TOOL:tool_call autoRead is false)…
-    expect(d.route).toBe(ROUTE_NONE)
-    // …but the question reaches the prompt box.
-    expect(d.appendToPrompt).toBe(true)
-    expect(d.appendText).toBe('Choose an option: A or B?')
-    expect(d.appendReason).toBe('requiresUserInput')
+  // ONE PLACE FILLS THE PROMPT BOX (#42): a reply was copied as it came, and again
+  // at the end of its turn, when it had a "Summary" heading or read as a question.
+  test.each(['# SUMMARY\nAll done.', '❓ Shall I go on?', 'Plain words.'])('a reply is not copied as it comes, only by the end of its turn: %j', (text_content) => {
+    const reply = decideAnnouncement({ ...FIXTURES.assistant_text, text_content }, ctx('root'))
+    const end = decideAnnouncement({ ...FIXTURES.session_result, text_content }, ctx('root'))
+    expect([reply.appendToPrompt, end.appendToPrompt]).toEqual([false, true])
+    expect(end.appendText).toBe(text_content)
   })
 
   // RESOLVED → ROOT: silence on an empty reply leaves a screen-reader user
@@ -447,7 +428,7 @@ describe('DRIFT resolutions (H2 useSessionView — one behavior per drift)', () 
       metadata: { stop_reason: 'cancelled' },
       text_content: 'Stopped'
     }
-    const d = decideAnnouncement(msg, ctx(variant, { allowedToAppend: true }))
+    const d = decideAnnouncement(msg, ctx(variant))
     // Just "Stopped": the session is still running - only the turn
     // ended - so not "Completed". Same words as a stopped Claude turn.
     expect(d.announcement).toBe('Stopped')
@@ -455,11 +436,10 @@ describe('DRIFT resolutions (H2 useSessionView — one behavior per drift)', () 
   })
 
   // RESOLVED → COPILOT: the decision double-checks isHistory itself
-  // (defense-in-depth; the process-once effect also keeps history out of
-  // allowedToAppend upstream).
-  test.each(['root', 'copilot'])('history guard resolved (copilot): %s refuses the prompt copy for a history message marked allowed', (variant) => {
+  // (the process-once effect never sends history here either).
+  test.each(['root', 'copilot'])('history guard resolved (copilot): %s refuses the prompt copy for a history message', (variant) => {
     const msg = { ...FIXTURES.session_result, id: 'm-hist', is_history: true }
-    const d = decideAnnouncement(msg, ctx(variant, { allowedToAppend: true }))
+    const d = decideAnnouncement(msg, ctx(variant))
     expect(d.appendToPrompt).toBe(false)
   })
 
@@ -611,25 +591,23 @@ describe('trace events (diagnostic surface preserved, now both providers)', () =
     expect(d.trace.map(t => t.name)).toContain('a11y_announce.session_result_duplicate')
   })
 
-  test('voice off emits voice_off; append emits editor.auto_append with the reason', () => {
+  test('voice off emits voice_off; append emits editor.auto_append', () => {
     const d = decideAnnouncement(FIXTURES.session_result, ctx('root', {
-      voiceSettings: { voiceMode: 'off' },
-      allowedToAppend: true
+      voiceSettings: { voiceMode: 'off' }
     }))
     const names = d.trace.map(t => t.name)
     expect(names).toContain('a11y_announce.voice_off')
     expect(names).toContain('editor.auto_append')
-    expect(d.appendReason).toBe('session_result')
     const appendEvent = d.trace.find(t => t.name === 'editor.auto_append')
     expect(appendEvent.category).toBe('EDITOR')
-    expect(appendEvent.data).toEqual({ reason: 'session_result', messageId: 'm-result' })
+    expect(appendEvent.data).toEqual({ messageId: 'm-result' })
   })
 
   // RESOLVED with the H2 collapse: one implementation means the ACP path now
   // emits the same diagnostic trace root always had (it previously logged nothing).
   test('copilot emits the same trace as root (diagnostic surface unified)', () => {
-    const cop = decideAnnouncement(FIXTURES.session_result, ctx('copilot', { allowedToAppend: true }))
-    const root = decideAnnouncement(FIXTURES.session_result, ctx('root', { allowedToAppend: true }))
+    const cop = decideAnnouncement(FIXTURES.session_result, ctx('copilot'))
+    const root = decideAnnouncement(FIXTURES.session_result, ctx('root'))
     expect(cop.trace.map(t => t.name)).toEqual(root.trace.map(t => t.name))
     expect(cop.trace.map(t => t.name)).toContain('a11y_announce.session_result_new')
   })

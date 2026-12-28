@@ -2,7 +2,6 @@ import { useState, useRef, useEffect, useCallback, useMemo, useSyncExternalStore
 import { announce as announceToLiveRegion } from '../services/liveRegion'
 import { useVoiceSettings } from './useVoiceSettings'
 import { decideAnnouncement, decideRoute } from '../reading/announceDecision.js'
-import { isDoneEnoughMessage } from '../../../shared/utils/messageNormalizer.js'
 import { isIOS } from '../utils/deviceInfo.js'
 import { isMessageShown } from '../components/messages/messageVisibility.js'
 import { subscribeToModelCatalog, getModelCatalogVersion, offeredModel } from '../services/modelCatalog.js'
@@ -292,7 +291,6 @@ export function useSessionView({
   // A15: tracking refs trio
   // ---------------------------------------------------------------------------
   const processedMessagesRef = useRef(new Set())
-  const allowedToAppendRef = useRef(new Set())
   const lastAssistantContentRef = useRef(null)
   // Route the last assistant body was AUDIBLY delivered on ('liveRegion' |
   // 'speak' | null = never audible). Paired with lastAssistantContentRef for
@@ -319,7 +317,6 @@ export function useSessionView({
 
   const resetTracking = useCallback(() => {
     processedMessagesRef.current.clear()
-    allowedToAppendRef.current.clear()
     lastAssistantContentRef.current = null
     lastAssistantRouteRef.current = null
     // The refill that follows a reset is a reload, not live traffic.
@@ -366,7 +363,6 @@ export function useSessionView({
       lastAssistantRoute: lastAssistantRouteRef.current,
       streamingDedupPending: !!getStreamingDedupPendingRef.current?.(),
       isIOS,
-      allowedToAppend: allowedToAppendRef.current.has(message.id),
       shown: isMessageShown(message, messagesRef.current, showRef.current)
     })
 
@@ -493,14 +489,6 @@ export function useSessionView({
             textLength: (msg.text_content || '').length,
             textPreview: (msg.text_content || '').substring(0, 100)
           })
-        }
-
-        // Mark real-time "done enough" (session_result / SUMMARY heading) and
-        // requiresUserInput messages as allowed to fill the prompt box.
-        // EXCLUDE compact summaries (isSynthetic) — they never populate input.
-        const isCompactSummary = msg.isSynthetic === true
-        if (!isCompactSummary && (isDoneEnoughMessage(msg) || msg.requires_user_input === true)) {
-          allowedToAppendRef.current.add(msg.id)
         }
 
         try {

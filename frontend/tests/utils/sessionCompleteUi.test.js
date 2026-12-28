@@ -45,8 +45,8 @@ describe('sessionCompleteUi (every agent)', () => {
       is_history: false
     }
 
-    it('copies session_result when allowed (desktop)', () => {
-      expect(shouldCopySessionCompleteToPrompt(sessionResult, { allowed: true, isIOS: false })).toBe(true)
+    it('copies session_result (desktop)', () => {
+      expect(shouldCopySessionCompleteToPrompt(sessionResult, { isIOS: false })).toBe(true)
     })
 
     it('does NOT copy a cancelled turn ("Stopped") into the prompt box', () => {
@@ -54,34 +54,36 @@ describe('sessionCompleteUi (every agent)', () => {
       // — it's an acknowledgement, not content, so it must never auto-copy.
       expect(shouldCopySessionCompleteToPrompt(
         { ...sessionResult, text_content: 'Stopped', metadata: { stop_reason: 'cancelled' } },
-        { allowed: true, isIOS: false }
+        { isIOS: false }
       )).toBe(false)
     })
 
     it('does not copy session_result on iOS', () => {
-      expect(shouldCopySessionCompleteToPrompt(sessionResult, { allowed: true, isIOS: true })).toBe(false)
+      expect(shouldCopySessionCompleteToPrompt(sessionResult, { isIOS: true })).toBe(false)
     })
 
-    it('copies requiresUserInput even on iOS', () => {
+    it('copies an answer that asks something, even on iOS', () => {
       expect(shouldCopySessionCompleteToPrompt(
-        { ...sessionResult, type: 'text', primary_category: 'ASSISTANT', secondary_type: 'assistant_text', requires_user_input: true },
-        { allowed: true, isIOS: true }
+        { ...sessionResult, text_content: '❓ Shall I go on?' },
+        { isIOS: true }
       )).toBe(true)
+    })
+
+    it('copies nothing but the end of a turn', () => {
+      expect(shouldCopySessionCompleteToPrompt(
+        { ...sessionResult, type: 'text', primary_category: 'ASSISTANT', secondary_type: 'assistant_text', text_content: '# SUMMARY\nDone.' }
+      )).toBe(false)
     })
 
     it('skips history and synthetic compact summaries', () => {
       expect(shouldCopySessionCompleteToPrompt(
         { ...sessionResult, is_history: true },
-        { allowed: true, isIOS: false }
+        { isIOS: false }
       )).toBe(false)
       expect(shouldCopySessionCompleteToPrompt(
         { ...sessionResult, isSynthetic: true },
-        { allowed: true, isIOS: false }
+        { isIOS: false }
       )).toBe(false)
-    })
-
-    it('requires allowed flag (real-time gate)', () => {
-      expect(shouldCopySessionCompleteToPrompt(sessionResult, { allowed: false, isIOS: false })).toBe(false)
     })
   })
 

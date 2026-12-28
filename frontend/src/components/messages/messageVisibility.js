@@ -11,7 +11,7 @@
  *
  * show: the toolbar's options - { showToolCalls, showThinking, showSubagents }.
  */
-import { isShownKind, isSubagentStart } from '@shared/utils/rowKinds.js'
+import { isRepeatedReply, isShownKind, isSubagentStart } from '@shared/utils/rowKinds.js'
 
 /**
  * Is a message shown, as its list shows it? A sub-agent's own messages (and its
@@ -23,6 +23,8 @@ import { isShownKind, isSubagentStart } from '@shared/utils/rowKinds.js'
  * @param {Object} show - the toolbar's show options
  */
 export function isMessageShown(message, messages, show) {
+  // A turn's end that repeats its reply has no row, but what it says is on screen: the reply's row.
+  if (isRepeatedReply(message)) return true
   if (!isShownKind(message, show)) return false
   const agent = message.metadata?.parent_tool_use_id
   if (!agent || isSubagentStart(message)) return true

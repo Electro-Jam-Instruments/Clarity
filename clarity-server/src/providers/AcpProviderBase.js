@@ -1244,6 +1244,7 @@ class AcpProviderBase extends EventEmitter {
         source: this.source,
         extra_metadata: own.metadata
       });
+      this._noteRepeat(session, resultMsg);
       this._pushHistory(session, resultMsg);
       // The turn is over: drop the output of commands that already finished.
       try { releaseFinishedTerminalsForSession(sessionId); } catch { /* never block the result */ }
@@ -1505,7 +1506,24 @@ class AcpProviderBase extends EventEmitter {
       return;
     }
 
+    // The end of a turn the agent started itself (Claude Code).
+    if (msg.secondary_type === 'session_result') this._noteRepeat(session, msg);
+
     this._publish(session, msg.metadata?.is_delta ? msg : this._withNamedPictures(session, msg));
+  }
+
+  /**
+   * THE ANSWER IS SHOWN ONCE (#42). A turn's end carries the turn's last reply as
+   * its summary. When that reply is a message already, the end says so, and gets
+   * no row of its own (shared/utils/rowKinds.js). An end that says something
+   * else ("Stopped", a turn with no reply) keeps its row.
+   */
+  _noteRepeat(session, resultMsg) {
+    const reply = (session.lastAssistantText || '').trim();
+    if (reply && (resultMsg.text_content || '').trim() === reply) {
+      resultMsg.metadata = { ...resultMsg.metadata, repeats_reply: true };
+    }
+    session.lastAssistantText = '';
   }
 
   _attachClientHandlers(session) {

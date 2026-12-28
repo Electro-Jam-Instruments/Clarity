@@ -920,6 +920,62 @@
       "approved_by": "Brett",
       "date": "2026-12-25",
       "note": "Final yes: 'just get it to man alpha ASAP' (2026-12-25), to the list of picture wording, focus and the updater log line and the question of merging to main. Before that, for testing only: 'i think we are in the palce to do this' (2026-12-25), to a brief that says: 'push only fixes for what the test finds'. A new warning line in the updater's log."
+    },
+    {
+      "id": "140d092f9698",
+      "file": "frontend/src/reading/announceDecision.js",
+      "summary": "what is said: frontend/src/reading/announceDecision.js line 85: removed, was \"import { isDoneEnoughMessage } from '../../../shared/utils/messageNormalizer.js'\"",
+      "approved_by": "Brett",
+      "date": "2026-12-28",
+      "note": "Brett 2026-12-28: \"yes to both of those fixes going in to the branch\" - each answer shows once, and the prompt box is filled only when the turn ends (#42)"
+    },
+    {
+      "id": "29efeceb47dc",
+      "file": "frontend/src/reading/announceDecision.js",
+      "summary": "what is said: frontend/src/reading/announceDecision.js line 130: removed, was \"appendReason: null,\"",
+      "approved_by": "Brett",
+      "date": "2026-12-28",
+      "note": "Brett 2026-12-28: \"yes to both of those fixes going in to the branch\" - each answer shows once, and the prompt box is filled only when the turn ends (#42)"
+    },
+    {
+      "id": "e6d8dbad4901",
+      "file": "frontend/src/reading/announceDecision.js",
+      "summary": "what is said: frontend/src/reading/announceDecision.js line 446: now \"if (shouldCopySessionCompleteToPrompt(message, { isIOS: ctx.isIOS })) {\", was \"if (shouldCopySessionCompleteToPrompt(message, { isIOS: ctx.isIOS, allowed: ctx.allowedToAppend }...\"",
+      "approved_by": "Brett",
+      "date": "2026-12-28",
+      "note": "Brett 2026-12-28: \"yes to both of those fixes going in to the branch\" - each answer shows once, and the prompt box is filled only when the turn ends (#42)"
+    },
+    {
+      "id": "3f1b05d40bf5",
+      "file": "frontend/src/reading/announceDecision.js",
+      "summary": "what is said: frontend/src/reading/announceDecision.js line 471: removed, was \"d.appendReason = isSessionResult ? 'session_result'\"",
+      "approved_by": "Brett",
+      "date": "2026-12-28",
+      "note": "Brett 2026-12-28: \"yes to both of those fixes going in to the branch\" - each answer shows once, and the prompt box is filled only when the turn ends (#42)"
+    },
+    {
+      "id": "1cf6d71769f1",
+      "file": "frontend/src/reading/announceDecision.js",
+      "summary": "what is said: frontend/src/reading/announceDecision.js line 477: removed, was \"data: { reason: d.appendReason, messageId: message.id }\"",
+      "approved_by": "Brett",
+      "date": "2026-12-28",
+      "note": "Brett 2026-12-28: \"yes to both of those fixes going in to the branch\" - each answer shows once, and the prompt box is filled only when the turn ends (#42)"
+    },
+    {
+      "id": "7a37cb313109",
+      "file": "frontend/src/reading/announceDecision.js",
+      "summary": "what is said: frontend/src/reading/announceDecision.js line 196: removed, was \"if (ctx.announceProgress === false && message.metadata?.subtype === 'progress_summary') {\"",
+      "approved_by": "Brett",
+      "date": "2026-12-28",
+      "note": "Brett 2026-12-21: \"yes, no new buttons but have it all tied to the session\" - remove Read progress; progress follows the session's Show tool calls and Show sub-agents (the same removal as 9f6728bf7596; the lines around it changed)"
+    },
+    {
+      "id": "751ffa7d2190",
+      "file": "frontend/src/hooks/useSessionView.js",
+      "summary": "what is said: frontend/src/hooks/useSessionView.js line 644: removed, was \"announceToScreenReader(newValue ? 'Tool calls shown' : 'Tool calls hidden')\"",
+      "approved_by": "Brett",
+      "date": "2026-12-28",
+      "note": "Brett 2026-12-21: \"yes, do 70\" - the show buttons are per session (#70, his decision); a new session starts as today: tool calls hidden, thinking and sub-agents shown (the same removal as 3e893310422f; the lines around it changed)"
     }
   ]
 }

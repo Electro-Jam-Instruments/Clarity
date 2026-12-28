@@ -66,7 +66,7 @@ describe('Claude Code sessions', () => {
         expect(argv).not.toContain('--permission-prompt-tool');
     });
 
-    test('a turn shows what it always showed: the init row with the model, the reply, then the result with its summary', async () => {
+    test('a turn shows what it always showed: the init row with the model, the reply, then the end, which repeats it (#42)', async () => {
         const sid = id();
         await provider.startSession(sid, workingDir, { project_id: 'notes' });
         await provider.sendPrompt(sid, 'hello there');
@@ -76,7 +76,7 @@ describe('Claude Code sessions', () => {
         const reply = rows().find(m => m.secondary_type === 'assistant_text');
         expect(reply).toMatchObject({ text_content: 'echo: hello there', metadata: expect.objectContaining({ source: 'claude-cli', is_final: true }) });
         const result = rows().at(-1);
-        expect(result).toMatchObject({ secondary_type: 'session_result', text_content: 'echo: hello there' });
+        expect(result).toMatchObject({ secondary_type: 'session_result', text_content: 'echo: hello there', metadata: { repeats_reply: true } });
         expect(seen['session-activity'].at(-1)).toMatchObject({ used: 22010, size: 1000000 });
     });
 
@@ -89,6 +89,7 @@ describe('Claude Code sessions', () => {
         provider.cancelPrompt(sid);
         await expect(turn).resolves.toMatchObject({ stop_reason: 'cancelled' });
         expect(rows().at(-1)).toMatchObject({ secondary_type: 'session_result', text_content: 'Stopped' });
+        expect(rows().at(-1).metadata.repeats_reply).toBeUndefined();
         await expect(provider.sendPrompt(sid, 'next')).resolves.toMatchObject({ stop_reason: 'end_turn' });
     });
 
@@ -177,7 +178,7 @@ describe('Claude Code sessions', () => {
         expect(getConversationId('fresh-locked')).toBe(started.acp_session_id);
     });
 
-    test('a turn of Claude\'s own (a background agent finished) is said as working, and its result row is shown', async () => {
+    test('a turn of Claude\'s own (a background agent finished) is said as working, and its end repeats its reply (#42)', async () => {
         process.env.FAKE_CLI_BG_MS = '200';
         const sid = id();
         await provider.startSession(sid, workingDir, { project_id: 'notes' });
@@ -185,6 +186,7 @@ describe('Claude Code sessions', () => {
         expect(seen['session-tasks'].at(-1)).toMatchObject({ agents: 1 });
         await waitFor(() => rows().some(m => m.text_content === 'The agent checked the files.'), 5000, 'the own turn');
         await waitFor(() => seen['session-working'].at(-1)?.working === false && rows().filter(m => m.secondary_type === 'session_result').length === 2, 5000, 'its end');
+        expect(rows().filter(m => m.secondary_type === 'session_result').map(m => m.metadata.repeats_reply)).toEqual([true, true]);
         expect(seen['session-tasks'].at(-1)).toMatchObject({ agents: 0 });
         expect(seen['session-working'].map(w => w.working)).toEqual([true, false, true, false]);
         delete process.env.FAKE_CLI_BG_MS;

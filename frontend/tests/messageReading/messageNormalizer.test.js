@@ -15,8 +15,7 @@ import { describe, it, expect } from '@jest/globals';
 import {
   normalizeMessage,
   extractTextContent,
-  isDoneEnoughMessage,
-  SUMMARY_HEADING_PATTERN,
+  detectQuestionsForUser,
   PRIMARY_CATEGORIES,
   SECONDARY_TYPES
 } from '../../../shared/utils/messageNormalizer.js';
@@ -296,82 +295,7 @@ describe('messageNormalizer - Backward Compatibility', () => {
 // what the screen reader hears.
 // ===========================================================================
 
-describe('messageNormalizer - isDoneEnoughMessage (done-detection gate)', () => {
-  it('SESSION + session_result → done', () => {
-    expect(isDoneEnoughMessage({
-      primary_category: PRIMARY_CATEGORIES.SESSION,
-      secondary_type: SECONDARY_TYPES.session_result
-    })).toBe(true);
-  });
 
-  it('SUBAGENT is NEVER done — even a subagent session_result (work continues after)', () => {
-    expect(isDoneEnoughMessage({
-      primary_category: PRIMARY_CATEGORIES.SUBAGENT,
-      secondary_type: SECONDARY_TYPES.session_result
-    })).toBe(false);
-  });
-
-  it('ASSISTANT text with a SUMMARY heading → done', () => {
-    expect(isDoneEnoughMessage({
-      primary_category: PRIMARY_CATEGORIES.ASSISTANT,
-      text_content: '# SUMMARY\nAll finished.'
-    })).toBe(true);
-  });
-
-  it('ASSISTANT text without a SUMMARY heading → not done', () => {
-    expect(isDoneEnoughMessage({
-      primary_category: PRIMARY_CATEGORIES.ASSISTANT,
-      text_content: 'just a normal reply'
-    })).toBe(false);
-  });
-
-  it('no primaryCategory + SUMMARY heading → done (the !primaryCategory branch)', () => {
-    expect(isDoneEnoughMessage({ text_content: '## BRIEF SUMMARY: shipped' })).toBe(true);
-  });
-
-  it('TOOL output with a SUMMARY heading → NOT done (heading guard excludes tool/subagent)', () => {
-    expect(isDoneEnoughMessage({
-      primary_category: PRIMARY_CATEGORIES.TOOL,
-      text_content: '# SUMMARY of the file'
-    })).toBe(false);
-  });
-
-  it('reads primaryCategory/secondaryType from metadata when top-level fields absent', () => {
-    expect(isDoneEnoughMessage({
-      metadata: { primary_category: PRIMARY_CATEGORIES.SESSION, secondary_type: SECONDARY_TYPES.session_result }
-    })).toBe(true);
-  });
-
-  it('falls back to message.content when textContent is absent', () => {
-    expect(isDoneEnoughMessage({
-      primary_category: PRIMARY_CATEGORIES.ASSISTANT,
-      content: '# SUMMARY via content field'
-    })).toBe(true);
-  });
-
-  it('non-string textContent does not throw and is not done', () => {
-    expect(isDoneEnoughMessage({ primary_category: PRIMARY_CATEGORIES.ASSISTANT, text_content: 123 })).toBe(false);
-    expect(isDoneEnoughMessage({ primary_category: PRIMARY_CATEGORIES.ASSISTANT, text_content: null })).toBe(false);
-  });
-});
-
-describe('messageNormalizer - SUMMARY_HEADING_PATTERN', () => {
-  it.each([
-    ['# SUMMARY', true],
-    ['## SUMMARY', true],
-    ['# BRIEF SUMMARY:', true],
-    ['#SUMMARY', true],            // \s* allows zero spaces
-    ['# summary', true],          // case-insensitive
-    ['## Brief Summary', true],
-    ['prose then\n# SUMMARY\nmore', true],  // multiline: ^ matches line start
-    ['### SUMMARY', false],       // only 1-2 leading # allowed
-    ['not a summary heading', false],
-    ['some # SUMMARY inline', false]        // # must be at line start
-  ])('%j → %s', (text, expected) => {
-    // Fresh-test the regex each time: it carries no global flag so lastIndex is stable.
-    expect(SUMMARY_HEADING_PATTERN.test(text)).toBe(expected);
-  });
-});
 
 describe('messageNormalizer - normalizeMessage routing table (Claude CLI events)', () => {
   // Each row: label, event, { type, primaryCategory, secondaryType }.
@@ -584,10 +508,8 @@ describe('messageNormalizer - shape differences (Claude CLI vs already-normalize
   });
 });
 
-describe('messageNormalizer - requiresUserInput (question detection)', () => {
-  const q = (text) => first({
-    type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] }
-  }).requires_user_input;
+describe('messageNormalizer - detectQuestionsForUser', () => {
+  const q = detectQuestionsForUser;
 
   it('emoji-prefixed question → true', () => {
     expect(q('❓ what should I do?')).toBe(true);

@@ -12,6 +12,7 @@ import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { CodexProvider } from '../fixtures/codexPlugin.js';
+import { rowKind } from '../../../shared/utils/rowKinds.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const AGENT = path.join(here, '..', 'fixtures', 'fake-acp-agent.mjs');
@@ -103,6 +104,9 @@ describe('the fake ACP agent through AcpProviderBase', () => {
     // Usage is a signal, not a message: it reached the session_result and session-activity.
     expect(activity).toEqual([[12000, 200000]]);
     expect(out[13].metadata.usage).toMatchObject({ used: 12000, size: 200000 });
+    // The reply is a message already: the end repeats it, and gets no row (#42).
+    expect(out[13].metadata.repeats_reply).toBe(true);
+    expect(rowKind(out[13])).toBe('none');
   });
 
   test('a permission request is answered (auto-approved today) and the turn goes on', async () => {
