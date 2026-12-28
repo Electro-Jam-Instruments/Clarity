@@ -10802,6 +10802,11 @@ async function idleStopCheck() {
   say('IDLESTOP RESULT: ' + (Object.values(checks).every(Boolean) ? 'PASS' : 'FAIL'))
 }
 
+/** No pictures from an earlier run: they keep their ids and descriptions, which these checks would find. The scratch home only. */
+function forgetPictures() {
+  fs.rmSync(path.join(ROOT, 'home', '.clarity-server', 'pictures', 'acp-lab'), { recursive: true, force: true })
+}
+
 /**
  * PICTURES (#139): a program sends a picture to a session; the agent's reply
  * names a picture file in the project folder. The page shows both, live and
@@ -10814,6 +10819,7 @@ async function idleStopCheck() {
  */
 async function picturesCheck() {
   const PROJECT = ensureAcpProject()
+  forgetPictures()
   const bytes = (rgba) => Buffer.from(rgba, 'base64')
   const SENT = bytes('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==')
   const MADE = bytes('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7')
@@ -10934,6 +10940,7 @@ async function picturesCheck() {
  */
 async function pictureWordsCheck() {
   const PROJECT = ensureAcpProject()
+  forgetPictures()
   const scriptFile = path.join(LOGS, 'fake-acp-picturewords.json')
   const says = (text) => ({ update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } })
   const end = { end: { stopReason: 'end_turn' } }
