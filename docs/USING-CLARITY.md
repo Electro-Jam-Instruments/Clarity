@@ -151,7 +151,7 @@ The session status sits below the prompt box. Press Tab from the prompt box to r
 - the session's state, such as Ready or Working
 - its name
 - any sub-agents running
-- the agent and the model
+- the agent and the model, with its effort if you chose one
 - how full the agent's memory of the conversation, its context, is
 - when it last changed
 

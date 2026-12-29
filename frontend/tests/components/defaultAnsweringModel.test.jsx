@@ -71,7 +71,7 @@ const init = (model) => ({ type: 'system', subtype: 'init', model, tools: ['Read
 const reply = (model, text, more = {}) => ({ type: 'assistant', uuid: `a-${model}-${text}`, message: { role: 'assistant', model, content: [{ type: 'text', text }] }, ...more })
 const messagesOf = (events) => events.flatMap(e => messagesOfEvent(e) || [])
 
-function show({ model = 'default', running = true, events = [] } = {}) {
+function show({ model = 'default', effort = null, running = true, events = [] } = {}) {
   mockCurrentModel = model
   mockUnified = {
     session_id: running ? 'sess-1' : null, joinRunning: jest.fn(), messages: messagesOf(events), isStreaming: false, error: null,
@@ -81,7 +81,7 @@ function show({ model = 'default', running = true, events = [] } = {}) {
     stopSession: jest.fn(), applyLive: jest.fn(), clearError: jest.fn(), clearMessages: jest.fn(),
     checkResumable: jest.fn(async () => false), loadOlder: jest.fn(), registerStreamingAnnouncer: jest.fn(), unregisterStreamingAnnouncer: jest.fn()
   }
-  render(<FluentProvider theme={webLightTheme}><SessionView projectId="office-server:p" sessionType="claude" serverUrl={SERVER} serverConnectionStatus="connected" updateProjectState={() => {}} /></FluentProvider>)
+  render(<FluentProvider theme={webLightTheme}><SessionView projectId="office-server:p" savedEffort={effort} sessionType="claude" serverUrl={SERVER} serverConnectionStatus="connected" updateProjectState={() => {}} /></FluentProvider>)
   return {
     placeholder: mockEditor.placeholder,
     boxName: mockEditor.ariaLabel,
@@ -90,6 +90,22 @@ function show({ model = 'default', running = true, events = [] } = {}) {
     menuAnswering: mockSwitcher.answeringModel
   }
 }
+
+// The effort is in the status when one is chosen (#165), before the context size; the prompt box keeps the model alone.
+test.each([
+  ['opus', 'high', 'Opus 5.5 at high, 1M context'],
+  ['opus', 'xhigh', 'Opus 5.5 at extra high, 1M context'],
+  ['opus', 'ultracode', 'Opus 5.5 at ultracode, 1M context'],
+  ['opus', 'default', 'Opus 5.5, 1M context'],
+  ['opus', null, 'Opus 5.5, 1M context'],
+  ['gpt-9', 'low', 'gpt-9 at low'],
+  ['default', 'high', 'Default, now Sonnet 5.5 at high, 1M context']
+])('the status of %s at effort %s says "%s"', (model, effort, words) => {
+  const said = show({ model, effort, events: model === 'default' ? [init('claude-sonnet-5-5')] : [] })
+  expect(said.statusLine).toBe(words)
+  expect(said.sentence).toBe(`Ready, Claude Code, ${words}, context not reported yet`)
+  expect(said.placeholder).not.toMatch(/ at /)
+})
 
 test("a 'default' session answering with Sonnet 5.5 says so everywhere it names its model", () => {
   const said = show({ events: [init('claude-sonnet-5-5'), reply('claude-sonnet-5-5', 'Done.')] })

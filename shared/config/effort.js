@@ -49,6 +49,15 @@ export function describeModelEffort(modelName, effort) {
   return spoken ? `${name} at ${spoken}` : name
 }
 
+/**
+ * THE SAME PHRASE IN THE SESSION STATUS (#165): the effort goes before the
+ * context size a name ends in (sizedModelName): "Fable 5.2 at high, 1M context".
+ */
+export function statusModelWords(modelName, effort) {
+  const [, name, size] = /^(.*?)(, \S+ context)?$/.exec(modelName)
+  return describeModelEffort(name, effort) + (size || '')
+}
+
 /** Human-friendly label for an effort id. */
 export function getEffortLabel(effort) {
   const e = EFFORT_LEVELS.find(x => x.id === effort)

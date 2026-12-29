@@ -28,6 +28,7 @@ import { ModelSwitcher } from './toolbar/ModelSwitcher'
 import { EffortSwitcher } from './toolbar/EffortSwitcher'
 import { getAgentDisplayName } from '@shared/config/sessionTypes.js'
 import { SessionStatusBar } from './SessionStatusBar.jsx'
+import { statusModelWords } from '../../../shared/config/effort.js'
 import { useLoadState, stillLoading, LOAD_WORDS } from '../services/loadQueue.js'
 import { sessionStateWord } from '../utils/sessionStatus.js'
 import { getModelShortName } from '../services/modelCatalog.js'
@@ -181,8 +182,8 @@ export function SessionUI({
   const resolvedContentId = contentId || `copilot-session-content-${projectId}`
   const resolvedStartingLabel = startingLabel || `Starting ${agentName} session...`
   // THE PROMPT BOX SHOWS AND SAYS THE MODEL (Brett, 2026-10-30: "Opus 5.5 1M
-  // rather than Claude or Grok") - the one it will actually run, the same words
-  // as the status bar - as its grey text and as its spoken name.
+  // rather than Claude or Grok") - the one it will actually run, named as in
+  // the status bar, without the effort - as its grey text and as its spoken name.
   const modelWords = currentModel ? getModelShortName(currentModel, serverUrl, answeringModel) : null
   const resolvedPlaceholder = hasError
     ? 'Project configuration error - cannot send messages'
@@ -381,11 +382,11 @@ export function SessionUI({
         {/* A row too narrow for both (200% zoom: "Ready" was cut to "Re",
             Brett 2026-10-31) puts the toolbar on its own line below the status
             rather than cutting the status. */}
-        <div className="session-action-row" style={{ flex: '0 0 auto', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', marginBottom: tokens.spacingVerticalMNudge, padding: `0 ${tokens.spacingHorizontalMNudge}`, columnGap: tokens.spacingHorizontalM, rowGap: tokens.spacingVerticalXS }}>
+        <div className="session-action-row" style={{ flex: '0 0 auto', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', marginBottom: tokens.spacingVerticalXXS, padding: `0 ${tokens.spacingHorizontalMNudge}`, columnGap: tokens.spacingHorizontalM, rowGap: tokens.spacingVerticalXS }}>
           {/* THE SESSION STATUS: steady, its own stop; Ctrl+Alt+I reads it. */}
           <SessionStatusBar
             agentName={agentName}
-            modelName={modelWords}
+            modelName={modelWords && statusModelWords(modelWords, currentEffort)}
             state={refusedHere ? serverRefusal.word : inUseThere ? inUseState(inUseThere) : sessionStateWord({ lifecycle, isBusy, isCompacting, isConnected, connectionStatus, connectionError, sessionError })}
             usage={usage}
             subAgents={subAgents}

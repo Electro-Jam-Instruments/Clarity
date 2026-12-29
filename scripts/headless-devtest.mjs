@@ -4269,6 +4269,8 @@ async function actionRowCheck() {
       const w = (e) => e.getBoundingClientRect().width, css = getComputedStyle(row)
       const word = slot.querySelector('.fui-Text'), h = (e) => Math.round(e.getBoundingClientRect().height)
       done(JSON.stringify({ word: word.innerText.trim(), cut: word.scrollWidth > word.clientWidth + 1, wrapped: bar.getBoundingClientRect().top > status.getBoundingClientRect().bottom - 1,
+        over: Math.round(Math.min(...[...bar.querySelectorAll('button')].map(b => b.getBoundingClientRect().top)) - v.querySelector('[contenteditable=true]').getBoundingClientRect().bottom),
+        under: Math.round(innerHeight - Math.max(...[...bar.querySelectorAll('button')].map(b => b.getBoundingClientRect().bottom))),
         room: Math.round(row.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)), gap: parseFloat(css.columnGap),
         status: Math.round(w(status)), buttons: Math.round(w(bar)), statusHeight: h(status), buttonsHeight: h(bar), em: parseFloat(getComputedStyle(status).fontSize) }))
     })))`))
@@ -4282,8 +4284,10 @@ async function actionRowCheck() {
   for (const [name, width, height, zoom] of [['100', 1280, 900, 1], ['200', 640, 450, 2], ['300', 427, 300, 3], ['reported', 952, 600, 2]]) {
     const r = await at(width, height, zoom)
     await picture(name)
-    say(`  ${name}: ${good(r) ? 'good' : 'BAD'} ${JSON.stringify(r)}`)
-    pass = pass && good(r)
+    // The space over and under the row is equal (#165).
+    const even = r.wrapped || Math.abs(r.over - r.under) <= 1
+    say(`  ${name}: ${good(r) && even ? 'good' : 'BAD'} ${JSON.stringify(r)}`)
+    pass = pass && good(r) && even
   }
   // THE SMALLEST WINDOWS WINDOWS MAKES, in effective pixels (Brett, 2026-12-25):
   // 502 by 360 and 360 by 502 - as the page, and as the whole window, with about
