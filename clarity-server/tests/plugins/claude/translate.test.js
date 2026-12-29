@@ -65,16 +65,19 @@ test('a model launched at a chosen size has it from the first reply', () => {
     expect(t.take(reply(100)).usage).toEqual({ used: 100, size: 1000000 });
 });
 
-test('the background tasks: the running sub-agents, never a row; awaited ones and shell tasks are not counted', () => {
+test('the background tasks: never a row; the sub-agents by name, and how many run in all, commands too; awaited ones are not counted', () => {
     const t = createTranslator();
     const out = t.take({ type: 'system', subtype: 'background_tasks_changed', tasks: [
         { task_id: 'a1', subtype: 'x', subagent_type: 'Explore', description: 'Look' },
         { task_id: 'a2', subagent_type: 'Plan', awaited: true },
-        { task_id: 'b1', description: 'npm test' },
+        { task_id: 'b1', task_type: 'local_bash', description: 'npm test' },
+        { task_id: 'm1', subagent_type: 'main-session' },
     ] });
     expect(out.messages).toEqual([]);
     expect(out.agents).toEqual([{ key: 'a1', name: 'Explore' }]);
+    expect(out.running).toBe(2);   // the agent and the command
     expect(runningAgents(null)).toEqual([]);
+    expect(t.take({ type: 'system', subtype: 'background_tasks_changed', tasks: [] })).toMatchObject({ agents: [], running: 0 });
 });
 
 test('a control response is not a row', () => {

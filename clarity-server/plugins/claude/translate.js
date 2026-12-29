@@ -30,10 +30,14 @@ const isProgress = (event) => event.type === 'tool_progress' || event.type === '
 /** The messages an event makes, never null. */
 export const messagesOf = (event) => messagesOfEvent(event) || [];
 
-/** The running sub-agents in a background_tasks_changed list: [{ key, name }]. */
+/** What runs in the background, from a background_tasks_changed list: sub-agents, commands and monitors. */
+const runningTasks = (tasks) => (Array.isArray(tasks) ? tasks : [])
+    .filter(t => t && t.task_id && !t.awaited && t.subagent_type !== 'main-session');
+
+/** The sub-agents among them: [{ key, name }]. */
 export function runningAgents(tasks) {
-    return (Array.isArray(tasks) ? tasks : [])
-        .filter(t => t && t.task_id && !t.awaited && t.subagent_type && t.subagent_type !== 'main-session')
+    return runningTasks(tasks)
+        .filter(t => t.subagent_type)
         .map(t => ({ key: String(t.task_id), name: t.subagent_type || t.description || 'sub-agent' }));
 }
 
@@ -41,11 +45,12 @@ export function runningAgents(tasks) {
  * One session's translator.
  * @param {{ model?: string|null, effort?: string|null, describeModel?: (id: string) => string|null }} launch
  * @returns {{ take: (event: Object) => Object }}
- *   take(event) → { messages, usage?, agents?, init?, result?, control? }
+ *   take(event) → { messages, usage?, agents?, running?, init?, result?, control? }
  *   changed({ model?, effort? }): a live change, said from the next init on
  *   - messages: the rows to show now
  *   - usage: { used, size } when the context use changed
  *   - agents: the running sub-agents, when background_tasks_changed said so
+ *   - running: how many background tasks run in all, commands too; said with agents
  *   - compacting: true as a compaction starts, false as it ends
  *   - init: the event, when a turn starts (system/init)
  *   - result: the event, when the main conversation's turn ends
@@ -92,7 +97,7 @@ export function createTranslator({ model = null, effort = null, describeModel = 
         if (!event || typeof event !== 'object') return { messages: [] };
         if (event.type === 'control_response') return { messages: [], control: event };
         if (event.type === 'system' && event.subtype === 'background_tasks_changed') {
-            return { messages: [], agents: runningAgents(event.tasks) };
+            return { messages: [], agents: runningAgents(event.tasks), running: runningTasks(event.tasks).length };
         }
         if (isProgress(event)) {
             progress += 1;

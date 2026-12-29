@@ -413,9 +413,12 @@ function realTurn(msg, steps) {
   }
   // BG_AGENT: the turn ends while a background sub-agent works on; when it
   // finishes, a turn of the CLI's own takes its answer in (FAKE_CLI_BG_MS later).
-  if (text.includes('BG_AGENT')) {
-    const agent = { task_id: 'agent1', task_type: 'local_agent', subagent_type: 'general-purpose', description: 'Check the files' }
-    emit({ type: 'system', subtype: 'background_tasks_changed', tasks: [agent] })
+  // BG_COMMAND: the same with a background command (#167).
+  if (/BG_(AGENT|COMMAND)/.test(text)) {
+    const task = text.includes('BG_AGENT')
+      ? { task_id: 'agent1', task_type: 'local_agent', subagent_type: 'general-purpose', description: 'Check the files' }
+      : { task_id: 'agent1', task_type: 'local_bash', description: 'npm test' }
+    emit({ type: 'system', subtype: 'background_tasks_changed', tasks: [task] })
     emit({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Started a background agent.' }] }, session_id: conversationId })
     emit({ type: 'result', subtype: 'success', is_error: false, result: 'Started a background agent.', session_id: conversationId })
     setTimeout(() => {

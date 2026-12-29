@@ -192,6 +192,24 @@ describe('Claude Code sessions', () => {
         delete process.env.FAKE_CLI_BG_MS;
     });
 
+    test.each([['BG_AGENT', 1], ['BG_COMMAND', 0]])('each end says whether background work still runs, and whether Claude started the turn itself (#167): %s', async (word, agents) => {
+        process.env.FAKE_CLI_BG_MS = '200';
+        const sid = id();
+        await provider.startSession(sid, workingDir, { project_id: 'notes' });
+        const ends = () => rows().filter(m => m.secondary_type === 'session_result').map(m => m.metadata);
+        await provider.sendPrompt(sid, `${word} please`);
+        expect(ends()[0]).toMatchObject({ background_running: 1 });
+        expect(ends()[0].self_started).toBeUndefined();
+        expect(seen['session-tasks']?.at(-1)?.agents ?? 0).toBe(agents);   // a command is not a sub-agent
+        await waitFor(() => ends().length === 2, 5000, 'the own turn\'s end');
+        expect(ends()[1]).toMatchObject({ self_started: true });
+        expect(ends()[1].background_running).toBeUndefined();
+        // Played back to a page that joins later, they say the same.
+        const kept = provider.getEventBuffer(sid).filter(m => m.secondary_type === 'session_result');
+        expect(kept.map(m => m.metadata.background_running)).toEqual([1, undefined]);
+        delete process.env.FAKE_CLI_BG_MS;
+    });
+
     test('a failed turn is said as a failed turn, in Claude\'s words, and the session lives on', async () => {
         const sid = id();
         await provider.startSession(sid, workingDir, { project_id: 'notes' });

@@ -29,6 +29,10 @@
  * at 49 s and another result at 52 s). It is said as working, and its result
  * row is shown, as it always was. A message sent during it is written when it
  * ends, so each result is matched to its own turn.
+ *
+ * EACH END SAYS IF IT MAY NOT BE THE LAST (#167): self_started when Claude began
+ * the turn, background_running with how many tasks still run. A background task
+ * that finishes starts another turn, with another answer.
  */
 
 import { EventEmitter } from 'events';
@@ -68,6 +72,7 @@ export default class ClaudeClient extends EventEmitter {
         this.conversationId = null;
         this.pending = null;        // the turn we asked for: { resolve, reject }
         this.ownTurn = false;       // a turn Claude started itself is running
+        this.backgroundRunning = 0; // sub-agents, commands and monitors running now
         this.waitingWrite = null;   // a message held until Claude's own turn ends
         this.cancelled = false;
         this.agents = new Map();    // running sub-agents: key → name
@@ -283,7 +288,10 @@ export default class ClaudeClient extends EventEmitter {
         }
 
         const out = this.translator.take(event);
-        if (out.agents) this._noteAgents(out.agents);
+        if (out.agents) {
+            this._noteAgents(out.agents);
+            this.backgroundRunning = out.running;
+        }
         // The model this turn runs, in Claude's own words: the toolbar names it (#87).
         if (out.init && !this.replaying) this.session?.modelRunning?.(out.init.model);
         if (out.init && !this.pending && !this.ownTurn) {
@@ -297,10 +305,11 @@ export default class ClaudeClient extends EventEmitter {
     }
 
     _onResult(result) {
+        const background = this.backgroundRunning ? { background_running: this.backgroundRunning } : {};
         if (this.ownTurn) {
             // Claude's own turn: its result row is shown, as it always was.
             this.ownTurn = false;
-            this.emit('messages', messagesOf(result));
+            this.emit('messages', messagesOf(result).map(m => ({ ...m, metadata: { ...m.metadata, self_started: true, ...background } })));
             this.session?.endTurn();
             this.session?.working(false);
             if (this.waitingWrite) {
@@ -324,7 +333,7 @@ export default class ClaudeClient extends EventEmitter {
                 _meta: {
                     clarity: {
                         summary: row?.text_content,
-                        metadata: { cost: result.total_cost_usd, duration_ms: result.duration_ms, num_turns: result.num_turns }
+                        metadata: { cost: result.total_cost_usd, duration_ms: result.duration_ms, num_turns: result.num_turns, ...background }
                     }
                 }
             });

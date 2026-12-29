@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **A program can tell whether a Claude Code answer may not be the last.** The end of each turn says how many background tasks still run, and whether Claude Code started the turn by itself. (Issue #167.)
+
 ### Changed
 - **An answer is in the message list once, with every agent.** The row that ended each turn repeated it word for word. That row now appears only when it says something else, such as "Stopped". You still hear "Completed", and the answer still goes into the prompt box. (Issue #42.)
 - **Sessions are ready sooner on a slow connection:** what the server sends is now compressed. In a test with 8 running sessions, all were ready in 5.6 seconds instead of 8.6. (Issue #130.)
