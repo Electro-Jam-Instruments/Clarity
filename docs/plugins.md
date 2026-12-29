@@ -59,6 +59,7 @@ export default {
 - **queryModels(ctx, opts):** optional. Returns `{ models, default_model, efforts, meta }` for the model menu, or `null` for an agent with no model choice. `models` is a list of model id strings.
 - **detect(ctx, { reachable }):** optional. Returns `{ state, detail }`, where `state` is one of `ctx.agentProbe.READY`, `MISSING` or `UNAUTHENTICATED`.
 - **programs(ctx):** optional. Returns `[{ name, label, path, found_by, version }]` for the About page.
+- **usage(ctx, { cwd, from, to }):** optional. The tokens the agent used in the folder `cwd` from the time `from` until `to`, both a `Date`. Returns a list with one entry per reply, call or turn: `{ model, effort, sub_agent, input_tokens, cache_read_tokens, cache_write_tokens, output_tokens }`. `input_tokens` leaves out the cached ones. Leave out what the agent doesn't record. Never return any words of a conversation.
 - **launchOptions:** optional. Which of the shared launch settings the plugin's sessions are given: `context`, `agent`, `alwaysApprove`, `sandbox`.
 - **dispose(ctx):** optional. Releases what the plugin holds when it is unloaded.
 
@@ -67,7 +68,7 @@ export default {
 Every member is stable within plugin API 2 unless it says otherwise. New members may be added. None are removed or changed within a major version.
 
 - **apiVersion:** the major plugin API version, 2.
-- **features:** the host features this Clarity has: `queryModels`, `detect`, `programs`, `launchOptions`, `pluginSettings`, `dispose`, `projectSettings`, `capabilities`, `questions`, `spawnAgent`, `clientMessages`, `ownConversation`. Only ever added to.
+- **features:** the host features this Clarity has: `queryModels`, `detect`, `programs`, `launchOptions`, `pluginSettings`, `dispose`, `projectSettings`, `capabilities`, `questions`, `spawnAgent`, `clientMessages`, `ownConversation`, `usage`. Only ever added to.
 - **ACPClient:** Clarity's ACP client over a child process's standard input and output. `new ctx.ACPClient({ command, commandArgs, promptTimeoutMs })`.
 - **resolveCommand(options, defaultCommand):** the command to run, from the project's `command` setting. Returns `{ command, prefixArgs }`.
 - **applyModel(client, opened, model, { session_id, log }):** sets a model after the session opens. Returns `{ running_model, model_refused }`. Never throws.

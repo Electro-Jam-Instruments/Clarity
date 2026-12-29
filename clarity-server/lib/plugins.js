@@ -16,6 +16,7 @@
  *     queryModels(ctx) { ... },       // optional → { models, default_model, efforts, meta }
  *     detect(ctx, { reachable }) {...}// optional → { state: ctx.agentProbe.READY|..., detail }
  *     programs(ctx) { ... },          // optional → [{ name, label, path, found_by, version? }]
+ *     usage(ctx, { cwd, from, to }) { ... }, // optional → the tokens used, one entry per reply (lib/tokenUsage.js)
  *     launchOptions: ['context'],     // optional: which of LAUNCH_OPTIONS its sessions are given
  *     dispose(ctx) { ... },           // optional: release what the plugin holds, when it is unloaded
  *   };
@@ -80,7 +81,7 @@ import { BUILTIN_PLUGINS } from '../../shared/config/builtinPlugins.js';
 /** The major plugin API version. */
 export const PLUGIN_API_VERSION = 2;
 /** What this Clarity offers within that major; only ever added to. */
-export const PLUGIN_FEATURES = Object.freeze(['queryModels', 'detect', 'programs', 'launchOptions', 'pluginSettings', 'dispose', 'projectSettings', 'capabilities', 'questions', 'spawnAgent', 'clientMessages', 'ownConversation']);
+export const PLUGIN_FEATURES = Object.freeze(['queryModels', 'detect', 'programs', 'launchOptions', 'pluginSettings', 'dispose', 'projectSettings', 'capabilities', 'questions', 'spawnAgent', 'clientMessages', 'ownConversation', 'usage']);
 /** The operator's opt-in for plugin paths inside the projects root. */
 export const ALLOW_IN_PROJECTS_ROOT = 'CLARITY_ALLOW_PLUGINS_IN_PROJECTS_ROOT';
 
@@ -222,7 +223,7 @@ export function manifestProblem(m) {
     if (typeof m.id !== 'string' || !/^[a-z][a-z0-9-]{1,31}$/.test(m.id)) return `its id ${JSON.stringify(m.id)} is not 2-32 lower-case letters, digits or dashes`;
     if ((m.transport ?? 'acp') !== 'acp') return `transport "${m.transport}" is not open to plugins (only "acp")`;
     if (typeof m.createConnector !== 'function') return 'it has no createConnector(ctx)';
-    for (const hook of ['queryModels', 'detect', 'programs', 'dispose']) {
+    for (const hook of ['queryModels', 'detect', 'programs', 'usage', 'dispose']) {
         if (m[hook] !== undefined && typeof m[hook] !== 'function') return `${hook} is not a function`;
     }
     if (m.launchOptions !== undefined && !(Array.isArray(m.launchOptions) && m.launchOptions.every(o => LAUNCH_OPTIONS.includes(o)))) {
@@ -529,6 +530,18 @@ export function pluginDetectors() {
     return [...loaded]
         .filter(([, { manifest }]) => manifest.detect)
         .map(([id, { manifest }]) => ({ id, detect: (info = { reachable: false }) => callHook(id, manifest, 'detect', [info]) }));
+}
+
+/**
+ * What an agent used in a folder between two times: its plugin's usage()
+ * entries (lib/tokenUsage.js), or null when the plugin does not say.
+ */
+export async function pluginUsage(id, { cwd, from, to }) {
+    const manifest = loaded.get(id)?.manifest;
+    if (!manifest?.usage) return null;
+    const entries = await callHook(id, manifest, 'usage', [{ cwd, from, to }]);
+    if (!Array.isArray(entries)) throw new Error(`"${id}" usage() did not return a list`);
+    return entries;
 }
 
 /**

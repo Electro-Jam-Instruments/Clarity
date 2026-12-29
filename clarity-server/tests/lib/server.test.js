@@ -46,6 +46,7 @@ function makeFakeIo() {
 // --- module boundary mocks (no real child process, no real socket server) ---
 // Every agent is a shipped plugin (lib/plugins.js): their providers come from the loader.
 jest.unstable_mockModule('../../lib/plugins.js', () => ({
+    pluginUsage: jest.fn(async () => null),
     loadPlugins: jest.fn(async () => ['claude', 'copilot', 'codex', 'grok']),
     createPluginProviders: jest.fn(() => ({
         claude: { stopAll: claudeStopAll, on: jest.fn() },
@@ -163,6 +164,10 @@ describe('lib/server.js in-process lifecycle', () => {
 
         // The model catalog's live layer runs at start, without waiting for a client.
         expect(whenLiveQueriesSettledMock).toHaveBeenCalled();
+
+        // The usage call is there (#171): its own answer, not the page's.
+        const used = await fetch(`http://127.0.0.1:${serverMod.server.address().port}/api/projects/none/usage`);
+        expect(await used.json()).toMatchObject({ error: 'not_found' });
 
         await stopServer();
 

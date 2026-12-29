@@ -11,6 +11,7 @@
 import ClaudeClient from './ClaudeClient.js';
 import { findClaudeCli } from './cli.js';
 import { latestConversation, transcriptFile } from './transcripts.js';
+import { claudeUsage } from './usage.js';
 import { queryClaudeModels } from '../../lib/modelCatalog/liveQuery.js';
 
 export function defineClaudeConnector(ctx) {
@@ -125,6 +126,8 @@ export default {
             return { state: ok ? READY : UNAUTHENTICATED, detail: 'auth status could not be read' };
         }
     },
+
+    usage: (_ctx, range) => claudeUsage(range),
 
     programs() {
         return [{ name: 'claude', label: 'Claude Code', path: findClaudeCli(), found_by: process.env.CLAUDE_CMD_PATH ? 'CLAUDE_CMD_PATH' : "Claude's install locations" }];

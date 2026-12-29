@@ -14,6 +14,7 @@
 import os from 'os';
 import path from 'path';
 import { defineCopilotConnector } from './CopilotProvider.js';
+import { copilotUsage } from './usage.js';
 
 const COMMAND = 'copilot';
 
@@ -61,6 +62,8 @@ export default {
     },
 
     /** The program a Copilot session runs; core asks it for its version. */
+    usage: (_ctx, range) => copilotUsage(range),
+
     async programs(ctx) {
         return [{ name: COMMAND, label: 'GitHub Copilot CLI', path: await ctx.onPath(COMMAND), found_by: 'PATH' }];
     },

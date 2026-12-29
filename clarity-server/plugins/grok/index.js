@@ -9,6 +9,7 @@
  */
 
 import { defineGrokConnector } from './GrokProvider.js';
+import { grokUsage } from './usage.js';
 import { resolveGrokCommand, withGrokBinOnPath } from './grokCommand.js';
 import { queryGrokModels } from './models.js';
 
@@ -50,6 +51,8 @@ export default {
     },
 
     /** The program a Grok session runs, found the way a session finds it; core asks it for its version. */
+    usage: (_ctx, range) => grokUsage(range),
+
     async programs(ctx) {
         const command = resolveGrokCommand();
         return [command === 'grok'

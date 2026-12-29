@@ -11,6 +11,7 @@
 import path from 'path';
 import fs from 'fs';
 import { defineCodexConnector } from './CodexProvider.js';
+import { codexUsage } from './usage.js';
 
 const COMMAND = 'codex-acp';
 
@@ -82,6 +83,8 @@ export default {
      * The program a Codex session runs, for GET /api/agents/in-use and the
      * agents' updater. The bridge carries its own Codex, so both versions count.
      */
+    usage: (_ctx, range) => codexUsage(range),
+
     async programs(ctx) {
         const found = await ctx.onPath(COMMAND);
         let version = null;

@@ -33,6 +33,7 @@ import { createSessionControlRouter } from './routes/sessionControl.js';
 import { createJoinRouter } from './routes/joins.js';
 import { initJoins } from './joins.js';
 import activityRouter from './routes/activity.js';
+import usageRouter from './routes/usage.js';
 import { createFrontendRouter, createLocalhostRedirect } from './frontendStatic.js';
 import kokoroVoiceRouter, { createKokoroAddonStatic } from './routes/kokoroVoice.js';
 import { setKokoroBroadcaster, kokoroStatus, fetchIfWantedAtStart } from './kokoroAddon.js';
@@ -172,6 +173,7 @@ function createApp(config) {
     app.use(kokoroVoiceRouter); // the Kokoro voice add-on: its state, and fetching it
     app.use(activityRouter);    // is it quiet? which sessions are working (GET /api/activity)
     app.use(projectsRouter);
+    app.use(usageRouter);       // the tokens a project used between two times
     app.use(picturesRouter);    // the pictures of a conversation, by the address its message gives
     app.use(modelsRouter);
     app.use(agentsRouter);

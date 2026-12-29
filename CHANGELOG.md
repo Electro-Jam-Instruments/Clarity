@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 - **A program can tell whether a Claude Code answer may not be the last.** The end of each turn says how many background tasks still run, and whether Claude Code started the turn by itself. (Issue #167.)
+- **A program can ask how many tokens a project used between two times,** for each model and effort, with sub-agents apart. (Issue #171.)
 
 ### Changed
 - **The session status says the effort you chose:** "Fable 5.2 at high, 1M context". On Default it says the model alone, as before. The space over and under the status and buttons is now equal. (Issue #165.)

@@ -195,6 +195,27 @@ The answer: `{ ok, quiet, app_in_use, clients, checked_at, sessions, processes, 
 - `clients`: the apps connected now.
 - `app_in_use`: someone has the app open and in view.
 
+### GET /api/projects/:project_id/usage
+
+The tokens a project's sessions used between two times. Read-only. Needs a key on a locked server.
+
+`?from=2026-01-31T09:00:00Z&to=2026-01-31T10:00:00Z`. Leave out `to` for until now.
+
+The answer: `{ success, project_id, agent, from, to, main, sub_agents }`. `main` is the sessions themselves and `sub_agents` is the agents they started. Each is a list with one entry per model and effort:
+
+- `model` and `effort`. `effort` is `null` when it is not known.
+- `input_tokens`: sent to the model and not from the cache.
+- `cache_read_tokens`, `cache_write_tokens` and `output_tokens`.
+
+A count is `null` when the agent doesn't record it. It is never 0 for that reason. `main` and `sub_agents` are `null` when the agent's plugin can't say.
+
+The counts come from the records the agent keeps on that computer. A conversation the agent has deleted is not in them. It counts everything the project's agent did in the project's folder, also outside Clarity.
+
+- **Claude Code:** each reply counts by its own time.
+- **Codex:** each call to the model counts by its own time.
+- **Grok:** a turn counts whole, by the time it ended.
+- **Copilot:** older sessions have only `output_tokens`. Sub-agents are counted in `main`.
+
 ## Projects
 
 A project is a folder the server can run an agent in. Projects are listed in `projects.json`. See [projects.json](../PROJECTS_JSON.md).
