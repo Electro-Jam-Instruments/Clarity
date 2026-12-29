@@ -4,11 +4,11 @@
 // home-server from its own page; then a "Use this browser" pairing on laptop.
 // Afterwards all four must hold the same members and the same devices, in every
 // order and with members away and back, and a page on office-server is accepted by
-// home-server. Run with fixed seeds and one new seed each run (printed).
+// home-server. Run with fixed seeds.
 
 import { makeNet } from './simNet.js';
 
-const SEEDS = [1, 2, 3, 7, 11, 42, 99, 1234, Date.now() % 100000];
+const SEEDS = [1, 2, 3, 7, 11, 42, 99, 1234];
 const ALL = ['home', 'laptop', 'mini', 'studio'];
 
 async function rc9(seed, { off = null, twice = false, order = null } = {}) {

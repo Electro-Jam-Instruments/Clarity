@@ -1,20 +1,20 @@
-// THE PROPERTIES, OVER RANDOM HONEST HISTORIES (the design's "Test plan",
+// THE PROPERTIES, OVER MADE-UP HONEST HISTORIES (the design's "Test plan",
 // properties 1, 2, 3, 4, 7, 13 and 14). Joins approved by any member, pairings
 // and unpairings anywhere, servers going off and coming back, removals one
 // after another with members away, Approve on away rows - delivered in an
-// order drawn from the seed. A fixed list of seeds, plus one new seed per run,
-// printed when it fails. With `comeBack`, members also Leave, and a server that
+// order drawn from the seed. A fixed list of seeds: the same every run, so a
+// failure is always from the change being checked. The histories of real use are
+// in everyday.test.js. With `comeBack`, members also Leave, and a server that
 // left or was removed joins again by Join (rc26: none of the first histories did,
 // so a server let back in was never in a fresh set after it).
 
 import { makeNet, rng } from './simNet.js';
 
-const RUN_SEED = Date.now() % 1000000;
 // 18645: a member lost inside one set (rc15, item 0). 928978: Approve pressed on two members at once (review).
 // 844386 ... 2420267: a server that was away pressed Remove and wrote a rival to the body it heard in round 1.
-const SEEDS = [101, 202, 303, 404, 505, 606, 18645, 928978, 844386, 1184903, 1295769, 1778828, 1810504, 1818423, 2420267, RUN_SEED];
+const SEEDS = [101, 202, 303, 404, 505, 606, 18645, 928978, 844386, 1184903, 1295769, 1778828, 1810504, 1818423, 2420267];
 const IDS = ['home', 'laptop', 'mini', 'studio', 'tower'];
-// Come back (rc26): 1-12, and 31 79 111 155 287, each a case the fix had to cover. No seed per run: of seeds 1-600,
+// Come back (rc26): 1-12, and 31 79 111 155 287, each a case the fix had to cover. Of seeds 1-600,
 // 12 still fail (32 84 189 242 316 408 466 543 568 576 593 599; open, all but 316 failing before this fix too). Those
 // traced are a server off for a while that then removes, or is approved, on an old record; 316 is the case of a
 // server let in while a member was off is left out and one Join on its page repairs it (hostile.test.js).
@@ -102,7 +102,7 @@ async function history(seed, { comeBack = false } = {}) {
     return { net, removed, left, shrinks };
 }
 
-describe('random honest histories', () => {
+describe('made-up honest histories', () => {
     const cases = [...SEEDS.map(seed => [seed, false]), ...COME_BACK.map(seed => [seed, true])];
     test.each(cases)('properties hold (seed %i, leave and come back: %s)', async (seed, comeBack) => {
         const { net, removed, left, shrinks } = await history(seed, { comeBack });
