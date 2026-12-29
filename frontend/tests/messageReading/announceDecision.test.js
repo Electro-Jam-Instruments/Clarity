@@ -270,6 +270,19 @@ describe('root ↔ copilot parity (same behavior today)', () => {
     expect(d.lastAssistantNormalized).toBeNull()
   })
 
+  test('a turn that ends while background work still runs says so in place of "Completed" (#167)', () => {
+    const end = (metadata, over) => decideAnnouncement({ ...FIXTURES.session_result, metadata }, ctx('root', over))
+    expect(end({ background_running: 2 }).announcement).toMatch(/[.!?] Answered, 2 still running$/)
+    expect(end({ background_running: 1, self_started: true }).announcement).toMatch(/ Answered, 1 still running$/)
+    expect(end({ self_started: true }).announcement).toMatch(/ Completed$/)
+    // The reply was just heard: only the end is said.
+    const heard = { lastAssistantNormalized: normalizeForSessionCompleteComparison(FIXTURES.session_result.text_content), lastAssistantRoute: end({}).route }
+    expect(end({ background_running: 2 }, heard).announcement).toBe('Answered, 2 still running')
+    // Stopped stays Stopped, and the answer goes into the prompt box as before.
+    expect(end({ background_running: 2, interrupted: true }).announcement).toBe('Stopped')
+    expect(end({ background_running: 2 }).appendText).toBe(FIXTURES.session_result.text_content)
+  })
+
   test.each(['root', 'copilot'])('%s: session_result fills the prompt box (desktop)', (variant) => {
     const d = decideAnnouncement(FIXTURES.session_result, ctx(variant))
     expect(d.appendToPrompt).toBe(true)

@@ -236,6 +236,8 @@ The agent's replies and errors are always shown, so they're always read.
 
 The agent's reply is read as it comes in, and when it's done you hear "Completed". If you stopped the agent, you hear "Stopped" instead.
 
+A Claude Code agent can answer while work it started, such as a test run or a sub-agent, still runs. Then you hear "Answered, 2 still running" instead, with the number that still run. When a piece of that work ends, the agent can answer again.
+
 If something goes wrong in the session, such as an error from the agent, you hear the error once, as it happens. The session's row in the list also starts with "Error", followed by the reason, so you can find it again later.
 
 ### Sub-agents

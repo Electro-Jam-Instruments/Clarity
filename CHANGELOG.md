@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **A program can ask how many tokens a project used between two times,** for each model and effort, with sub-agents apart. (Issue #171.)
 
 ### Changed
+- **You hear when a Claude Code answer may not be the last:** "Answered, 2 still running" in place of "Completed", while work it started still runs in the background. (Issue #167.)
 - **The session status says the effort you chose:** "Fable 5.2 at high, 1M context". On Default it says the model alone, as before. The space over and under the status and buttons is now equal. (Issue #165.)
 - **An answer is in the message list once, with every agent.** The row that ended each turn repeated it word for word. That row now appears only when it says something else, such as "Stopped". You still hear "Completed", and the answer still goes into the prompt box. (Issue #42.)
 - **Sessions are ready sooner on a slow connection:** what the server sends is now compressed. In a test with 8 running sessions, all were ready in 5.6 seconds instead of 8.6. (Issue #130.)

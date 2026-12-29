@@ -976,6 +976,30 @@
       "approved_by": "Brett",
       "date": "2026-12-28",
       "note": "Brett 2026-12-21: \"yes, do 70\" - the show buttons are per session (#70, his decision); a new session starts as today: tool calls hidden, thinking and sub-agents shown (the same removal as 3e893310422f; the lines around it changed)"
+    },
+    {
+      "id": "9f792cf2313d",
+      "file": "frontend/src/reading/announceDecision.js",
+      "summary": "what is said: frontend/src/reading/announceDecision.js line 85: now \"endOfTurnWords,\"",
+      "approved_by": "Brett",
+      "date": "2026-12-29",
+      "note": "Brett 2026-12-29: \"yes and yes\", to the words \"Answered, 2 still running\" while background work still runs, and to merging them (#167)"
+    },
+    {
+      "id": "74536f4e16e6",
+      "file": "frontend/src/reading/announceDecision.js",
+      "summary": "what is said: frontend/src/reading/announceDecision.js line 377: now \"announcement = buildSessionCompleteAnnouncement(text, isDuplicate ? lastAssistant : null, endOfTu...\", was \"announcement = buildSessionCompleteAnnouncement(text, isDuplicate ? lastAssistant : null)\"",
+      "approved_by": "Brett",
+      "date": "2026-12-29",
+      "note": "Brett 2026-12-29: \"yes and yes\", to the words \"Answered, 2 still running\" while background work still runs, and to merging them (#167)"
+    },
+    {
+      "id": "1ce1cebdede9",
+      "file": "frontend/src/utils/sessionCompleteUi.js",
+      "summary": "the wording: frontend/src/utils/sessionCompleteUi.js line 44: now \"return running > 0 ? `Answered, ${running} still running` : 'Completed'\"",
+      "approved_by": "Brett",
+      "date": "2026-12-29",
+      "note": "Brett 2026-12-29: \"yes and yes\", to the words \"Answered, 2 still running\" while background work still runs, and to merging them (#167)"
     }
   ]
 }

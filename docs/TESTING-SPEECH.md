@@ -42,7 +42,7 @@ What must be said:
 - "sending" first, when a message is sent.
 - "sent" for each message, for an ACP agent only.
 - The reply, including its last sentence.
-- "Completed" once at the end of each turn that finishes. It is never said after Stop or an error.
+- "Completed" once at the end of each turn that finishes. While Claude Code still has work in the background, "Answered, 2 still running" is said in its place, with the number. Neither is ever said after Stop or an error.
 - "queued" when a message is sent during a reply.
 - "Stopping" and then "Stopped" for Stop.
 - The error, once.

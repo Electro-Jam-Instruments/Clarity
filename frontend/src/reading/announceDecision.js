@@ -82,6 +82,7 @@ import { applyReadingMode } from '../../../shared/utils/readingModeHelper.js'
 import {
   normalizeForSessionCompleteComparison,
   buildSessionCompleteAnnouncement,
+  endOfTurnWords,
   shouldCopySessionCompleteToPrompt,
   getSessionCompletePromptBody
 } from '../utils/sessionCompleteUi.js'
@@ -346,7 +347,8 @@ export function decideAnnouncement(message, ctx = {}) {
         lastAssistantRoute = audibleRouteFor(route, voiceCategory, ctx)
       }
 
-      // session_result: check for duplicate, always append "Completed".
+      // session_result: check for duplicate, always append "Completed" (or
+      // what still runs in the background: endOfTurnWords).
       // buildSessionCompleteAnnouncement trims and falls back to a bare
       // 'Completed' for an empty summary (resolved drift).
       // CORRECTION (2026-07): the collapse requires the body to have been
@@ -372,7 +374,7 @@ export function decideAnnouncement(message, ctx = {}) {
       } else if (isSessionResult) {
         const isDuplicate = !!lastAssistant && lastAssistant === normalizedContent &&
           !!ctx.lastAssistantRoute && ctx.lastAssistantRoute === route
-        announcement = buildSessionCompleteAnnouncement(text, isDuplicate ? lastAssistant : null)
+        announcement = buildSessionCompleteAnnouncement(text, isDuplicate ? lastAssistant : null, endOfTurnWords(message))
         lastAssistant = null // Clear after checking
         lastAssistantRoute = null
 

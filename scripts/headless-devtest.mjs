@@ -9704,12 +9704,22 @@ async function defaultEffortCheck() {
   const launches = () => launchLines(fs.readFileSync(path.join(LOGS, 'server.log'), 'utf-8')).length
   const page = await startEdge()
   await page.send('Page.enable')
+  // In use, as by a person: a reply is then said by the screen reader, not the background voice.
+  await page.send('Emulation.setFocusEmulationEnabled', { enabled: true })
   await page.send('Page.navigate', { url: 'http://localhost:5174/' })
   await until(() => page.evaluate(`(() => { const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && e.innerText && e.innerText.trim() === 'Crash Lab'); if (el) el.click(); return !!document.querySelector('.project-view.session-visible [data-testid=session-status]') })()`), 30000, 'Crash Lab on screen')
+  // All that is said, from before the turn: how each of its two ends is said (#167).
+  const heard = () => page.evaluate("JSON.stringify(window.__heard)").then(JSON.parse)
+  await page.evaluate("(() => { window.__heard = []; new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => window.__heard.push(n.textContent)))).observe(document.querySelector('#sr-announcements'), { childList: true, subtree: true }) })()")
   const c = await socketClient()
   await joinProject(c, 'crash-lab')
-  await startSession(c, 'crash-lab', { prompt: 'Start the BG_COMMAND turn' })
-  await waitEvent(c, isTurnEnd, 20000, 'the first answer')
+  // An ordinary turn first: the fake answers at once, and the first messages of an
+  // empty page that land together are taken for history, and silent.
+  await startSession(c, 'crash-lab', { prompt: 'Hello' })
+  await waitEvent(c, isTurnEnd, 20000, 'the first turn')
+  await until(async () => (await heard()).includes('Crash Lab ready'), 20000, 'the page in the session')
+  await page.evaluate('window.__heard.length = 0')
+  await sendInput(c, c.session_id, 'Start the BG_COMMAND turn')
   const list = () => page.evaluate("document.querySelector('.project-view.session-visible [role=listbox]').innerText")
   const has = async (words) => (await list()).includes(words)
   await until(() => has('Started a background agent.'), 10000, 'the first answer on the page')
@@ -9729,10 +9739,12 @@ async function defaultEffortCheck() {
   const words = [await pick('Xhigh'), await pick('Default')]
   const stillRunning = !(await has('The agent checked the files.'))
   let finished = true
-  try { await until(() => has('The agent checked the files.'), 30000, 'the background work') } catch { finished = false }
+  try { await until(async () => await has('The agent checked the files.') && (await heard()).some(s => /Completed$/.test(s)), 30000, 'the background work') } catch { finished = false }
+  const ends = (await heard()).map(s => (/(Answered, \d+ still running|Completed)$/.exec(s) || [])[1]).filter(Boolean)
+  say(`  the two ends, as said: ${JSON.stringify(ends)}`)
   const checks = {
     changedWhileItRan: stillRunning, backgroundWorkFinished: finished, messagesStay: await has('Started a background agent.'),
-    oneLaunch: before === 1 && launches() === 1, noRestartSaid: !words.some(w => /restart|switches when/i.test(w))
+    endsSaid: ends.join() === 'Answered, 1 still running,Completed', oneLaunch: before === 1 && launches() === 1, noRestartSaid: !words.some(w => /restart|switches when/i.test(w))
   }
   c.disconnect()
   page.close()

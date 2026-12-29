@@ -33,34 +33,47 @@ export function normalizeForSessionCompleteComparison(text) {
 }
 
 /**
+ * How the end of a turn is said (#167): "Completed", or, while the agent still
+ * has work in the background, that it answered and how much still runs. Each
+ * piece of that work can bring another answer.
+ * @param {Object} message - the session_result
+ * @returns {string}
+ */
+export function endOfTurnWords(message) {
+  const running = message?.metadata?.background_running
+  return running > 0 ? `Answered, ${running} still running` : 'Completed'
+}
+
+/**
  * Build the TTS / SR announcement for a session_result message.
  * The session_result branch of the reading path.
  *
  * @param {string} fullText - Full session_result body (also used for prompt copy)
  * @param {string|null} lastAssistantNormalized - Prior assistant_text if already spoken
+ * @param {string} end - how the turn's end is said (endOfTurnWords)
  * @returns {string}
  */
-export function buildSessionCompleteAnnouncement(fullText, lastAssistantNormalized = null) {
+export function buildSessionCompleteAnnouncement(fullText, lastAssistantNormalized = null, end = 'Completed') {
   const text = typeof fullText === 'string' ? fullText : ''
   const normalized = normalizeForSessionCompleteComparison(text)
   const isDuplicate = lastAssistantNormalized && lastAssistantNormalized === normalized
 
   if (isDuplicate) {
-    return 'Completed'
+    return end
   }
 
   const summary = applyReadingMode(text, 'summary')
   // A turn with no reply text (a /compact) carries the server's fallback
   // summary "Completed" - said once, not "Completed. Completed".
-  if (summary && /^completed\.?$/i.test(summary.trim())) return 'Completed'
+  if (summary && /^completed\.?$/i.test(summary.trim())) return end
   if (summary && summary.trim()) {
     // One stop between the line and "Completed" - not "…test.. Completed" -
     // and a question keeps its question mark. (Brett, 2026-11-14: "Completed",
     // not "Session complete".)
     const line = summary.trim()
-    return `${/[.!?]$/.test(line) ? line : `${line}.`} Completed`
+    return `${/[.!?]$/.test(line) ? line : `${line}.`} ${end}`
   }
-  return 'Completed'
+  return end
 }
 
 /**
