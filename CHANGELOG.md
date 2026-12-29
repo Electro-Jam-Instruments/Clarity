@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Sessions are ready sooner on a slow connection:** what the server sends is now compressed. In a test with 8 running sessions, all were ready in 5.6 seconds instead of 8.6. (Issue #130.)
 
 ### Fixed
+- **Going back to Default effort keeps a Claude Code session running,** with its messages and its background work. It used to end the session. (Issue #164.)
 - **An answer is copied into the prompt box once.** One with a "Summary" heading, or one that read as a question, could be copied twice. (Issue #42.)
 
 ## [0.9.22] - 2026-12-26

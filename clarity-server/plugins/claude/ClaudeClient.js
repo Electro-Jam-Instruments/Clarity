@@ -41,6 +41,7 @@ import readline from 'readline';
 import { createTranslator, messagesOf } from './translate.js';
 import { claudeArgs, cliModelOf, EFFORTS } from './cli.js';
 import { transcriptEvents, transcriptFile } from './transcripts.js';
+import { DEFAULT_EFFORT } from '../../../shared/config/effort.js';
 
 /** ACP content blocks → Claude's: text as it is, an image as a base64 source. A lone text is sent as a string. */
 export function claudeContent(blocks) {
@@ -219,18 +220,21 @@ export default class ClaudeClient extends EventEmitter {
 
     /**
      * A new effort on the running process: Claude's apply_flag_settings with
-     * effortLevel, taken at once (measured, 2.1.353). Ultracode is a setting
-     * of its own, and Default is no effort at all, so a change into or out of
-     * either needs a new process: refused, and the session starts again with it.
+     * effortLevel, taken at once (measured, 2.1.353). Default is no level:
+     * null clears it, also one the process was started with, and the model's
+     * own default runs (measured, 2.1.358, #164). Ultracode is a setting of its
+     * own, so a change into or out of it needs a new process: refused, and the
+     * session starts again with it.
      */
     async setConfigOption(_sessionId, configId, value) {
         if (!this.process || this.state !== 'ready') throw new Error('Claude Code is not running');
-        if (configId !== 'reasoning_effort' || !EFFORTS.includes(value) || this.options.effort === 'ultracode') {
+        if (configId !== 'reasoning_effort' || !(value === DEFAULT_EFFORT || EFFORTS.includes(value)) || this.options.effort === 'ultracode') {
             throw new Error('Claude Code takes this effort when its session starts again');
         }
-        await this._control({ subtype: 'apply_flag_settings', settings: { effortLevel: value } });
-        this.options = { ...this.options, effort: value };
-        this.translator?.changed({ effort: value });
+        const effort = value === DEFAULT_EFFORT ? null : value;
+        await this._control({ subtype: 'apply_flag_settings', settings: { effortLevel: effort } });
+        this.options = { ...this.options, effort };
+        this.translator?.changed({ effort });
     }
 
     respondToPermission() { /* Claude Code is never asked through Clarity (no --permission-prompt-tool) */ }

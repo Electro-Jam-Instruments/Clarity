@@ -108,6 +108,24 @@ describe('Claude Code sessions', () => {
         expect(started.acp_session_id).toBeTruthy();
     });
 
+    test('back to Default effort is taken by the running session, also when it was started with a level (#164)', async () => {
+        const sid = id();
+        await provider.startSession(sid, workingDir, { project_id: 'notes', model: 'opus', effort: 'xhigh' });
+        const client = provider.sessions.get(sid).client;
+        const pid = client.process.pid;
+        const asked = [];
+        const control = client._control.bind(client);
+        client._control = (request) => { asked.push(request); return control(request); };
+        await expect(provider.setEffort(sid, 'default')).resolves.toBe(true);
+        // null, not a level by name: Claude Code then runs the model's own default.
+        expect(asked).toEqual([{ subtype: 'apply_flag_settings', settings: { effortLevel: null } }]);
+        await provider.sendPrompt(sid, 'hello');
+        expect(client.process.pid).toBe(pid);
+        expect(backend.argv).toHaveLength(1);
+        const init = rows().filter(m => m.secondary_type === 'session_init').at(-1);
+        expect(JSON.stringify(init)).not.toContain('xhigh');
+    });
+
     test('the model Claude says it runs names the session on every page (#87)', async () => {
         // As the catalog does: an alias Claude reports running another model.
         setRunningModelId((_type, reported) => (reported === 'opus' ? 'claude-opus-5-5' : reported));
@@ -127,8 +145,7 @@ describe('Claude Code sessions', () => {
     test('a change the running process cannot take is refused, so the session starts again with it', async () => {
         const sid = id();
         await provider.startSession(sid, workingDir, { project_id: 'notes', model: 'opus', effort: 'low' });
-        // Default effort is no --effort at all; ultracode is a setting of its own.
-        await expect(provider.setEffort(sid, 'default')).resolves.toBe(false);
+        // Ultracode is a setting of its own.
         await expect(provider.setEffort(sid, 'ultracode')).resolves.toBe(false);
         // Default model is no --model; the 200K choice is the process's environment.
         await expect(provider.setModel(sid, 'default')).resolves.toBe(false);
@@ -207,6 +224,20 @@ describe('Claude Code sessions', () => {
         // Played back to a page that joins later, they say the same.
         const kept = provider.getEventBuffer(sid).filter(m => m.secondary_type === 'session_result');
         expect(kept.map(m => m.metadata.background_running)).toEqual([1, undefined]);
+        delete process.env.FAKE_CLI_BG_MS;
+    });
+
+    test('a real session with a command and a sub-agent in the background: each end says how many still run (#167)', async () => {
+        process.env.FAKE_CLI_BG_MS = '200';
+        const sid = id();
+        await provider.startSession(sid, workingDir, { project_id: 'notes' });
+        const ends = (list) => list.filter(m => m.secondary_type === 'session_result')
+            .map(m => [m.metadata.background_running, m.metadata.self_started]);
+        await provider.sendPrompt(sid, 'BG_RECORDED please');
+        await waitFor(() => ends(rows()).length === 3, 5000, 'the last turn\'s end');
+        const expected = [[2, undefined], [1, true], [undefined, true]];
+        expect(ends(rows())).toEqual(expected);
+        expect(ends(provider.getEventBuffer(sid))).toEqual(expected);
         delete process.env.FAKE_CLI_BG_MS;
     });
 

@@ -564,9 +564,9 @@ export const SessionView = forwardRef(({
       return
     }
     // In place when the agent can, as effort is - unless the server put the
-    // effort back to Default for this model: the running session still has
-    // the old one, so it restarts to take both.
-    if (!saved.effort_cleared && await applyLive('model', newModel)) {
+    // effort back to Default for this model and the running session can't take
+    // that too: then it restarts to take both.
+    if ((!saved.effort_cleared || await applyLive('effort', DEFAULT_EFFORT)) && await applyLive('model', newModel)) {
       announceToScreenReader(`${phrase}.`)
       return
     }

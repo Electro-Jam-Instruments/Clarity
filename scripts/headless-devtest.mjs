@@ -9693,6 +9693,53 @@ async function subAgentsCheck() {
   say('SUBAGENTS RESULT: ' + (ok && Object.values(checks).every(Boolean) ? 'PASS' : 'FAIL'))
 }
 
+/**
+ * DEFAULTEFFORT (#164): from Default to Xhigh and back, from the menu, with a
+ * background command running. The session goes on: one launch of Claude, the
+ * messages stay, nothing says it restarts, and the background work's end arrives.
+ */
+async function defaultEffortCheck() {
+  const { ok } = await startStack({ env: { CLAUDE_CMD_PATH: fakeClaude(), FAKE_CLI_BG_MS: '25000' } })
+  if (!ok) throw new Error('stack did not come up')
+  const launches = () => launchLines(fs.readFileSync(path.join(LOGS, 'server.log'), 'utf-8')).length
+  const page = await startEdge()
+  await page.send('Page.enable')
+  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
+  await until(() => page.evaluate(`(() => { const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && e.innerText && e.innerText.trim() === 'Crash Lab'); if (el) el.click(); return !!document.querySelector('.project-view.session-visible [data-testid=session-status]') })()`), 30000, 'Crash Lab on screen')
+  const c = await socketClient()
+  await joinProject(c, 'crash-lab')
+  await startSession(c, 'crash-lab', { prompt: 'Start the BG_COMMAND turn' })
+  await waitEvent(c, isTurnEnd, 20000, 'the first answer')
+  const list = () => page.evaluate("document.querySelector('.project-view.session-visible [role=listbox]').innerText")
+  const has = async (words) => (await list()).includes(words)
+  await until(() => has('Started a background agent.'), 10000, 'the first answer on the page')
+  await page.evaluate("(() => { window.__said = []; new MutationObserver(() => window.__said.push(document.querySelector('#sr-announcements').innerText)).observe(document.querySelector('#sr-announcements'), { childList: true, subtree: true, characterData: true }) })()")
+  const before = launches()
+  const button = `.project-view.session-visible button[aria-label^="Select effort"]`
+  const pick = async (label) => {
+    await page.evaluate(`document.querySelector('${button}').click()`)
+    await until(() => page.evaluate(`(() => { const i = [...document.querySelectorAll('[role=menuitemradio]')].find(e => e.innerText.trim() === '${label}'); if (i) i.click(); return !!i })()`), 5000, `${label} in the menu`)
+    await until(() => page.evaluate(`document.querySelector('${button}').getAttribute('aria-label') === 'Select effort, current: ${label}'`), 10000, `${label} chosen`)
+    // What the change says is its end: the page speaks when the session took it, or is stopped.
+    await until(() => page.evaluate(`window.__said.some(s => /Now /.test(s))`), 10000, `${label} said`)
+    const said = await page.evaluate("(() => { const s = window.__said.filter(x => /Now /.test(x)).at(-1); window.__said = []; return s })()")
+    say(`  ${label}: said ${JSON.stringify(said)}; launches ${launches()}; first answer still shown ${await has('Started a background agent.')}`)
+    return said
+  }
+  const words = [await pick('Xhigh'), await pick('Default')]
+  const stillRunning = !(await has('The agent checked the files.'))
+  let finished = true
+  try { await until(() => has('The agent checked the files.'), 30000, 'the background work') } catch { finished = false }
+  const checks = {
+    changedWhileItRan: stillRunning, backgroundWorkFinished: finished, messagesStay: await has('Started a background agent.'),
+    oneLaunch: before === 1 && launches() === 1, noRestartSaid: !words.some(w => /restart|switches when/i.test(w))
+  }
+  c.disconnect()
+  page.close()
+  say('  ' + JSON.stringify(checks))
+  say('DEFAULTEFFORT RESULT: ' + (Object.values(checks).every(Boolean) ? 'PASS' : 'FAIL'))
+}
+
 // ADDPROJECT (2026-11-12, Brett: "Add project at the top ... name, a model, create and call it good").
 // The button above Active sessions, the dialog (name focused, the agent's own default model shown),
 // Create, the new row focused, the agent saved and no model (it follows the agent's default, 2026-11-21);
@@ -13907,6 +13954,8 @@ try {
     await listFlashProbe()
   } else if (mode === 'railnarrow') {
     await railNarrowCheck()
+  } else if (mode === 'defaulteffort') {
+    await defaultEffortCheck()
   } else if (mode === 'subagents') {
     await subAgentsCheck()
   } else if (mode === 'menudialogs') {

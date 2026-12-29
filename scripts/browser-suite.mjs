@@ -116,6 +116,7 @@ export const CHECKS = [
   ['voicetab', 'Settings > Voice shows the rail session, and a list picks another active session'],
   ['pastebuilt', 'the production build: a real reply (heading, rule, link, emoji, table) pastes into the prompt box, eight ways'],
   ['projectstree', 'Settings > Projects tree: a row per project, groups nested, details on Right, delete with confirm, said as the app'],
+  ['defaulteffort', 'back to Default effort with a background command running: the same session, its messages stay, the command finishes'],
   ['subagents', 'a turn ends while a sub-agent runs: the rail row and status bar say Ready with the sub-agent, plain Ready after it finishes'],
   ['addproject', 'Add project above the rail: name + model (the agent\'s default), Create, the new row focused; the same from the server right-click menu; a duplicate name says why'],
   ['addprojecttwo', 'Add project on a second server offers THAT server\'s agents: a plugin agent only laptop has is listed for laptop, not for home-server, and Create makes it there with its model'],
@@ -151,7 +152,7 @@ export const MODES_BY_AREA = {
   'connections and loading - socketConnection.js, loadQueue.js, useServerConnections.js, useUnifiedSession.js, peerTransport.js':
     ['slowload', 'orderedload', 'slowlink', 'servedstrict', 'realorigins', 'ownecho', 'speechmatrix'],
   'messages and the prompt box - components/messages/, PromptEditor.jsx, SessionUI.jsx, SessionView.jsx':
-    ['smoke', 'pictures', 'picturewords', 'scroll', 'focusedstays', 'tabname', 'upkey', 'msgkeys', 'msgmouse', 'finalize-focus', 'subagents', 'pastebuilt', 'icons', 'widths', 'actionrow', 'ownecho'],
+    ['smoke', 'pictures', 'picturewords', 'scroll', 'focusedstays', 'tabname', 'upkey', 'msgkeys', 'msgmouse', 'finalize-focus', 'defaulteffort', 'subagents', 'pastebuilt', 'icons', 'widths', 'actionrow', 'ownecho'],
   'settings, models and look - Settings/, ModelSwitcher.jsx, modelCatalog.js, theme and focus CSS':
     ['settingstabs', 'gearkey', 'settingsesc', 'reducedflash', 'focuscolor', 'focustrace', 'settings', 'voicetab', 'addproject', 'projectstree']
 }

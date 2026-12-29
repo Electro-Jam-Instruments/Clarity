@@ -411,6 +411,18 @@ function realTurn(msg, steps) {
     const compact = [{ emit: { type: 'system', subtype: 'status', status: 'compacting' } }, { wait: 600 }, { emit: { type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'auto' } } }, { wait: 600 }]
     return play(msg, [{ wait: 600 }, ...compact, ...compact, { say: process.env.FAKE_CLI_REPLY || 'ok' }])
   }
+  // BG_RECORDED: a real session's own events, each turn FAKE_CLI_BG_MS after the last (#167).
+  if (/BG_RECORDED/.test(text)) {
+    const { events } = JSON.parse(fs.readFileSync(new URL('./claude-background-work.json', import.meta.url), 'utf-8'))
+    const next = () => {
+      const end = events.findIndex(e => e.type === 'result')
+      if (end < 0) return
+      for (const e of events.splice(0, end + 1)) emit({ ...e, session_id: conversationId })
+      setTimeout(next, parseInt(process.env.FAKE_CLI_BG_MS || '300', 10))
+    }
+    next()
+    return
+  }
   // BG_AGENT: the turn ends while a background sub-agent works on; when it
   // finishes, a turn of the CLI's own takes its answer in (FAKE_CLI_BG_MS later).
   // BG_COMMAND: the same with a background command (#167).

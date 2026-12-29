@@ -153,12 +153,21 @@ describe('switching model', () => {
     expect(mockSaid.pop()).toMatch(/The session restarts with it on your next message.$/)
   })
 
-  it('the server put effort back to Default: restarts, so the session takes both', async () => {
+  it('the server put effort back to Default: the running session takes both, and nothing is stopped (#164)', async () => {
     save = jest.fn(async () => ({ ok: true, effort_cleared: true }))
     mockHook = base({ sessionState: 'ready', applyLive: jest.fn(async () => true) })
     render(ui())
     await act(async () => { await mockProps.onModelChange('claude-sonnet-5-5') })
-    expect(mockHook.applyLive).not.toHaveBeenCalled()
+    expect(mockHook.applyLive.mock.calls).toEqual([['effort', 'default'], ['model', 'claude-sonnet-5-5']])
+    expect(mockHook.stopSession).not.toHaveBeenCalled()
+  })
+
+  it('the server put effort back to Default and the agent cannot take that: restarts, so the session takes both', async () => {
+    save = jest.fn(async () => ({ ok: true, effort_cleared: true }))
+    mockHook = base({ sessionState: 'ready', applyLive: jest.fn(async () => false) })
+    render(ui())
+    await act(async () => { await mockProps.onModelChange('claude-sonnet-5-5') })
+    expect(mockHook.applyLive.mock.calls).toEqual([['effort', 'default']])
     expect(mockHook.stopSession).toHaveBeenCalledTimes(1)
   })
 })
