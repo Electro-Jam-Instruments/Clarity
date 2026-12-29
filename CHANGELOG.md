@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.9.23] - 2026-12-29
+
+This alpha is for testing only. Nothing prompts a regular install to update to it.
+
 ### Added
 - **A program can tell whether a Claude Code answer may not be the last.** The end of each turn says how many background tasks still run, and whether Claude Code started the turn by itself. (Issue #167.)
 - **A program can ask how many tokens a project used between two times,** for each model and effort, with sub-agents apart. (Issue #171.)
@@ -19,6 +23,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 - **Going back to Default effort keeps a Claude Code session running,** with its messages and its background work. It used to end the session. (Issue #164.)
 - **An answer is copied into the prompt box once.** One with a "Summary" heading, or one that read as a question, could be copied twice. (Issue #42.)
+
+### Known issues
+- A page with many sessions still loads slowly, though sooner than before. (Issue #130.)
+- With a message queued during a Claude Code reply, "Completed" and "sent" are heard in a varying order. (Issue #131.)
+- When an OpenAI key is set on the computer, starting a Codex session uses it and replaces the saved ChatGPT sign-in. (Issue #123.)
+- When a server restarts in the middle of a reply, the reply is lost and nothing says so. (Issue #127.)
 
 ## [0.9.22] - 2026-12-26
 
