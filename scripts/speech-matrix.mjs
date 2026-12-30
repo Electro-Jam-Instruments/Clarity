@@ -40,13 +40,15 @@ const LAST = 'The last sentence ends the reply.'
  * The turns, in order. `prompts`: what the page sends (a second prompt is sent
  * once `between` has been said). `reply`: sentences that must be said. `count`:
  * lines that must be said exactly so many times (others at most once). `absent`:
- * text that must not be said. A turn played from outside the page has `offscreen`.
+ * text that must not be said. `endsBeforeNext`: the first turn's "Completed" comes
+ * right before the queued prompt's "sent". A turn played from outside the page has
+ * `offscreen`.
  */
 export const TURNS = [
   { name: 'reply', prompts: [`${TOKEN} reply MARKDOWN`], reply: ['The first part is ready.', LAST],
     count: { sending: 1, Completed: 1 }, sent: 1, endsWithCompleted: true },
   { name: 'queue', prompts: [`${TOKEN} first PAUSE`, `${TOKEN} second QUICK`], between: FIRST_HALF,
-    reply: [FIRST_HALF, SECOND_HALF, SHORT], count: { sending: 1, queued: 1, Completed: 2 }, sent: 2, endsWithCompleted: true },
+    reply: [FIRST_HALF, SECOND_HALF, SHORT], count: { sending: 1, queued: 1, Completed: 2 }, sent: 2, endsBeforeNext: true, endsWithCompleted: true },
   { name: 'stop', prompts: [`${TOKEN} stop PAUSE`], stopAfter: FIRST_HALF,
     reply: [FIRST_HALF], count: { sending: 1, Stopping: 1, Stopped: 1, Completed: 0 }, sent: 1, absent: [SECOND_HALF] },
   { name: 'error', prompts: [`${TOKEN} fail ERROR`], reply: ['Trying that now.'], error: /failed on purpose/,
@@ -88,6 +90,7 @@ export function judgeTurn(rec, spec, agent, previous) {
   for (const s of spec.reply) if (!said.some(l => l.includes(s))) bad.push(`never said the reply's ${JSON.stringify(s)}`)
   for (const s of spec.absent || []) if (said.some(l => l.includes(s))) bad.push(`said ${JSON.stringify(s)}, which should not have come`)
   if (spec.endsWithCompleted && said[said.length - 1] !== 'Completed') bad.push(`the turn did not end with "Completed" (last: ${JSON.stringify(said[said.length - 1])})`)
+  if (spec.endsBeforeNext && said[said.lastIndexOf('sent') - 1] !== 'Completed') bad.push(`the queued prompt's "sent" did not come right after the "Completed" of the turn before it: ${JSON.stringify(said)}`)
   if (spec.error && said.filter(l => spec.error.test(l)).length !== 1) bad.push(`the error said ${said.filter(l => spec.error.test(l)).length} time(s), expected once`)
   for (const s of previous?.reply || []) {
     if (!spec.reply.includes(s) && said.some(l => l.includes(s))) bad.push(`the last turn's reply came back: ${JSON.stringify(s)}`)

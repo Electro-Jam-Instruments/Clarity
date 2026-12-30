@@ -1032,6 +1032,38 @@
       "approved_by": "Brett",
       "date": "2026-12-30",
       "note": "2026-12-29: \"yes\", to \"May I build, test and merge these nine pieces?\". The page said of this one: only the name changes, and with no name it says \"a project\" (#132). The same words for a session with no known name are a small choice that follows from it (#190)."
+    },
+    {
+      "id": "15dba92dd779",
+      "file": "frontend/src/components/SessionView.jsx",
+      "summary": "what is said: frontend/src/components/SessionView.jsx line 151: now \"view.sayArrived(arrived)\" and 17 more lines",
+      "approved_by": "Brett",
+      "date": "2026-12-30",
+      "note": "2026-12-29: \"yes\", to \"May I build, test and merge these nine pieces?\". The page said of this one: at the end of a reply with a queued message, \"Completed\" always comes before \"sent\", with every agent (#131)."
+    },
+    {
+      "id": "af24ae89d556",
+      "file": "scripts/compare-announcements.mjs",
+      "summary": "what is said: scripts/compare-announcements.mjs line 67: removed, was \"const RACE = ['sent', 'Completed']\"",
+      "approved_by": "Brett",
+      "date": "2026-12-30",
+      "note": "2026-12-29: \"yes\", to \"May I build, test and merge these nine pieces?\". The page said of this one: at the end of a reply with a queued message, \"Completed\" always comes before \"sent\", with every agent (#131)."
+    },
+    {
+      "id": "3e19df63d7ed",
+      "file": "scripts/compare-announcements.mjs",
+      "summary": "what is said: scripts/compare-announcements.mjs line 76: now \"report(`${name} / page ${page} / SAID`, bt.pages?.[page]?.said, nt.pages?.[page]?.said, true)\", was \"report(`${name} / page ${page} / SAID`, arrivalOrder(bt.pages?.[page]?.said), arrivalOrder(nt.pag...\"",
+      "approved_by": "Brett",
+      "date": "2026-12-30",
+      "note": "2026-12-29: \"yes\", to \"May I build, test and merge these nine pieces?\". The page said of this one: at the end of a reply with a queued message, \"Completed\" always comes before \"sent\", with every agent (#131)."
+    },
+    {
+      "id": "0bd3b1d8a3a8",
+      "file": "frontend/src/hooks/useSessionView.js",
+      "summary": "the wording: frontend/src/hooks/useSessionView.js line 412: now \"logger.info(LOG_CATEGORIES.A11Y_ANNOUNCE, 'a11y_announce.session_result_detected', `🏁 SESSION_RE...\" and 1 more lines",
+      "approved_by": "Brett",
+      "date": "2026-12-30",
+      "note": "2026-12-29: \"yes\", to \"May I build, test and merge these nine pieces?\". The page said of this one: at the end of a reply with a queued message, \"Completed\" always comes before \"sent\", with every agent (#131). This item is two log lines moved unchanged into a function for it; nobody hears them."
     }
   ]
 }

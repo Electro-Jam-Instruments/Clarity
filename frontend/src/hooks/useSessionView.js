@@ -404,6 +404,41 @@ export function useSessionView({
 
   }, [voiceSettings, isVisible, speak, announceToScreenReader, projectId])
 
+  // One live message, said and marked processed.
+  const sayMessage = useCallback((msg) => {
+    processedMessagesRef.current.add(msg.id)
+
+    if (msg.type === 'session_result') {
+      logger.info(LOG_CATEGORIES.A11Y_ANNOUNCE, 'a11y_announce.session_result_detected', `🏁 SESSION_RESULT message detected in realTimeMessages`, {
+        project_id: projectId,
+        messageId: msg.id,
+        is_history: msg.is_history,
+        isSynthetic: msg.isSynthetic,
+        primary_category: msg.primary_category,
+        secondary_type: msg.secondary_type,
+        textLength: (msg.text_content || '').length,
+        textPreview: (msg.text_content || '').substring(0, 100)
+      })
+    }
+
+    try {
+      handleMessageAnnounce(msg)
+    } catch (err) {
+      console.error('[useSessionView] handleMessageAnnounce failed', msg.id, err)
+    }
+  }, [handleMessageAnnounce, projectId])
+
+  // SAID IN THE ORDER IT CAME (issue #131). The effect below says a message once
+  // it is drawn; a line written as its event arrives ("sent") calls this first,
+  // so what came before it is said before it. The effect then finds it processed.
+  // Before the first messages are in, what may be said is the hydration gate's
+  // to decide, in the effect.
+  const sayArrived = useCallback((arrived) => {
+    if (pendingHydrationRef.current) return
+    messagesRef.current = [...messagesRef.current, ...arrived]   // the list they are in; the render sets it again
+    arrived.filter(msg => msg?.id && msg.is_history !== true && !processedMessagesRef.current.has(msg.id)).forEach(sayMessage)
+  }, [sayMessage])
+
   // ---------------------------------------------------------------------------
   // A8: process-once effect — history silent; realtime announce + append
   // ---------------------------------------------------------------------------
@@ -475,28 +510,7 @@ export function useSessionView({
     if (realTimeMessages.length > 0) {
       logger.info(LOG_CATEGORIES.SESSION_LIFECYCLE, 'session_lifecycle.realtime_messages', `Processing real-time messages`, { project_id: projectId, count: realTimeMessages.length })
 
-      realTimeMessages.forEach(msg => {
-        processedMessagesRef.current.add(msg.id)
-
-        if (msg.type === 'session_result') {
-          logger.info(LOG_CATEGORIES.A11Y_ANNOUNCE, 'a11y_announce.session_result_detected', `🏁 SESSION_RESULT message detected in realTimeMessages`, {
-            project_id: projectId,
-            messageId: msg.id,
-            is_history: msg.is_history,
-            isSynthetic: msg.isSynthetic,
-            primary_category: msg.primary_category,
-            secondary_type: msg.secondary_type,
-            textLength: (msg.text_content || '').length,
-            textPreview: (msg.text_content || '').substring(0, 100)
-          })
-        }
-
-        try {
-          handleMessageAnnounce(msg)
-        } catch (err) {
-          console.error('[useSessionView] handleMessageAnnounce failed', msg.id, err)
-        }
-      })
+      realTimeMessages.forEach(sayMessage)
     }
 
     logger.info(LOG_CATEGORIES.SESSION_LIFECYCLE, 'session_lifecycle.messages_processed', `Processed new messages`, {
@@ -507,7 +521,7 @@ export function useSessionView({
     })
   // processedMessagesRef makes this idempotent — extra reruns are no-ops
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [messages, handleMessageAnnounce, projectId])
+  }, [messages, sayMessage, projectId])
 
   // ---------------------------------------------------------------------------
   // D2: clear stale TTS queue items when a new streaming response starts
@@ -806,6 +820,7 @@ export function useSessionView({
     announceToScreenReader,
     speak,
     routeAnnouncement,
+    sayArrived,
     // tracking (for provider session-control resets)
     resetTracking,
     // imperative helpers

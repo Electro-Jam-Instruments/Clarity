@@ -40,10 +40,10 @@ Each combination is named from the three, such as `unlocked-own-claude`. Each pl
 What must be said:
 
 - "sending" first, when a message is sent.
-- "sent" for each message, for an ACP agent only.
+- "sent" for each message.
 - The reply, including its last sentence.
 - "Completed" once at the end of each turn that finishes. While Claude Code still has work in the background, "Answered, 2 still running" is said in its place, with the number. Neither is ever said after Stop or an error.
-- "queued" when a message is sent during a reply.
+- "queued" when a message is sent during a reply. Then "Completed" for that reply, and right after it "sent" for the queued message.
 - "Stopping" and then "Stopped" for Stop.
 - The error, once.
 
@@ -69,7 +69,7 @@ A golden recording is the reviewed list of what the screen reader should be give
 - Each combination's spoken lines are kept in order, without timing, in `scripts/speech-goldens/<combination>.json`. They are committed.
 - Every run compares what was said with them, using `scripts/compare-announcements.mjs`.
 - Any difference fails the run, even when every rule above passes.
-- There is one allowed difference. A queued prompt's "sent" and the previous turn's "Completed" arrive at the same moment, from separate sources. So the comparison accepts that one pair of lines in either order.
+- The order counts too. The same lines in another order fail the run.
 
 A change to what is said is a decision a person makes, never a side effect.
 

@@ -161,7 +161,8 @@ export function __resetUnifiedSocketRegistry() {
  * @param {string} options.sessionType - 'copilot' | 'grok' | 'codex' (declared, not sniffed)
  * @param {boolean} options.autoConnect - Connect on mount (default: true)
  * @param {Function} options.onPromptSent - called once when a prompt THIS view
- *   sent reaches the agent (the caller says "sent")
+ *   sent reaches the agent, with the messages that arrived and are not drawn yet,
+ *   oldest first (the caller says those, then "sent")
  */
 // A replayed entry as shown: history, never said, never copied to the box.
 const asHistory = (e) => ({ ...e, is_history: true, context: [...(e.context || []), 'history'] });
@@ -290,6 +291,16 @@ export function useUnifiedSession({
   const pendingSentRef = useRef(new Set());
   const onPromptSentRef = useRef(onPromptSent);
   onPromptSentRef.current = onPromptSent;
+  // ARRIVED, NOT DRAWN YET: what the last render does not hold, oldest first. A
+  // message is said once it is drawn, and "sent" as its event arrives, so "sent"
+  // needs these to be said in its turn (issue #131). Not read off messagesRef: a
+  // render between two events can set that one back (see appendMessages).
+  const arrivedRef = useRef([]);
+  useEffect(() => {
+    if (arrivedRef.current.length === 0) return;
+    const drawn = new Set(messages.map(m => m.id));
+    arrivedRef.current = arrivedRef.current.slice(arrivedRef.current.findLastIndex(m => drawn.has(m.id)) + 1);
+  }, [messages]);
 
   // NO PROMPT QUEUE HERE. A prompt sent during a turn goes to the server at
   // once, and the server's queue - the one queue - holds it until the turn is
@@ -396,6 +407,7 @@ export function useUnifiedSession({
   // echo and duplicate checks).
   function appendMessages(...msgs) {
     messagesRef.current = [...messagesRef.current, ...msgs];
+    arrivedRef.current = [...arrivedRef.current, ...msgs];
     setMessages(prev => [...prev, ...msgs]);
   }
 
@@ -405,6 +417,7 @@ export function useUnifiedSession({
     const restored = events.map(asHistory);
     setMessages(restored);
     messagesRef.current = restored;
+    arrivedRef.current = [];
     setHistoryPage(page);
   }
 
@@ -696,7 +709,7 @@ export function useUnifiedSession({
         }
         const own = event.metadata.client_message_id;
         if (own && !event.metadata.queued && pendingSentRef.current.delete(own)) {
-          onPromptSentRef.current?.();
+          onPromptSentRef.current?.(arrivedRef.current);
         }
         return;
       }
@@ -1319,6 +1332,7 @@ export function useUnifiedSession({
     // the announce path's processed-id set, every resurrected message looked new
     // and was READ ALOUD instead of "sent".
     messagesRef.current = [];
+    arrivedRef.current = [];
     return answered;
   }, [finalizeStreamingContent, sendView, reconnect, serverUrl]);
 
@@ -1334,6 +1348,7 @@ export function useUnifiedSession({
     setHistoryPage(null);
     // Ref mirror must die with the state — see the note in stopSession.
     messagesRef.current = [];
+    arrivedRef.current = [];
     resetStreamingRefs();
   }, []);
 

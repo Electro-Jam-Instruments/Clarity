@@ -9,8 +9,7 @@
 //
 //   node scripts/compare-announcements.mjs <baseline.json> <new.json> [--rows] [--timing]
 //
-// Spoken lines are compared per page and per turn, in order (but for one pair
-// that may arrive either way round: see arrivalOrder). --rows compares
+// Spoken lines are compared per page and per turn, in order. --rows compares
 // the shown rows too (they change more often, and on purpose more often).
 // --timing prints when each line came (said_ms), for both, without judging it.
 // Exit code: 0 when nothing said differs, 1 when something does, 2 on bad input.
@@ -59,20 +58,6 @@ function diffLines(a, b) {
   return out
 }
 
-// Two lines that arrive in the same moment from independent sources may be said
-// in either order: a queued prompt's "sent" (from its socket message) and the
-// turn before it's "Completed" (from the newly shown reply). Announcements are
-// said as they arrive, so that one adjacent pair is written one way on both sides
-// before comparing. Nothing else is reordered.
-const RACE = ['sent', 'Completed']
-function arrivalOrder(lines = []) {
-  const out = [...lines]
-  for (let k = 0; k + 1 < out.length; k++) {
-    if (out[k] === RACE[1] && out[k + 1] === RACE[0]) { out[k] = RACE[0]; out[k + 1] = RACE[1]; k++ }
-  }
-  return out
-}
-
 let spokenDiffs = 0
 const report = (title, a = [], b = [], counts) => {
   const d = diffLines(a, b)
@@ -88,7 +73,7 @@ for (const name of new Set([...baseTurns.keys(), ...nextTurns.keys()])) {
   const bt = baseTurns.get(name), nt = nextTurns.get(name)
   if (!bt || !nt) { console.log(`${name}: only in ${bt ? 'the baseline' : 'the new recording'}`); spokenDiffs++; continue }
   for (const page of new Set([...Object.keys(bt.pages || {}), ...Object.keys(nt.pages || {})])) {
-    report(`${name} / page ${page} / SAID`, arrivalOrder(bt.pages?.[page]?.said), arrivalOrder(nt.pages?.[page]?.said), true)
+    report(`${name} / page ${page} / SAID`, bt.pages?.[page]?.said, nt.pages?.[page]?.said, true)
     // --timing: when each line came after the send, baseline -> new (recordings
     // that have said_ms). Shown, never counted: timing is not a difference.
     const bp = bt.pages?.[page], np = nt.pages?.[page]

@@ -105,9 +105,10 @@ export const SessionView = forwardRef(({
     project_id: projectId,
     session_type: sessionType,
     autoConnect: true,
-    // The agent has the prompt this device sent: "sent" (polite, once).
+    // The agent has the prompt this device sent: "sent" (polite, once), after
+    // what arrived before it - the end of the turn it waited for.
     // Through a ref: the announcer comes from the view, made below.
-    onPromptSent: () => announceSentRef.current?.('sent')
+    onPromptSent: (arrived) => announceSentRef.current?.(arrived)
   })
   const announceSentRef = useRef(null)
 
@@ -146,7 +147,10 @@ export const SessionView = forwardRef(({
     onClear: () => handleClear()
   })
 
-  announceSentRef.current = view.announceToScreenReader
+  announceSentRef.current = (arrived) => {
+    view.sayArrived(arrived)
+    view.announceToScreenReader('sent')
+  }
 
   const {
     promptRef,

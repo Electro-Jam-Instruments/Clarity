@@ -724,6 +724,31 @@ describe('useUnifiedSession', () => {
         expect(result.current.messages[0].metadata.queued).toBeUndefined();
       });
 
+      it('it comes with what arrived before it and is not drawn yet - never what was drawn, or cleared', async () => {
+        const { result, onPromptSent } = mount();
+        const end = (id) => ({ id, type: 'session_result', primary_category: 'SESSION', secondary_type: 'session_result', content: 'Done.', metadata: {} });
+        const given = () => onPromptSent.mock.calls.pop()[0].map(m => m.id);
+        const send = async () => {
+          mockSocket.emit.mockClear();
+          await act(async () => { await result.current.sendMessage('Hello'); });
+          return sentId();
+        };
+        const first = await send();
+        act(() => { mockSocket._handlers['unified:message'](end('drawn')); });
+        act(() => {
+          mockSocket._handlers['unified:message'](end('waiting'));
+          mockSocket._handlers['unified:message'](echo(first));
+        });
+        expect(given()).toEqual(['waiting', 'user-1']);
+        const second = await send();
+        act(() => {
+          mockSocket._handlers['unified:message'](end('cleared'));
+          result.current.clearMessages();
+          mockSocket._handlers['unified:message']({ ...echo(second), id: 'user-2' });
+        });
+        expect(given()).toEqual(['user-2']);
+      });
+
       it('another device: shows the prompt and says nothing', () => {
         const { result, onPromptSent } = mount();
         act(() => { mockSocket._handlers['unified:message'](echo('c-someone-else')); });

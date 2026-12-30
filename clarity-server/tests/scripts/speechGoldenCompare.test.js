@@ -1,15 +1,14 @@
 // clarity-server/tests/scripts/speechGoldenCompare.test.js
 //
-// ANNOUNCEMENTS ARE SAID AS THEY ARRIVE (2026-12-11). A queued prompt's "sent"
-// and the turn before it's "Completed" come from independent sources in the same
-// moment, so either may be said first. The golden comparison accepts that one
-// adjacent pair either way round - and nothing else.
+// THE ORDER IS PART OF WHAT IS SAID. The golden comparison accepts no other
+// order of the same lines, and the rules hold a queued prompt to its own: the
+// turn before it says "Completed", then the prompt says "sent" (issue #131).
 
 import { describe, it, expect, afterAll } from '@jest/globals';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { compareGolden, GOLDENS } from '../../../scripts/speech-matrix.mjs';
+import { compareGolden, judgeTurn, GOLDENS, TURNS } from '../../../scripts/speech-matrix.mjs';
 
 const combo = { name: 'locked-own-acp' };
 const golden = JSON.parse(fs.readFileSync(path.join(GOLDENS, `${combo.name}.json`), 'utf8'));
@@ -39,19 +38,33 @@ describe('speech golden comparison', () => {
         expect(compareWithQueueTurn(s => s).same).toBe(true);
     });
 
-    it('accepts "sent" and "Completed" in either order', () => {
-        expect(compareWithQueueTurn(s => swap(s, 'sent', 'Completed')).same).toBe(true);
+    it('fails "sent" before the "Completed" of the turn before it', () => {
+        expect(compareWithQueueTurn(s => swap(s, 'Completed', 'sent')).same).toBe(false);
     });
 
-    it('still fails any other reorder', () => {
-        const r = compareWithQueueTurn(s => swap(s, 'Completed', 'A short second answer.'));
-        expect(r.same).toBe(false);
+    it('fails any other reorder', () => {
+        expect(compareWithQueueTurn(s => swap(s, 'sent', 'A short second answer.')).same).toBe(false);
         expect(compareWithQueueTurn(s => swap(s, 'queued', 'The second half ends it.')).same).toBe(false);
     });
 
-    it('still fails a dropped, added or changed line', () => {
+    it('fails a dropped, added or changed line', () => {
         expect(compareWithQueueTurn(s => s.filter(l => l !== 'queued')).same).toBe(false);
         expect(compareWithQueueTurn(s => [...s, 'Completed']).same).toBe(false);
         expect(compareWithQueueTurn(s => s.map(l => (l === 'sent' ? 'Sent' : l))).same).toBe(false);
+    });
+});
+
+describe('the queue turn', () => {
+    const spec = TURNS.find(t => t.name === 'queue');
+    const said = golden.turns.find(t => t.prompt === 'queue').pages.page.said;
+    const judge = (lines) => judgeTurn({ said: lines, status: 'Ready' }, spec, 'acp', null);
+
+    it('is right when "Completed" comes right before "sent"', () => {
+        expect(judge(said)).toEqual([]);
+    });
+
+    it('is wrong when "sent" comes first, or anything stands between them', () => {
+        expect(judge(swap(said, 'Completed', 'sent'))).toEqual([expect.stringContaining('did not come right after the "Completed"')]);
+        expect(judge(swap(swap(said, 'Completed', 'sent'), 'Completed', 'A short second answer.'))).toHaveLength(1);
     });
 });
