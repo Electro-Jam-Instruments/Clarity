@@ -372,7 +372,8 @@ const LOCKED_PROJECTS = [
 {
   const cfg = fs.existsSync(projectsJson) ? JSON.parse(fs.readFileSync(projectsJson, 'utf-8')) : { version: '1.0', projects: [] }
   const seed = [
-    { project_id: 'crash-lab', name: 'Crash Lab', relative_path: './crash-lab', bridge: 'direct', model: 'claude-haiku-4-5-20251001' },
+    // No model chosen, as a new project has it; a real agent gets a small one.
+    { project_id: 'crash-lab', name: 'Crash Lab', relative_path: './crash-lab', bridge: 'direct', ...(REAL_AGENTS ? { model: 'claude-haiku-4-5-20251001' } : {}) },
     { project_id: 'codex-lab', name: 'Codex Lab', relative_path: './codex-lab', bridge: 'direct', session_type: 'codex' },
     ...LOCKED_PROJECTS,
     { project_id: 'copilot-lab', name: 'Copilot Lab', relative_path: './copilot-lab', bridge: 'direct', session_type: 'copilot' },
