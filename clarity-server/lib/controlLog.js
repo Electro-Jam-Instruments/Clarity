@@ -42,7 +42,8 @@ const SESSION_NOTICE_EVENT = 'control-by-session';
 // notice per event, so these send no second, general one.
 // A pairing request's signal is the approve dialog on every paired page (5.6).
 // A join's signals are the approve dialog on the server joined, and join-decided on the one joining (7.6).
-const OWN_NOTICE = new Set(['listen-change', 'pair-request-made', 'pair-request-approved', 'pair-request-denied', 'pair-request-expired', 'pair-request-cancelled', 'session-control-change',
+// A message a Stop took back (#168): the Stop itself is the notice.
+const OWN_NOTICE = new Set(['message-taken-back', 'listen-change', 'pair-request-made', 'pair-request-approved', 'pair-request-denied', 'pair-request-expired', 'pair-request-cancelled', 'session-control-change',
     'join-asked', 'join-request-made', 'join-collected', 'join-link-issued', 'key-merged', 'pair-this-browser', 'member-merged', 'member-removed',
     // The group's own traffic between members (identity step 2): each has its own notice, and is never a keyless control (rc15 item 3).
     'set-changed', 'set-waiting', 'set-rejoined', 'set-split', 'set-progress']);
@@ -85,7 +86,7 @@ function header(headers, name) {
 
 // A program may say its own name, so pages can say who acted (#117). It is a
 // label only, never trusted for anything: letters, digits, spaces, . _ - only.
-function clientName(v) {
+export function clientName(v) {
     if (typeof v !== 'string') return null;
     const name = v.replace(/[^\p{L}\p{N} ._-]/gu, '').trim().slice(0, 40);
     return name || null;

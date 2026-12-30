@@ -40,6 +40,10 @@
  *
  * `load`: session/list offers that session for this folder, and session/load
  * replays its updates before answering, as a resuming agent does.
+ *
+ * FAKE_ACP_MEMORY=<folder>: it keeps each folder's last conversation there, as a
+ * real agent does, and offers and replays that instead of `load` - also after
+ * the server that started it was restarted.
  */
 import fs from 'fs'
 import path from 'path'
@@ -48,6 +52,15 @@ import readline from 'readline'
 const script = JSON.parse(fs.readFileSync(process.env.FAKE_ACP_SCRIPT, 'utf8'))
 if (process.env.FAKE_ACP_CWD_FILE) fs.writeFileSync(process.env.FAKE_ACP_CWD_FILE, process.cwd())
 const turns = Array.isArray(script.turns) ? script.turns : []
+
+const memoryFile = process.env.FAKE_ACP_MEMORY && path.join(process.env.FAKE_ACP_MEMORY, `${path.basename(process.cwd())}.json`)
+const kept = memoryFile && fs.existsSync(memoryFile) ? JSON.parse(fs.readFileSync(memoryFile, 'utf8')) : null
+let memory = kept || script.load || null
+function remember(u) {
+  if (!memoryFile || !memory) return
+  memory.replay.push(u)
+  fs.writeFileSync(memoryFile, JSON.stringify(memory))
+}
 
 let nextOwnId = 1
 let sessionId = null
@@ -58,7 +71,7 @@ let current = null // { promptId, answered, cancelled }
 const write = (obj) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...obj }) + '\n')
 const answer = (id, result) => write({ id, result })
 const fail = (id, code, message) => write({ id, error: { code, message } })
-const update = (u) => write({ method: 'session/update', params: { sessionId, update: u } })
+const update = (u) => { remember(u); write({ method: 'session/update', params: { sessionId, update: u } }) }
 const ask = (method, params) => new Promise((resolve) => {
   const id = `agent-${nextOwnId++}`
   waiting.set(id, resolve)
@@ -104,6 +117,7 @@ async function onRequest(msg) {
     case 'session/new':
       if (script.session_new_error) return fail(id, -32000, script.session_new_error)
       sessionId = `fake-acp-${process.pid}`
+      if (memoryFile) memory = { session_id: sessionId, replay: [] }
       if (process.env.COPILOT_HOME) {
         const record = path.join(process.env.COPILOT_HOME, 'session-state', sessionId)
         fs.mkdirSync(record, { recursive: true })
@@ -113,11 +127,11 @@ async function onRequest(msg) {
       return answer(id, { sessionId, ...(script.session_new || {}) })
     case 'session/list':
       return answer(id, {
-        sessions: script.load ? [{ sessionId: script.load.session_id, cwd: process.cwd(), updatedAt: new Date().toISOString() }] : []
+        sessions: memory ? [{ sessionId: memory.session_id, cwd: process.cwd(), updatedAt: new Date().toISOString() }] : []
       })
     case 'session/load':
       sessionId = params.sessionId
-      for (const u of script.load?.replay || []) update(u)
+      for (const u of memory?.replay || []) write({ method: 'session/update', params: { sessionId, update: u } })
       return answer(id, { sessionId })
     case 'session/set_model':
     case 'session/set_config_option':
@@ -125,6 +139,7 @@ async function onRequest(msg) {
     case 'session/prompt': {
       const run = { promptId: id, answered: false, cancelled: false }
       current = run
+      remember({ sessionUpdate: 'user_message_chunk', content: { type: 'text', text: promptText(params.prompt) } })
       await play(pickTurn(promptText(params.prompt)), run)
       if (current === run) current = null
       return

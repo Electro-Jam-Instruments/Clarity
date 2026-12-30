@@ -33,7 +33,7 @@ const base = (over = {}) => ({
   streamingMessageId: null, streamingContent: '', streamingType: null, usage: null,
   connect: jest.fn(), disconnect: jest.fn(), startSession: jest.fn(), sendMessage: jest.fn(), cancelPrompt: jest.fn(),
   stopSession: jest.fn(), applyLive: jest.fn(), clearError: jest.fn(), clearMessages: jest.fn(),
-  checkResumable: jest.fn(async () => true), registerStreamingAnnouncer: jest.fn(), unregisterStreamingAnnouncer: jest.fn(),
+  checkResumable: jest.fn(async () => true), takeTurnToTell: () => true, registerStreamingAnnouncer: jest.fn(), unregisterStreamingAnnouncer: jest.fn(),
   ...over
 })
 

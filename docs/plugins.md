@@ -124,7 +124,7 @@ Hooks get a handle for the session, never its internal state.
 - **session_id, project_id, working_dir:** read only.
 - **acp_session_id:** the agent's own id for the session, once it is open.
 - **log(tag, message, data):** writes a line to the server log, tagged with the session.
-- **working(on):** tells the page a turn of the agent's own started or ended.
+- **working(on, after):** tells the page a turn of the agent's own started or ended. `after` is a list with the id of each tool call or sub-agent whose work ended before it. When all of that work was started by messages of another agent or a program, this turn is silent too. Leave it out when you don't know: the turn is then told.
 - **compacting(on):** tells the page the agent began to compact its conversation, or finished. Without it, a `/compact` turn counts as compacting from start to end.
 - **endTurn():** closes the message being streamed, at the end of a turn the agent began on its own.
 - **subagentStarted(key, name), subagentFinished(key):** report the agent's sub-agents for the page.

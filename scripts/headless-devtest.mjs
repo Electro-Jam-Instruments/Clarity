@@ -208,6 +208,11 @@
 //          and the live region says none of it (fake agent, free)
 //   acp-viewers  two pages on one fake-ACP session, one sending: both recorded,
 //          saved as acp-viewers.json (fake agent, free)
+//   agentmessage  a message an agent sent (sent_by, issue #168), with each of the
+//          four agents: nothing said or spoken, no unread mark, nothing in the prompt
+//          box, and it is in the conversation and the control log; a failed turn is
+//          told; the same after a reload and a server restart. The same message
+//          with no sender gives all of them (fake CLI and fake agent, free)
 //   ownecho  two LOCKED servers (3002/3003) in one set, the page from A: a
 //          prompt sent to a Claude and an ACP session on each server is never
 //          read back by the live region; the reply is (fake CLI and agent, free)
@@ -12115,6 +12120,234 @@ async function addProjectTwoCheck() {
 }
 
 /**
+ * AGENTMESSAGE (issue #168). A program sends the same message to a session of each
+ * of the four agents, marked as an agent's (sent_by) and unmarked, with the page on
+ * another session, on that session, after a reload and after a server restart.
+ * Marked: no line in the live region, no voice, no unread mark, an empty prompt box;
+ * the message is one collapsed row and its answer is there. Unmarked: all of them,
+ * so that silence is the mark's doing. A marked turn that fails is told just as an
+ * unmarked one is. The control log has every message, and no words.
+ */
+async function agentMessageCheck() {
+  buildApp()
+  const root = `${ROOT}-agentmessage`
+  const memory = path.join(root, 'agent-memory')
+  const AGENTS = ['claude', 'codex', 'copilot', 'grok']
+  const NAMES = { claude: 'Crash Lab', codex: 'Codex Lab', copilot: 'Copilot Lab', grok: 'Grok Lab' }
+  const id = (agent) => (agent === 'home' ? 'photo-organizer' : NAMES[agent].toLowerCase().replace(' ', '-'))
+  const projects = [{ project_id: 'photo-organizer', name: 'Photo Organizer', relative_path: './photo-organizer', bridge: 'direct' },
+    ...AGENTS.map(a => ({ project_id: id(a), name: NAMES[a], relative_path: `./${id(a)}`, bridge: 'direct',
+      ...(a === 'claude' ? {} : { session_type: a, command: path.join(ACP_FIXTURES, 'fake-acp-agent.cmd') }) }))]
+  for (const p of projects) fs.mkdirSync(path.join(root, p.project_id), { recursive: true })
+  fs.rmSync(memory, { recursive: true, force: true })
+  fs.mkdirSync(memory)
+  fs.writeFileSync(path.join(root, 'projects.json'), JSON.stringify({ version: '1.0', projects }, null, 2))
+
+  // The words of each message are its own, so a line of it is known wherever it turns up.
+  const REPLY = 'The kettle is on the blue shelf.'
+  const chunk = (text, kind = 'agent_message_chunk') => ({ update: { sessionUpdate: kind, content: { type: 'text', text } } })
+  const answer = [chunk('Let me look.', 'agent_thought_chunk'), chunk('The kettle is '), { wait_ms: 60 }, chunk('on the blue shelf.')]
+  const end = { end: { stopReason: 'end_turn' } }
+  const script = path.join(root, 'script.json')
+  fs.writeFileSync(script, JSON.stringify({ turns: [
+    { match: 'FAILS', steps: [chunk('Trying that. '), { wait_ms: 60 }, { error: { message: 'The agent failed on purpose' } }] },
+    { match: 'PERMISSION', steps: [{ permission: { toolCall: { toolCallId: 'edit', title: 'Edit README.txt', kind: 'edit' },
+      options: [{ optionId: 'allow_once', name: 'Allow once', kind: 'allow_once' }, { optionId: 'reject_once', name: 'Reject', kind: 'reject_once' }] } }, ...answer, end] },
+    { match: 'kettle', steps: [...answer, end] }
+  ] }))
+  const claudeControl = path.join(root, 'claude-control.json')
+  fs.rmSync(claudeControl, { force: true })
+  const env = { PROJECTS_ROOT: root, CORS_ORIGINS: '', CLAUDE_CMD_PATH: fakeClaude(), FAKE_CLI_REPLY: REPLY, FAKE_CLI_TURN_MS: '150', FAKE_CLI_CONTROL_FILE: claudeControl,
+    FAKE_ACP_SCRIPT: script, FAKE_ACP_MEMORY: memory }
+  let { server, ok } = await startDevServer({ graceful: true, env })
+  if (!ok) throw new Error('the server did not come up')
+  const controlLog = () => fs.readFileSync(path.join(PROFILE_DIR, 'control-log-3002.jsonl'), 'utf8')
+  const logStart = fs.existsSync(path.join(PROFILE_DIR, 'control-log-3002.jsonl')) ? controlLog().length : 0
+
+  let pass = true
+  const check = (what, good, seen) => { pass = pass && !!good; say(`  ${good ? 'right' : 'WRONG'}: ${what}${good ? '' : ` - ${JSON.stringify(seen)}`}`) }
+  const FROM = { kind: 'agent', name: 'night-runner', subject: 'where the kettle is' }
+
+  // The program: one connection a session, and what its turns ended with.
+  const program = {}
+  const connect = async (agent) => {
+    const s = program[agent] = await socketClient({ auth: { client_name: 'night-runner' } })
+    s.failed = 0
+    s.on('unified:error', () => { s.failed++ })
+    return s
+  }
+  for (const a of ['home', ...AGENTS]) { await connect(a); const r = await startSession(program[a], id(a)); if (!r?.session_id || r.error) throw new Error(`no ${a} session: ${JSON.stringify(r)}`) }
+  let sent = 0
+  /** The same words to each of these agents at once, until every turn is over. */
+  const tell = async (agents, words, sentBy) => {
+    await Promise.all(agents.map(async (a) => {
+      const s = program[a]
+      const over = () => s.events.filter(isTurnEnd).length + s.failed
+      const had = over()
+      if (a === 'claude' && /FAILS/.test(words)) fs.writeFileSync(claudeControl, JSON.stringify({ next: 'fail', message: 'The agent failed on purpose' }))
+      const r = await ack(s, 'unified:send-message', { session_id: s.session_id, prompt: words, ...(sentBy ? { sent_by: sentBy } : {}) })
+      if (!r?.ok) throw new Error(`${a}: not taken: ${JSON.stringify(r)}`)
+      sent++
+      await until(() => over() > had, 20000, `${a}: the end of "${words}"`)
+    }))
+  }
+
+  const page = await startEdge()
+  await page.send('Page.enable')
+  // Every line a voice is given; it is then said to be over, so the next one comes.
+  await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+    window.__spoken = []
+    SpeechSynthesis.prototype.speak = function (u) { window.__spoken.push(u.text); setTimeout(() => u.dispatchEvent(new Event('end')), 5) }
+  })()` })
+  const v = await acpViewer(page, 'page', { url: 'http://localhost:3002/', project: 'Photo Organizer' })
+  const read = async (js) => JSON.parse(await page.evaluate(`JSON.stringify(${js})`))
+  const heard = async () => ({ said: await v.said(), spoken: await read('window.__spoken || []') })
+  const since = async (was) => { const now = await heard(); return { said: now.said.slice(was.said.length), spoken: now.spoken.slice(was.spoken.length) } }
+  const unread = async () => (await read(`[...document.querySelectorAll('[role=treeitem]')].map(e => e.getAttribute('aria-label') || '').filter(l => /^Unread/.test(l))`))
+    .flatMap(l => AGENTS.filter(a => l.includes(NAMES[a])))
+  const box = () => v.inView(`return (view.querySelector('[contenteditable=true]').innerText || '').trim()`)
+  const clearBox = async () => {
+    await v.inView(`view.querySelector('[contenteditable=true]').focus()`)
+    for (const [key, code, vk, modifiers] of [['a', 'KeyA', 65, 2], ['Backspace', 'Backspace', 8, 0]]) {
+      await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key, code, windowsVirtualKeyCode: vk, modifiers })
+      await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: vk, modifiers })
+    }
+    await until(async () => !(await box()), 5000, 'an empty prompt box')
+  }
+  const rowsWith = (words) => v.inView(`return [...view.querySelectorAll('[aria-label="Messages"] [role=option]')].filter(o => (o.innerText || '').includes(${JSON.stringify(words)}))
+    .map(o => ({ words: o.innerText.replace(/\\s+/g, ' ').trim().slice(0, 90), expanded: o.getAttribute('aria-expanded') ?? (o.querySelector('[aria-expanded]') || o).getAttribute('aria-expanded') }))`)
+  const nothing = (h) => !h.said.length && !h.spoken.length
+  await settle([v], 1000)
+
+  say('THE PAGE ON ANOTHER SESSION')
+  let was = await heard()
+  await tell(AGENTS, 'Marked, away. Where is the kettle?', FROM)
+  await settle([v], 1200)
+  let h = await since(was)
+  check('marked, all four agents: nothing said, no voice, none unread', nothing(h) && !(await unread()).length, { ...h, unread: await unread() })
+  await tell(['codex', 'copilot', 'grok'], 'Marked, PERMISSION needed. Where is the kettle?', FROM)
+  await settle([v], 1200)
+  h = await since(was)
+  check('marked, with a permission request: answered as ever, and the turn is silent', nothing(h) && !(await unread()).length, { ...h, unread: await unread() })
+  await tell(AGENTS, 'Plain, away. Where is the kettle?')
+  await until(async () => (await unread()).length === 4, 10000, 'all four unread').catch(() => {})
+  await until(async () => (await since(was)).spoken.filter(t => t.includes(REPLY)).length >= 4, 15000, 'four answers spoken').catch(() => {})
+  h = await since(was)
+  check('the same, unmarked: each answer spoken, and all four unread', h.spoken.filter(t => t.includes(REPLY)).length === 4 && (await unread()).length === 4, { ...h, unread: await unread() })
+
+  say('ON THE SESSION ITSELF')
+  for (const a of AGENTS) {
+    await v.open(NAMES[a])
+    await settle([v], 800)
+    await clearBox()
+    was = await heard()
+    await tell([a], 'Plain, here. Where is the kettle?')
+    await until(async () => (await since(was)).said.some(l => /Completed$/.test(l)) && (await box()).includes(REPLY), 10000, 'the plain turn told').catch(() => {})
+    await settle([v], 600)
+    h = await since(was)
+    check(`${a}, unmarked: the answer said, then Completed, and it is in the prompt box`, h.said.join(' ').includes(REPLY) && h.said.some(l => /Completed$/.test(l)) && (await box()).includes(REPLY), { ...h, box: await box() })
+    await clearBox()
+    was = await heard()
+    await tell([a], 'Marked, here. Where is the kettle?', FROM)
+    await settle([v], 1000)
+    h = await since(was)
+    const [row, ...more] = await rowsWith('Marked, here.')
+    check(`${a}, marked: nothing said, no voice, the prompt box empty`, nothing(h) && !(await box()), { ...h, box: await box() })
+    check(`${a}, marked: the message is one collapsed row, and its answer is there`, row?.expanded === 'false' && !more.length && (await rowsWith(REPLY)).length >= 2, { row, more, answers: await rowsWith(REPLY) })
+  }
+
+  say('A TURN THAT FAILS')
+  await v.open('Photo Organizer')
+  await until(async () => !(await unread()).length, 5000, 'none unread')
+  await settle([v], 800)
+  const failure = async (sentBy) => {
+    was = await heard()
+    await tell(AGENTS, `${sentBy ? 'Marked' : 'Plain'}, this one FAILS.`, sentBy)
+    await until(async () => (await unread()).length === 4, 8000, 'all four unread').catch(() => {})
+    await settle([v], 800)
+    const got = { ...(await since(was)), unread: (await unread()).sort() }
+    for (const a of got.unread) await v.open(NAMES[a])
+    await v.open('Photo Organizer')
+    await settle([v], 800)
+    return got
+  }
+  const marked = await failure(FROM), plain = await failure(null)
+  // The words before the failure are the agent's own, and stay silent.
+  const told = (f) => JSON.stringify({ said: [...f.said].sort(), unread: f.unread })
+  say(`  away, marked: ${JSON.stringify(marked)}`)
+  say(`  away, plain:  ${JSON.stringify(plain)}`)
+  check('away: all four are unread, marked or not, and the same lines are said', marked.unread.length === 4 && told(marked) === told(plain), {})
+  for (const a of AGENTS) {
+    await v.open(NAMES[a])
+    await settle([v], 600)
+    was = await heard()
+    await tell([a], 'Marked, here, this one FAILS.', FROM)
+    await until(async () => (await since(was)).said.some(l => l.includes('failed on purpose')), 8000, 'the failure said').catch(() => {})
+    h = await since(was)
+    check(`${a}, on the session: the failure is said, and not the words before it`, h.said.some(l => l.includes('failed on purpose')) && !h.said.join(' ').includes('Trying that'), h)
+    await tell([a], 'Marked, last. Where is the kettle?', FROM)
+    await clearBox()
+  }
+
+  const everySession = async (how) => {
+    for (const a of AGENTS) {
+      await v.open(NAMES[a])
+      await until(async () => (await rowsWith('Marked, last.')).length > 0, 20000, `${a}: its conversation after the ${how}`).catch(() => {})
+      await settle([v], 600)
+      const [row, ...more] = await rowsWith('Marked, last.')
+      const [typed] = await rowsWith('Plain, here.')
+      check(`${a}, after the ${how}: the marked message is one collapsed row, the unmarked one is not, and the prompt box is empty`,
+        row?.expanded === 'false' && !more.length && !!typed && typed.expanded !== 'false' && !(await box()), { row, more, typed, box: await box() })
+    }
+    h = await heard()
+    const theirs = [...h.said, ...h.spoken].filter(l => /kettle|Marked/.test(l))
+    check(`after the ${how}: none of it said or spoken, and none unread`, !theirs.length && !(await unread()).length, { theirs, unread: await unread() })
+  }
+  say('AFTER A RELOAD')
+  const reload = async () => {
+    await page.evaluate('window.__old = true')
+    await page.send('Page.reload', {})
+    await until(async () => (await page.evaluate('!window.__old && !!window.__said')) === true, 20000, 'the new page')
+  }
+  await reload()
+  await everySession('reload')
+
+  say('AFTER A RESTART OF THE SERVER')
+  // Grok's record of a conversation, where the plugin looks for it.
+  const grokHome = path.join(SERVER_HOME, '.grok', 'sessions', encodeURIComponent(path.join(root, id('grok'))))
+  fs.rmSync(grokHome, { recursive: true, force: true })
+  const grokId = JSON.parse(fs.readFileSync(path.join(memory, `${id('grok')}.json`), 'utf8')).session_id
+  fs.mkdirSync(path.join(grokHome, grokId), { recursive: true })
+  fs.writeFileSync(path.join(grokHome, grokId, 'chat_history.jsonl'), '')
+  for (const s of Object.values(program)) s.disconnect()
+  if (!await gracefulStop(server)) throw new Error('the server did not stop')
+  ;({ server, ok } = await startDevServer({ name: 'server-again', keepRecord: true, graceful: true, env }))
+  if (!ok) throw new Error('the server did not come back')
+  for (const a of AGENTS) {
+    const s = await connect(a)
+    // Running is said as it starts; its conversation is whole once the agent has replayed it.
+    await until(() => fs.readFileSync(path.join(LOGS, 'server-again.log'), 'utf8').includes(`[RESTORE] ${NAMES[a]} (${a}) resumed`), 30000, `${a} resumed`)
+    const joined = await ack(s, 'unified:join-project', { project_id: await projectKey(id(a)), with_history: true })
+    const prompts = (joined?.buffered_events || []).filter(m => m.secondary_type === 'user_text').map(m => ({ words: turnText(m) || JSON.stringify(m.content), sent_by: m.sent_by }))
+    const wrong = prompts.filter(m => /^Marked/.test(m.words) !== (JSON.stringify(m.sent_by) === JSON.stringify(FROM)))
+    check(`${a}: all its ${prompts.length} messages are back, each marked one with its sender, and no other`, prompts.length >= 7 && !wrong.length, { prompts })
+  }
+  await everySession('restart, on the page that stayed open')
+  await reload()
+  await everySession('restart and a reload')
+
+  const entries = controlLog().slice(logStart).split('\n').filter(Boolean).map(l => JSON.parse(l))
+  const sends = entries.filter(e => e.action === 'unified:send-message' && e.caller?.client_name === 'night-runner')
+  check(`the control log has each of the ${sent} messages, and none of their words`, sends.length === sent && !/kettle/.test(controlLog().slice(logStart)), { sends: sends.length, sent })
+  const keptMarks = path.join(PROFILE_DIR, 'senders')
+  const files = fs.readdirSync(keptMarks, { recursive: true }).filter(f => /jsonl$/.test(f)).map(f => fs.readFileSync(path.join(keptMarks, f), 'utf8'))
+  check('the files with the marks have none of the messages\' words', files.length >= 4 && files.every(t => !/Marked|Where is|blue shelf/.test(t)), { files: files.length })
+  for (const s of Object.values(program)) s.disconnect()
+  page.close()
+  say('AGENTMESSAGE RESULT: ' + (pass ? 'PASS' : 'FAIL'))
+}
+
+/**
  * OWNECHO (Brett, 2026-11-17: "I hear my own message read back"). Two LOCKED
  * servers in one set, the page served by A and paired with it (covering both) - as
  * a real fleet runs. On each server a Claude session (fake CLI) and an ACP
@@ -14708,6 +14941,8 @@ try {
     await songSketchCheck()
   } else if (mode === 'acp-viewers') {
     await acpViewersCheck()
+  } else if (mode === 'agentmessage') {
+    await agentMessageCheck()
   } else if (mode === 'ownecho') {
     await ownEchoCheck()
   } else if (mode === 'speechmatrix') {

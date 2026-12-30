@@ -98,7 +98,7 @@ On `/unified`, a project is named `<server_id>:<project_id>`.
 `unified:join-project`: `{ project_id, session_type?, with_history? }`
 
 - Ack: `{ ok, running, session_id, buffered_events }`.
-- When a session is running, the ack also has `session_type`, `model`, `working`, `compacting`, `usage` and `background_agents`.
+- When a session is running, the ack also has `session_type`, `model`, `working`, `compacting`, `usage` and `background_agents`. It has `turn_sent_by` when the turn now, or the last one, is an agent's or a program's: see [Messages from an agent or a program](#messages-from-an-agent-or-a-program).
 - With `with_history: true`, `buffered_events` holds the newest history page, with `start`, `older`, `older_counts` and `total`.
 - A running session of a different agent than `session_type` is reported as not running.
 - A connection can join as many projects as it likes, one request each. Joining one again does no harm.
@@ -114,18 +114,20 @@ On `/unified`, a project is named `<server_id>:<project_id>`.
 - On failure: `{ error }`. The server also sends `unified:error`.
 - If another Clarity server on this machine runs the project now, the failure also has `in_use_elsewhere`.
 
-`unified:send-message`: `{ session_id, prompt, client_message_id? }`
+`unified:send-message`: `{ session_id, prompt, client_message_id?, sent_by? }`
 
 - A message to a stopped session starts it again with its conversation, then is given to it. The ack is then `{ ok: true, started: true, session_id }`, with the new session's id. The connection hears the new session already.
 
 - `prompt` is text, or a list of blocks: `{ type: 'text', text }` and `{ type: 'image', name?, alt?, source: { type: 'base64', media_type, data } }`. One socket message can be 10 MB at most. `alt` is the picture's alt text, in your own words: up to 1000 characters.
+- `client_message_id`: optional. Your own id for the message, up to 100 characters. It comes back in the message's `metadata.client_message_id`.
+- `sent_by` says who the message is from, when it isn't the person: see [Messages from an agent or a program](#messages-from-an-agent-or-a-program).
 - Ack: `{ ok: true }` once the prompt is taken. The reply comes as events.
 - On failure: `{ error }`.
 
 `unified:cancel`: `{ session_id }`
 
 - Stops the current turn.
-- Ack: `{ ok, returned }`. `returned` holds prompts that were waiting, and were taken back.
+- Ack: `{ ok, returned }`. `returned` holds prompts that were waiting, and were taken back. One that an agent or a program sent is taken back too, but isn't in `returned`.
 
 `unified:stop-session`: `{ session_id }`
 
@@ -134,7 +136,7 @@ On `/unified`, a project is named `<server_id>:<project_id>`.
 `unified:join-session`: `{ session_id }`
 
 - Rejoins after a reconnect.
-- Ack: `{ ok, running, buffered_events, start, older, older_counts, total, working, compacting }`.
+- Ack: `{ ok, running, buffered_events, start, older, older_counts, total, working, compacting, turn_sent_by? }`.
 
 `unified:get-history`: `{ project_id, before?, limit? }`
 
@@ -162,7 +164,7 @@ Each goes to every connection in the session's room:
 - `unified:session-started`.
 - `unified:session-model`: `{ session_id, model }`. The model the session now runs: a live change it took, or the model the agent says it ran.
 - `unified:message`: one message, in Clarity's own format. See below.
-- `unified:working`: `{ session_id, project_id, working }`. `true` as a turn starts, `false` as it ends.
+- `unified:working`: `{ session_id, project_id, working, turn_sent_by? }`. `true` as a turn starts, `false` as it ends.
 - `unified:compacting`: `{ session_id, project_id, compacting }`. `true` as the agent starts to compact its conversation, `false` as it finishes. The turn can go on after it.
 - `unified:activity`: a turn is alive but quiet.
 - `unified:tasks`: sub-agents still running.
@@ -185,6 +187,7 @@ Clarity turns each agent's ACP messages into one format:
 - `content`: the text.
 - `metadata.is_delta`: `true` when this is one streamed piece of a longer message.
 - `metadata.is_final`: `true` on the last piece. Its `content` is the whole message, not only what is new.
+- `sent_by` and `turn_sent_by`: see [Messages from an agent or a program](#messages-from-an-agent-or-a-program).
 
 A message is complete when `is_final` is `true`, or when `is_delta` isn't. To show a reply as it is written, add up the pieces, then replace them with the last one. To get only complete messages, skip each one with `is_delta` and no `is_final`.
 
@@ -205,7 +208,35 @@ Messages have no turn id. Prompts sent to one session are taken one at a time, i
 An agent can also start a turn by itself, such as when its background work ends. That turn sends `unified:working` and its messages.
 
 - With Claude Code, it ends with a `session_result` too. With Grok, it doesn't.
-- Nothing marks such a turn yet. So a program can't be sure that the next `session_result` answers its own prompt.
+- Nothing says that a turn is of this kind, except `metadata.self_started` with Claude Code. So a program can't be sure that the next `session_result` answers its own prompt.
+
+### Messages from an agent or a program
+
+A message your program sends counts as the person's own: Clarity reads out its answer, marks the session unread and puts the answer in the prompt box. When the message isn't from the person, say so with `sent_by` on `unified:send-message`:
+
+`sent_by: { kind: 'agent', name: 'night-runner', subject: 'the tests are ready' }`
+
+- `kind`: `agent`, `program` or `person`. A message from a `person` is treated as one without the field.
+- `name`: who sent it. Up to 40 letters, digits, spaces, dots, dashes and underscores.
+- `subject`: optional. One line of up to 100 characters.
+- If Clarity can't read the field, such as another `kind` or no `name`, it takes the message as one without the field.
+- It is a label only. It gives no right and changes no permission.
+
+For a message from an `agent` or a `program`, and the turn it starts:
+
+- Nothing is read out, the session isn't marked unread, and nothing goes in the prompt box. The message is a collapsed row, and the answer is in the conversation.
+- These are still told: a turn that fails, an agent's program that stops, a session error, and "Stopped".
+- A question in the reply text is silent, and so is a step that fails while the turn goes on. The person isn't told that the agent asks something, so your program has to read the answer.
+- Work that ends in the background later, such as a sub-agent, belongs to the turn that started it. When Clarity can't tell which turn that was, it is told.
+- A message the person sends while such a turn runs waits as usual, and its own turn is told.
+
+What comes back:
+
+- `sent_by` is on the message itself in `unified:message`, in history, and after the server restarts.
+- `turn_sent_by: { kind, name, message_id }` is on each `unified:message` that such a turn brings, and on its `unified:working`. `message_id` is the `id` of the message that started the turn. What is still told comes without it. After the server restarts, earlier answers don't have it.
+- When a stop takes your waiting message back, its `id` is in `unified:prompts-withdrawn`. Nothing else tells you, so listen for it. Match it to the `id` of the `unified:message` with your `metadata.client_message_id`. The message leaves the conversation, and the server's control log keeps that it was taken back.
+
+A server without this ignores the field and treats the message as the person's.
 
 ### Permissions and questions
 

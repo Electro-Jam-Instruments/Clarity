@@ -368,7 +368,7 @@ export function defineGrokConnector(ctx) {
         session.subagentStarted(u.subagent_id, u.description || u.subagent_type);
       } else if (u.sessionUpdate === 'subagent_finished' && u.subagent_id) {
         session.subagentFinished(u.subagent_id);
-        if (u.will_wake) session.working(true);
+        if (u.will_wake) session.working(true, [u.subagent_id]);
       } else if (u.sessionUpdate === 'turn_completed') {
         session.endTurn();
         if (/^subagent-completed-/.test(String(u.prompt_id || ''))) session.working(false);

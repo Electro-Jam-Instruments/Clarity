@@ -103,6 +103,7 @@ export const CHECKS = [
   ['settings', "a project's saved model and effort start the CLI, whichever device starts it"],
   ['servedstrict', 'two locked members of one set, one pairing link opened at the serving server: both rows connect and load their projects, before and after a reload'],
   ['ownecho', `a prompt sent to Claude and ACP sessions, on the page's own server and another: never read back; the reply once, then "Completed", then Ready`],
+  ['agentmessage', "a message an agent sent, with each of the four agents, on screen and not, after a reload and a server restart: nothing said or spoken, not unread, nothing in the prompt box, in the conversation and the control log; its failed turn is told; the same message with no sender gives all of them"],
   ['slowload', `a reload on a slow link (throttled): two locked servers, twelve projects each, long running histories - the rail right and the open session's newest message in time, and half the bytes it took before`],
   ['orderedload', 'sessions load one at a time, in rail order: after a throttled reload, no join is sent before the one before is answered, the open session goes first, each row says Connecting (the open one "Connecting, getting messages") while it waits, "N sessions found" is said once, then only "Loading <name>" and "<name> ready"'],
   ['slowlink', 'a slow link is not a dead server: throttled hard, the other server answering 12 s late - join, send, stop and start complete, "Still waiting" said at most once each, never "unresponsive", the rail steady; a server killed mid-request IS reported'],
@@ -149,13 +150,13 @@ export const MODES_BY_AREA = {
   'install and update - install.ps1, update-swap.ps1, setup-service.ps1, bin/, kokoroAddon.js, the release package':
     ['installfirst', 'standalone', 'npmrefused', 'voicefirst', 'updateinuse', 'swupdate', 'versions', 'pairfirst'],
   'what is said - liveRegion.js, useSessionView.js, SessionUI.jsx, ModelSwitcher.jsx notices, speech-matrix.mjs':
-    ['speechmatrix', 'ownecho', 'compacts', 'taskreread', 'showkept', 'idlestop', 'archive', 'song-sketch', 'voicetab', 'bgvoice', 'slowlink', 'orderedload'],
+    ['speechmatrix', 'ownecho', 'compacts', 'taskreread', 'showkept', 'idlestop', 'archive', 'song-sketch', 'voicetab', 'bgvoice', 'slowlink', 'orderedload', 'agentmessage'],
   'which pages a server takes - auth.js, requestGuard.js, allowedOrigins.js, localhostPeers.js, localTrust.js':
     ['localhostpeers', 'realorigins', 'failclosed', 'servedstrict', 'thisbrowser'],
   'connections and loading - socketConnection.js, loadQueue.js, useServerConnections.js, useUnifiedSession.js, peerTransport.js':
     ['slowload', 'orderedload', 'slowlink', 'railstill', 'servedstrict', 'realorigins', 'ownecho', 'speechmatrix'],
   'messages and the prompt box - components/messages/, PromptEditor.jsx, SessionUI.jsx, SessionView.jsx':
-    ['smoke', 'pictures', 'picturewords', 'scroll', 'focusedstays', 'tabname', 'upkey', 'msgkeys', 'msgmouse', 'finalize-focus', 'defaulteffort', 'subagents', 'pastebuilt', 'icons', 'widths', 'actionrow', 'ownecho'],
+    ['smoke', 'pictures', 'picturewords', 'scroll', 'focusedstays', 'tabname', 'upkey', 'msgkeys', 'msgmouse', 'finalize-focus', 'defaulteffort', 'subagents', 'pastebuilt', 'icons', 'widths', 'actionrow', 'ownecho', 'agentmessage'],
   'settings, models and look - Settings/, ModelSwitcher.jsx, modelCatalog.js, theme and focus CSS':
     ['settingstabs', 'gearkey', 'settingsesc', 'reducedflash', 'focuscolor', 'focustrace', 'settings', 'voicetab', 'addproject', 'projectstree']
 }

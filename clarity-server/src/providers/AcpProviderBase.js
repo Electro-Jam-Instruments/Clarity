@@ -34,7 +34,7 @@
  * - 'session-output': { session_id, event } (normalized message; a streamed
  *   message ends with its whole text and metadata.is_final - see _closeStream;
  *   an accepted prompt is one too, metadata.source 'user')
- * - 'session-working': { session_id, project_id, working } (a turn starts or ends)
+ * - 'session-working': { session_id, project_id, working[, turn_sent_by] } (a turn starts or ends)
  * - 'session-compacting': { session_id, project_id, compacting } (a compaction starts or ends)
  * - 'session-prompts-withdrawn': { session_id, message_ids } (Stop took queued prompts back)
  * - 'session-error': { session_id, error, type } ('prompt': one turn failed;
@@ -50,7 +50,9 @@ import { realpathSync } from 'fs';
 import { randomUUID } from 'crypto';
 import { createMachine } from '../../../shared/lifecycle/machine.js';
 import { capKept, historyPage } from '../../lib/historyCap.js';
+import { recordSentBy, restoreSentBy, wordsOf } from '../../lib/sentBy.js';
 import { releaseFolder } from '../../lib/folderClaims.js';
+import { isUnattended } from '../../../shared/config/sentBy.js';
 import { hasPictures, picturesNamed, recordPictures, restorePictures, takePictures } from '../../lib/pictures.js';
 import {
   normalizeACPEvent,
@@ -89,6 +91,10 @@ export function resolveCommand(options = {}, defaultCommand) {
   }
   return { command, prefixArgs };
 }
+
+/** Codex's word on a sub-agent, in the title it sends: 'start', 'complete' or null. */
+const subagentStep = (msg) => /^(start|complete) subagent\b/i.exec(String(msg.metadata?.tool_name || ''))?.[1].toLowerCase() || null;
+const subagentName = (msg) => msg.metadata?.tool_input?.subagent_type || 'sub-agent';
 
 /** A normalized message's kind: a change of kind ends a streamed message. */
 const messageTypeOf = (m) => m.message_type || `${m.primary_category}:${m.secondary_type}`;
@@ -369,9 +375,7 @@ class AcpProviderBase extends EventEmitter {
       log: (tag, msg, data = {}) => provider._log(tag, msg, { session_id: session.id, ...data }),
       subagentStarted: (key, name) => provider._subagentStarted(session, key, name),
       subagentFinished: (key) => provider._subagentFinished(session, (r) => r.key === key),
-      working: (on) => provider.emit('session-working', {
-        session_id: session.id, project_id: session.project_id, working: !!on, since: on ? new Date().toISOString() : null
-      }),
+      working: (on, after) => provider._ownTurn(session, on, after),
       compacting: (on) => provider._setCompacting(session, on),
       endTurn: () => provider._closeStream(session),
       modelRunning: (model) => provider._modelRunning(session, model)
@@ -405,9 +409,10 @@ class AcpProviderBase extends EventEmitter {
    * @param {string} [opts.client_message_id] - the sending device's own id for
    *   this prompt, carried back on the prompt it is sent (so that device, and
    *   only it, can say "sent")
+   * @param {Object} [opts.sent_by] - who sent it, as lib/sentBy.js read it
    * @returns {Promise<Object>} Prompt completion result
    */
-  async sendPrompt(sessionId, prompt, { client_message_id: clientMessageId = null } = {}) {
+  async sendPrompt(sessionId, prompt, { client_message_id: clientMessageId = null, sent_by: sentBy = null } = {}) {
     const session = this._getSession(sessionId);
 
     // AN OPEN QUESTION TAKES THE NEXT MESSAGE as its answer, at once: the turn
@@ -418,14 +423,19 @@ class AcpProviderBase extends EventEmitter {
         ? prompt.filter(b => b?.type === 'text').map(b => b.text).join('\n')
         : String(prompt ?? '');
       let answered;
+      // A person's answer makes the rest of the turn theirs, and it is told (#168).
+      const sender = session.turnSender;
+      if (!isUnattended(sentBy)) session.turnSender = null;
       try {
         answered = await client.answerQuestion(text);
+        if (!answered) session.turnSender = sender;
       } catch (e) {
+        session.turnSender = sender;
         this.emit('session-error', { session_id: sessionId, error: `Could not answer the agent's question: ${e.message}`, type: 'prompt' });
         throw e;
       }
       if (answered) {
-        this._recordPrompt(session, prompt, { queued: false, client_message_id: clientMessageId });
+        this._recordPrompt(session, prompt, { queued: false, client_message_id: clientMessageId, sent_by: sentBy });
         return { stop_reason: 'answered' };
       }
     }
@@ -438,7 +448,8 @@ class AcpProviderBase extends EventEmitter {
     const entry = {
       message: this._recordPrompt(session, prompt, {
         queued: session.state === 'prompting' || session.waiting.length > 0,
-        client_message_id: clientMessageId
+        client_message_id: clientMessageId,
+        sent_by: sentBy
       }),
       withdrawn: false
     };
@@ -496,7 +507,9 @@ class AcpProviderBase extends EventEmitter {
   /**
    * Take every waiting prompt off the queue: it will not run, it leaves the
    * history, and every client is told to take its line away
-   * ('session-prompts-withdrawn'). Its text goes back to whoever pressed Stop.
+   * ('session-prompts-withdrawn'). Its text goes back to whoever pressed Stop,
+   * for their edit box - never an agent's or a program's words (#168): that
+   * sender hears by its message's id that it was taken back.
    */
   _withdrawQueued(session) {
     const taken = session.waiting.filter(e => !e.withdrawn);
@@ -505,7 +518,13 @@ class AcpProviderBase extends EventEmitter {
     const ids = new Set(taken.map(e => e.message.id));
     session.messageHistory = session.messageHistory.filter(m => !ids.has(m.id));
     this.emit('session-prompts-withdrawn', { session_id: session.id, message_ids: [...ids] });
-    return taken.map(e => e.message.text_content).filter(Boolean);
+    return taken.filter(e => !isUnattended(e.message.sent_by)).map(e => e.message.text_content).filter(Boolean);
+  }
+
+  /** The waiting messages of agents and programs, which a Stop takes back: for the control log, never their words. */
+  waitingUnattended(sessionId) {
+    return (this.sessions.get(sessionId)?.waiting || []).map(e => (e.withdrawn ? null : e.message)).filter(m => isUnattended(m?.sent_by))
+      .map(m => ({ message_id: m.id, sent_by: m.sent_by, length: String(m.text_content || '').length }));
   }
 
   /**
@@ -636,10 +655,8 @@ class AcpProviderBase extends EventEmitter {
    */
   _noteSubagentLifecycle(session, msg) {
     if (msg.primary_category !== 'SUBAGENT') return;
-    const title = String(msg.metadata?.tool_name || '');
-    const isStart = /^Start subagent\b/i.test(title);
-    const isDone = /^Complete subagent\b/i.test(title);
-    if (!isStart && !isDone) return;
+    const step = subagentStep(msg);
+    if (!step) return;
     const callId = msg.metadata?.tool_id;
     const seen = session._subagentCalls || (session._subagentCalls = new Set());
     if (callId) {
@@ -647,10 +664,10 @@ class AcpProviderBase extends EventEmitter {
       if (seen.size >= 500) seen.delete(seen.values().next().value);
       seen.add(callId);
     }
-    const name = msg.metadata?.tool_input?.subagent_type || 'sub-agent';
+    const name = subagentName(msg);
     // Codex gives a start and its completion DIFFERENT call ids, so a completion is
     // matched to a running sub-agent of the same name.
-    if (isStart) this._subagentStarted(session, callId || name, name);
+    if (step === 'start') this._subagentStarted(session, callId || name, name, msg.turn_sent_by || null);
     else this._subagentFinished(session, (r) => r.name === name);
   }
 
@@ -667,10 +684,11 @@ class AcpProviderBase extends EventEmitter {
     this.emit('session-model', { session_id: session.id, model });
   }
 
-  _subagentStarted(session, key, name) {
+  _subagentStarted(session, key, name, sender = this._senderNow(session, {})) {
     const running = session.runningSubagents || (session.runningSubagents = []);
     if (running.some((r) => r.key === key)) return;
-    running.push({ key, name: name || 'sub-agent' });
+    running.push({ key, name: name || 'sub-agent', sender });
+    this._noteStarted(session, key, sender);
     this.emit('session-tasks', this.getBackgroundTasks(session.id));
   }
 
@@ -963,6 +981,9 @@ class AcpProviderBase extends EventEmitter {
       promptQueue: null, // Tail of the single-flight prompt chain
       waiting: [], // Accepted prompts not yet run: { message, withdrawn }
       turnPrompt: null, // The recorded prompt of the turn running now (echo check)
+      turnSender: null, // The turn's turn_sent_by, when an agent or a program started it (#168)
+      ownTurn: null, // A turn of the agent's own, running now: { sender } (_ownTurn)
+      startedBy: null, // Map: tool call or sub-agent id -> the turn_sent_by it was started under, or null
       // Trips exactly once, when this session reaches `ended`. A queued prompt
       // races it so that killing a session releases its waiters AT THAT MOMENT,
       // rather than leaving them awaiting a turn whose client may never answer.
@@ -1011,10 +1032,10 @@ class AcpProviderBase extends EventEmitter {
           // sent the prompt used to know a turn was running - a reloaded page or
           // another device showed "Ready" all through it (SongSketch's Codex, a long
           // browser test). Entering and leaving this state is said to every client.
-          $enter: () => this.emit('session-working', { session_id: session.id, project_id: session.project_id, working: true }),
+          $enter: () => this._sayWorking(session, true),
           $exit: () => {
             this._setCompacting(session, false);
-            this.emit('session-working', { session_id: session.id, project_id: session.project_id, working: false });
+            this._sayWorking(session, false);
           },
           TURN_DONE: 'ready',
           // BUG-A1 fix: back to ready ONLY while the ACPClient survived the
@@ -1038,6 +1059,87 @@ class AcpProviderBase extends EventEmitter {
         }
       }
     });
+  }
+
+  /** A turn started or ended, and whose it is (#168). */
+  _sayWorking(session, working) {
+    this.emit('session-working', {
+      session_id: session.id, project_id: session.project_id, working,
+      ...(session.turnSender ? { turn_sent_by: session.turnSender } : {})
+    });
+  }
+
+  /**
+   * A TURN OF THE AGENT'S OWN started or ended (the connector says so). `after`:
+   * the ids of the work that ended before it (tool calls, sub-agents). It is an
+   * agent's or a program's turn when all of that work was started in such turns;
+   * not known, it is told (#168).
+   */
+  _ownTurn(session, on, after = []) {
+    if (on) {
+      const senders = after.map(id => session.startedBy?.get(id));
+      session.ownTurn = { sender: senders.length && senders.every(Boolean) ? senders.at(-1) : null };
+    }
+    const sender = session.ownTurn?.sender;
+    if (!on) session.ownTurn = null;
+    // A prompt has waited for this turn, and its own starts now: still working,
+    // and for whom. Without it the end of this silent turn was the last word.
+    if (!on && sender && session.state === 'prompting') {
+      this._sayWorking(session, true);
+      return;
+    }
+    this.emit('session-working', {
+      session_id: session.id, project_id: session.project_id, working: !!on, since: on ? new Date().toISOString() : null,
+      ...(sender ? { turn_sent_by: sender } : {})
+    });
+  }
+
+  /**
+   * WHOSE TURN BROUGHT THIS (#168): a message of a turn that an agent or a
+   * program started says so (turn_sent_by), and the page tells nothing of it by
+   * itself. What a sub-agent or a background task brings is of the turn that
+   * started it, whatever runs by then. What is still told goes without the field:
+   * a question the agent waits on, an error, a turn of its own that failed.
+   */
+  _ofTurn(session, msg) {
+    const { tool_id: id, parent_tool_use_id: parent, agent_work: work, is_error: failed } = msg.metadata || {};
+    if (session.ownTurn && failed && msg.secondary_type === 'session_result') session.ownTurn.sender = null;
+    const done = this._finishedSubagent(session, msg);
+    const call = !done && msg.type === 'tool_call';
+    let sender;
+    if (parent || work) sender = session.startedBy?.get(parent || work);
+    else if (done) sender = done.sender;
+    else if (!call && session.startedBy?.has(id)) sender = session.startedBy.get(id);
+    else sender = this._senderNow(session, msg);
+    // What this call starts is the same turn's. An id used again is the newer call's.
+    if (id && (call || done)) this._noteStarted(session, id, sender);
+    if (!sender || msg.message_type === 'SYSTEM:error' || session.client?.pendingQuestion) return msg;
+    return { ...msg, turn_sent_by: sender };
+  }
+
+  /** The sender of the turn a message with no work of its own belongs to, or null. */
+  _senderNow(session, msg) {
+    if (session.ownTurn) return session.ownTurn.sender;
+    if (session.state === 'prompting') return session.turnSender;
+    // Between turns: the last piece of the turn just answered (Copilot), unless
+    // what a person's turn started still runs and may be speaking.
+    const late = msg.metadata?.is_delta && !this.endsOwnTurns && !(session.runningSubagents || []).some(r => !r.sender);
+    return late ? session.turnSender : null;
+  }
+
+  /** The turn that started this work (null: a person's), kept for as long as the work may report. */
+  _noteStarted(session, id, sender) {
+    session.startedBy ??= new Map();
+    session.startedBy.delete(id);
+    session.startedBy.set(id, sender || null);
+    // Past this the oldest are told again, as anything not known is.
+    if (session.startedBy.size > 5000) session.startedBy.delete(session.startedBy.keys().next().value);
+  }
+
+  /** The running sub-agent whose finish this is (Codex names it in the title), or null. */
+  _finishedSubagent(session, msg) {
+    const name = msg.primary_category === 'SUBAGENT' && subagentStep(msg) === 'complete' && subagentName(msg);
+    return (name && session.runningSubagents?.find(r => r.name === name)) || null;
   }
 
   /**
@@ -1159,9 +1261,13 @@ class AcpProviderBase extends EventEmitter {
 
     // A turn starting ends whatever the agent was still saying on its own.
     this._closeStream(session);
+    session.turnSender = isUnattended(promptMessage?.sent_by)
+      ? { kind: promptMessage.sent_by.kind, name: promptMessage.sent_by.name, message_id: promptMessage.id }
+      : null;
     session.machine.send('PROMPT');
     session.turnPrompt = this._handOver(session, promptMessage);
     recordPictures(session.turnPrompt, session.messageHistory, this._whereOf(session));
+    recordSentBy(session.turnPrompt, session.messageHistory, session.droppedWords, this._whereOf(session));
     // When this turn began - GET /api/activity says how long it has been working.
     session.turnStartedAt = new Date();
 
@@ -1183,7 +1289,7 @@ class AcpProviderBase extends EventEmitter {
     // "Conversation compacted" instead of a bare "Completed".
     session.compactTurn = String(promptText || '').trim().toLowerCase() === '/compact';
     if (session.compactTurn) {
-      const notice = buildCompactingMessage({ source: this.source });
+      const notice = this._ofTurn(session, buildCompactingMessage({ source: this.source }));
       this._pushHistory(session, notice);
       this.emit('session-output', { session_id: session.id, event: notice });
       this._setCompacting(session, true);
@@ -1237,13 +1343,15 @@ class AcpProviderBase extends EventEmitter {
         ? 'Stopped'
         : ((typeof own.summary === 'string' && own.summary.trim()) || (session.lastAssistantText || '').trim() ||
           (session.compactTurn ? 'Conversation compacted' : 'Completed'));
-      const resultMsg = buildSessionResultMessage({
+      const built = buildSessionResultMessage({
         stop_reason: stopReason,
         usage: session.lastUsage || null,
         summary,
         source: this.source,
         extra_metadata: own.metadata
       });
+      // "Stopped" is told: it answers whoever pressed Stop.
+      const resultMsg = isCancelled || !session.turnSender ? built : { ...built, turn_sent_by: session.turnSender };
       this._noteRepeat(session, resultMsg);
       this._pushHistory(session, resultMsg);
       // The turn is over: drop the output of commands that already finished.
@@ -1278,6 +1386,7 @@ class AcpProviderBase extends EventEmitter {
       // of leaving a zombie-ready session that fails every later prompt.
       // So 'prompt' errors are a TURN that failed; a broken session is told
       // by its session-ended.
+      session.turnSender = null;   // a failure is told, whoever sent the message (#168)
       session.machine.send('TURN_FAIL', {
         clientReady: session.client.state === 'ready',
         stop_reason: 'crashed'
@@ -1299,7 +1408,7 @@ class AcpProviderBase extends EventEmitter {
    * address in `images` (lib/pictures.js): history is replayed on every join and
    * kept for the whole session, and a pasted image can be megabytes.
    */
-  _recordPrompt(session, prompt, { queued, client_message_id: clientMessageId = null }) {
+  _recordPrompt(session, prompt, { queued, client_message_id: clientMessageId = null, sent_by: sentBy = null }) {
     const text = Array.isArray(prompt)
       ? prompt.filter(b => b.type === 'text').map(b => b.text).join('\n')
       : prompt;
@@ -1313,6 +1422,7 @@ class AcpProviderBase extends EventEmitter {
       primary_category: 'USER',
       secondary_type: 'user_text',
       message_type: 'USER:user_text',
+      ...(sentBy ? { sent_by: sentBy } : {}),
       context: queued ? ['queued'] : [],
       is_history: false,
       metadata: {
@@ -1387,10 +1497,11 @@ class AcpProviderBase extends EventEmitter {
     this._bufferEvent(session, next);
   }
 
-  /** A resume's replay is all here: its last message is whole, and its pictures are back. */
+  /** A resume's replay is all here: its last message is whole, and its pictures and senders are back. */
   _finishReplay(session) {
     if (session.pendingDelta?.is_history) this._closeStream(session);
     session.messageHistory = restorePictures(session.messageHistory, this._whereOf(session));
+    session.messageHistory = restoreSentBy(session.messageHistory, session.droppedWords, this._whereOf(session));
   }
 
   /**
@@ -1505,6 +1616,8 @@ class AcpProviderBase extends EventEmitter {
       this._bufferEvent(session, { ...msg, is_history: true });
       return;
     }
+
+    msg = this._ofTurn(session, msg);
 
     // The end of a turn the agent started itself (Claude Code).
     if (msg.secondary_type === 'session_result') this._noteRepeat(session, msg);
@@ -1692,6 +1805,7 @@ class AcpProviderBase extends EventEmitter {
         error: err.message,
         type: 'process'
       });
+      session.turnSender = null;   // a failure is told (#168)
       session.machine.send('CLIENT_ERROR', { stop_reason: 'crashed' });
     });
 
@@ -1700,6 +1814,7 @@ class AcpProviderBase extends EventEmitter {
     // ended-entry deregisters, sweeps and emits session-ended once.
     client.on('close', (code, signal) => {
       this._log('CLOSE', `client closed`, { sid: session.id, code, signal, state: session.state });
+      session.turnSender = null;   // a failure is told (#168)
       session.machine.send('CLIENT_CLOSED', {
         stop_reason: 'crashed',
         exit_code: code,
@@ -1766,6 +1881,7 @@ class AcpProviderBase extends EventEmitter {
           session.pendingDelta = this._newPendingDelta(event, eventType);
         } else {
           session.pendingDelta.content += (event.content || '');
+          if (!event.turn_sent_by) delete session.pendingDelta.turn_sent_by;   // part of it is told: all of it is (#168)
         }
       }
     } else {
@@ -1827,7 +1943,15 @@ class AcpProviderBase extends EventEmitter {
    * (lib/historyCap.js).
    */
   _capHistory(session) {
+    const list = session.messageHistory;
     capKept(session, 'messageHistory');
+    // Which of the same words a message is (lib/sentBy.js) counts the ones dropped too.
+    for (const m of list.slice(0, list.length - session.messageHistory.length)) {
+      if (m.secondary_type !== 'user_text') continue;
+      const words = wordsOf(m);
+      session.droppedWords ??= new Map();
+      session.droppedWords.set(words, (session.droppedWords.get(words) || 0) + 1);
+    }
   }
 
   /**
@@ -1863,6 +1987,7 @@ class AcpProviderBase extends EventEmitter {
       timestamp: new Date().toISOString(),
       context: [],
       is_history: !!event.is_history,   // a resume's replay stays history (2026-10-23)
+      ...(event.turn_sent_by ? { turn_sent_by: event.turn_sent_by } : {}),
       metadata: { source: this.source }
     };
   }

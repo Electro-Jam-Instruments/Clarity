@@ -30,6 +30,7 @@ import projectsRouter, {
 import { ExitCode } from '../../lib/exitCodes.js';
 import { initSessionRecord, recordSessionStarted, recordSessionEnded, stoppedSession } from '../../lib/sessionRecord.js';
 import { readPicture, recordPictures, takePictures } from '../../lib/pictures.js';
+import { initSenders, recordSentBy } from '../../lib/sentBy.js';
 import { loadPlugins, PLUGIN_API_VERSION } from '../../lib/plugins.js';
 import { __resetCatalogCachesForTests, whenLiveQueriesSettled } from '../../lib/modelCatalog/index.js';
 
@@ -585,6 +586,29 @@ describe('DELETE /api/projects/:id (remove / delete)', () => {
     addProject();
     await api('DELETE', '/api/projects/alpha?deleteFiles=true');
     expect(readPicture('alpha', id)).toBeNull();
+  });
+
+  test("who sent its messages goes when it is deleted, and stays when it is only removed (#168)", async () => {
+    const kept = fs.mkdtempSync(path.join(os.tmpdir(), 'senders-'));
+    initSenders({ dir: kept });
+    const addProject = () => {
+      const folder = makeProjectDir('alpha');
+      writeProjectsJson([{ project_id: 'alpha', name: 'Alpha', relative_path: 'alpha' }]);
+      loadProjectsFromConfig();
+      return folder;
+    };
+    const message = { id: 'u1', secondary_type: 'user_text', text_content: 'Ready', sent_by: { kind: 'agent', name: 'night-runner' } };
+    recordSentBy(message, [message], undefined, { project_id: 'home-server:alpha', conversation_id: 'c1', folder: addProject() });
+    const file = path.join(kept, 'alpha', 'c1.jsonl');
+    expect(fs.existsSync(file)).toBe(true);
+
+    await api('DELETE', '/api/projects/alpha');
+    expect(fs.existsSync(file)).toBe(true);
+    addProject();
+    await api('DELETE', '/api/projects/alpha?deleteFiles=true');
+    expect(fs.existsSync(file)).toBe(false);
+    initSenders({ dir: null });
+    fs.rmSync(kept, { recursive: true, force: true });
   });
 
   test('acks 404 for unknown project and 400 for the root project', async () => {

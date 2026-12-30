@@ -79,6 +79,7 @@
 import { getMessageTypeConfig } from '../../../shared/config/messageTypeConfig.js'
 import { getVoiceCategoryForMessage } from '../../../shared/config/voiceMapping.js'
 import { applyReadingMode } from '../../../shared/utils/readingModeHelper.js'
+import { isUnattended } from '../../../shared/config/sentBy.js'
 import {
   normalizeForSessionCompleteComparison,
   buildSessionCompleteAnnouncement,
@@ -181,6 +182,18 @@ export function decideAnnouncement(message, ctx = {}) {
   const trace = d.trace
 
   if (!message || !message.primary_category) {
+    return d
+  }
+
+  // A TURN AN AGENT OR A PROGRAM STARTED (#168) is there to read, and nothing of
+  // it is told: not read, no voice, not in the prompt box. What is still told in
+  // it (a failure, a question) comes without the field.
+  if (isUnattended(message.turn_sent_by)) {
+    trace.push({
+      level: 'info', category: 'A11Y_ANNOUNCE', name: 'a11y_announce.unattended_turn',
+      message: 'An agent or a program started this turn - not announcing',
+      data: { messageId: message.id, turn_sent_by: message.turn_sent_by }
+    })
     return d
   }
 

@@ -56,6 +56,7 @@ export function readShow(projectId) {
  * @param {boolean} [opts.isVisible=true] - This session is the visible tab
  * @param {Array}  [opts.messages=[]] - Normalized messages from the session hook
  * @param {string|null} [opts.streamingMessageId=null] - Current streaming message id
+ * @param {boolean} [opts.streamingUnattended=false] - it is of a turn an agent or a program started (#168)
  * @param {string|null} [opts.sessionStatus=null] - Session status (model resync trigger)
  * @param {string|null} [opts.connectionError=null] - Warning-banner text (announced, D6)
  * @param {string|null} [opts.sessionError=null] - Error-banner text (announced, D6)
@@ -78,6 +79,7 @@ export function useSessionView({
   isVisible = true,
   messages = [],
   streamingMessageId = null,
+  streamingUnattended = false,
   sessionStatus = null,
   connectionError = null,
   sessionError = null,
@@ -537,11 +539,12 @@ export function useSessionView({
   // ---------------------------------------------------------------------------
   const prevStreamingIdRef = useRef(null)
   useEffect(() => {
-    if (streamingMessageId && prevStreamingIdRef.current === null) {
+    // (Not for a turn that is not read, #168: it must not cut off one that is.)
+    if (streamingMessageId && prevStreamingIdRef.current === null && !streamingUnattended) {
       ttsManager.clearQueueForSession(projectId)
     }
     prevStreamingIdRef.current = streamingMessageId
-  }, [streamingMessageId, projectId])
+  }, [streamingMessageId, streamingUnattended, projectId])
 
   // ---------------------------------------------------------------------------
   // D6: connection/session error announcements (has-ever-connected gate)

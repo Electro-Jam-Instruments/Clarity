@@ -385,7 +385,7 @@ function onControl(msg) {
 // play after the turn's init; TWO_COMPACTS (TWO\_COMPACTS from the prompt box)
 // compacts twice, spaced so a page can see each step, then replies.
 let hanging = false
-function realTurn(msg, steps) {
+async function realTurn(msg, steps) {
   const text = [msg.message?.content].flat().map(c => (typeof c === 'string' ? c : c?.text || '')).join('\n')
   if (process.env.FAKE_CLI_PROMPTS_FILE) fs.appendFileSync(process.env.FAKE_CLI_PROMPTS_FILE, JSON.stringify(text) + '\n')
   remember('user', { role: 'user', content: msg.message?.content })
@@ -442,6 +442,8 @@ function realTurn(msg, steps) {
     }, parseInt(process.env.FAKE_CLI_BG_MS || '300', 10))
     return
   }
+  // FAKE_CLI_TURN_MS: a turn takes this long, so that a page sees it work.
+  if (process.env.FAKE_CLI_TURN_MS) await new Promise(r => setTimeout(r, parseInt(process.env.FAKE_CLI_TURN_MS, 10)))
   if (control?.next === 'fail') {
     emit({ type: 'result', subtype: 'success', is_error: true, result: control.message, session_id: conversationId })
     return

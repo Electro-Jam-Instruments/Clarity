@@ -66,6 +66,13 @@ describe('progress follows the session\'s show buttons', () => {
     renderList([step(1)], { announceToScreenReader: off, showToolCalls: false })
     expect(off.mock.calls.some(([t]) => /^Bash/.test(t))).toBe(false)
   })
+
+  it('nothing of it is read in a turn that an agent started, with everything shown (#168)', () => {
+    const say = jest.fn()
+    const theirs = (m) => ({ ...m, turn_sent_by: { kind: 'agent', name: 'night-runner', message_id: 'u1' } })
+    renderList([...subagentRun(), step(1)].map(theirs), { announceToScreenReader: say, showSubagents: true, showToolCalls: true })
+    expect(say.mock.calls).toEqual([])
+  })
 })
 
 // ONLY NEWS IS SAID (Brett, 2026-11-01: on a send he heard "sending ... audio

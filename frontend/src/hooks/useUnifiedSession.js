@@ -24,6 +24,7 @@ import { createSessionViewMachine } from '../../../shared/lifecycle/sessionViewM
 import { keepRecent, canLoadOlder } from '../utils/messageLimit.js';
 import { HISTORY_PAGE } from '@shared/config/historyPage.js';
 import { isSubagentStart } from '@shared/utils/rowKinds.js';
+import { isUnattended } from '@shared/config/sentBy.js';
 import { newClientMessageId } from '../utils/ownMessage.js';
 import { loadQueue } from '../services/loadQueue.js';
 import { watchAck, connectionLostWords } from '../utils/socketAck.js';
@@ -273,6 +274,7 @@ export function useUnifiedSession({
   // Flush any not-yet-spoken tail of the current stream to the announcer.
   // Must run BEFORE streaming refs are cleared (reads content + type).
   function flushStreamingAnnounce() {
+    if (isUnattended(streamingTypeRef.current?.turn_sent_by)) return;
     const announcer = streamingAnnouncerRef.current;
     if (!announcer) return;
     const full = streamingContentRef.current || '';
@@ -309,6 +311,19 @@ export function useUnifiedSession({
   // Context use from the agent's last usage pulse { used, size, at } - kept after
   // the turn ends, for the status bar.
   const [usage, setUsage] = useState(null);
+  // A TURN TO TELL OF HAS RUN since the view last said a reply was in (#168): one
+  // that a person started, or that failed. The server says whose each turn is;
+  // a turn of an agent or a program that ends well leaves this as it is.
+  const turnToTellRef = useRef(false);
+  const droppedInTurnRef = useRef(false);   // the connection dropped while a turn ran
+  const noteTurnSender = useCallback((sender) => {
+    if (!isUnattended(sender)) turnToTellRef.current = true;
+  }, []);
+  const takeTurnToTell = useCallback(() => {
+    const due = turnToTellRef.current;
+    turnToTellRef.current = false;
+    return due;
+  }, []);
   // Sub-agents still running while the session itself is free (2026-11-11).
   const [backgroundAgents, setBackgroundAgents] = useState(0);
 
@@ -395,6 +410,7 @@ export function useUnifiedSession({
       context: [],
       wasStreamed: true,
       is_history: false,
+      ...(typeInfo.turn_sent_by ? { turn_sent_by: typeInfo.turn_sent_by } : {}),
       metadata: { source: 'copilot-cli' }
     };
   }
@@ -510,6 +526,8 @@ export function useUnifiedSession({
         // as "Disconnected, session running" (Brett, 2026-11-18).
         sendView('SESSION_ENDED');
       }
+      if (response.working || droppedInTurnRef.current) noteTurnSender(response.turn_sent_by);
+      droppedInTurnRef.current = false;
       // Nothing running is nothing working: a turn this view saw start before
       // its connection dropped is over if its session is gone.
       applyServerWorkingRef.current(response.running ? response.working : false);
@@ -661,6 +679,7 @@ export function useUnifiedSession({
       // server cannot send this socket its last piece). On reconnect the server
       // says what is running and whether it is working, and replaces what is shown.
       finalizeStreamingContent();
+      droppedInTurnRef.current = droppedInTurnRef.current || isStreamingRef.current;
       setIsStreaming(false);
     });
 
@@ -759,7 +778,7 @@ export function useUnifiedSession({
         // decideAnnouncement's streaming dedup does not read it a second time.
         if (!hadStream && event.content) {
           const announcer = streamingAnnouncerRef.current;
-          if (announcer) {
+          if (announcer && !isUnattended(event.turn_sent_by)) {
             announcer(event.content, {
               type: event.type || 'text',
               role: event.role || 'assistant',
@@ -803,7 +822,11 @@ export function useUnifiedSession({
           };
         }
 
+        // Not told (#168): what comes while it isn't is never read later either.
+        const unattended = isUnattended(event.turn_sent_by);
+        streamingTypeRef.current.turn_sent_by = event.turn_sent_by;
         streamingContentRef.current += (event.content || '');
+        if (unattended) announcedLengthRef.current = streamingContentRef.current.length;
         setStreamingContent(streamingContentRef.current);
 
         // Ref-driven phrase announcement — runs synchronously here in the socket
@@ -812,7 +835,7 @@ export function useUnifiedSession({
         // intermediate phrases of short/fast replies). The blind user hears the
         // reply build phrase-by-phrase as it streams, not all at once at the end.
         const announcer = streamingAnnouncerRef.current;
-        if (announcer) {
+        if (announcer && !unattended) {
           let safety = 0;
           while (safety < 50) {
             safety++;
@@ -921,6 +944,7 @@ export function useUnifiedSession({
     // A turn starting or ending, whoever sent it.
     socket.on('unified:working', (data) => {
       if (data?.session_id && data.session_id !== sessionIdRef.current) return;
+      noteTurnSender(data?.turn_sent_by);
       applyServerWorkingRef.current(data?.working);
     });
 
@@ -974,6 +998,7 @@ export function useUnifiedSession({
       // stands. Its turn ended with it ('working: false' came first).
       finalizeStreamingContent();
 
+      if (data.stop_reason === 'crashed') turnToTellRef.current = true;   // a failure is told, whoever's turn it was (#168)
       setIsStreaming(false);
       setUsage(null);   // a session that has ended uses no context
       setBackgroundAgents(0);   // ...and has no sub-agents running
@@ -1402,6 +1427,7 @@ export function useUnifiedSession({
           // is not there.
           if (response.running) {
             sendView('SESSION_STARTED'); // joined a live session → active ('ready')
+            if (response.working) noteTurnSender(response.turn_sent_by);
             applyServerWorkingRef.current(response.working);
             setCompacting(!!response.compacting);
           }
@@ -1479,6 +1505,8 @@ export function useUnifiedSession({
     streamingMessageId,
     streamingContent,
     streamingType,
+    streamingUnattended: isUnattended(streamingTypeRef.current?.turn_sent_by),
+    takeTurnToTell,
     // Context use for the status bar: the last known value, kept after a
     // turn ends (it is still the context the next turn starts from).
     usage,

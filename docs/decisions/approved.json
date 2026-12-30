@@ -1064,6 +1064,62 @@
       "approved_by": "Brett",
       "date": "2026-12-30",
       "note": "2026-12-29: \"yes\", to \"May I build, test and merge these nine pieces?\". The page said of this one: at the end of a reply with a queued message, \"Completed\" always comes before \"sent\", with every agent (#131). This item is two log lines moved unchanged into a function for it; nobody hears them."
+    },
+    {
+      "id": "bbf0a770543b",
+      "file": "frontend/src/reading/announceDecision.js",
+      "summary": "what is said: frontend/src/reading/announceDecision.js line 82: now \"import { isUnattended } from '../../../shared/config/sentBy.js'\", was \"import { isDoneEnoughMessage } from '../../../shared/utils/messageNormalizer.js'\"",
+      "approved_by": "Brett",
+      "date": "2026-12-30",
+      "note": "2026-12-29: \"agreed on both, so do we queue this\", to the plan that messages between agents show as one collapsed row, are not read out and do not mark the session unread; and \"i like our plan so it is not in a copy / paste\", for the field that says who sent it (#168, #148). This is his yes to the behaviour. The merge needs his own yes."
+    },
+    {
+      "id": "67ca500149ff",
+      "file": "frontend/src/reading/announceDecision.js",
+      "summary": "what is said: frontend/src/reading/announceDecision.js line 191: now \"if (isUnattended(message.turn_sent_by)) {\", was \"if (ctx.announceProgress === false && message.metadata?.subtype === 'progress_summary') {\"",
+      "approved_by": "Brett",
+      "date": "2026-12-30",
+      "note": "2026-12-29: \"agreed on both, so do we queue this\", to the plan that messages between agents show as one collapsed row, are not read out and do not mark the session unread; and \"i like our plan so it is not in a copy / paste\", for the field that says who sent it (#168, #148). This is his yes to the behaviour. The merge needs his own yes."
+    },
+    {
+      "id": "735aec1fe936",
+      "file": "frontend/src/reading/announceDecision.js",
+      "summary": "what is said: frontend/src/reading/announceDecision.js line 193: now \"level: 'info', category: 'A11Y_ANNOUNCE', name: 'a11y_announce.unattended_turn',\" and 2 more lines, was \"level: 'info', category: 'A11Y_ANNOUNCE', name: 'a11y_announce.progress_off',\"",
+      "approved_by": "Brett",
+      "date": "2026-12-30",
+      "note": "2026-12-29: \"agreed on both, so do we queue this\", to the plan that messages between agents show as one collapsed row, are not read out and do not mark the session unread; and \"i like our plan so it is not in a copy / paste\", for the field that says who sent it (#168, #148). This is his yes to the behaviour. The merge needs his own yes."
+    },
+    {
+      "id": "989b5c94780b",
+      "file": "shared/config/messageTypeConfig.js",
+      "summary": "defaults: shared/config/messageTypeConfig.js line 18: now \"import { isUnattended } from './sentBy.js';\"",
+      "approved_by": "Brett",
+      "date": "2026-12-30",
+      "note": "2026-12-29: \"agreed on both, so do we queue this\", to the plan that messages between agents show as one collapsed row, are not read out and do not mark the session unread; and \"i like our plan so it is not in a copy / paste\", for the field that says who sent it (#168, #148). This is his yes to the behaviour. The merge needs his own yes."
+    },
+    {
+      "id": "1cbc35dedfcc",
+      "file": "shared/config/messageTypeConfig.js",
+      "summary": "defaults: shared/config/messageTypeConfig.js line 44: now \"'USER:agent_message': {\" and 20 more lines",
+      "approved_by": "Brett",
+      "date": "2026-12-30",
+      "note": "2026-12-29: \"agreed on both, so do we queue this\", to the plan that messages between agents show as one collapsed row, are not read out and do not mark the session unread; and \"i like our plan so it is not in a copy / paste\", for the field that says who sent it (#168, #148). This is his yes to the behaviour. The merge needs his own yes."
+    },
+    {
+      "id": "e8bd7aea7050",
+      "file": "shared/config/messageTypeConfig.js",
+      "summary": "defaults: shared/config/messageTypeConfig.js line 478: now \"readingMode: 'all'\", was \"readingMode: 'all',\"",
+      "approved_by": "Brett",
+      "date": "2026-12-30",
+      "note": "2026-12-29: \"agreed on both, so do we queue this\", to the plan that messages between agents show as one collapsed row, are not read out and do not mark the session unread; and \"i like our plan so it is not in a copy / paste\", for the field that says who sent it (#168, #148). This is his yes to the behaviour. The merge needs his own yes."
+    },
+    {
+      "id": "293ca349f70e",
+      "file": "shared/config/messageTypeConfig.js",
+      "summary": "defaults: shared/config/messageTypeConfig.js line 774: now \"const key = message.secondary_type === 'user_text' && isUnattended(message.sent_by)\" and 2 more lines, was \"const key = `${message.primary_category}:${message.secondary_type}`;\"",
+      "approved_by": "Brett",
+      "date": "2026-12-30",
+      "note": "2026-12-29: \"agreed on both, so do we queue this\", to the plan that messages between agents show as one collapsed row, are not read out and do not mark the session unread; and \"i like our plan so it is not in a copy / paste\", for the field that says who sent it (#168, #148). This is his yes to the behaviour. The merge needs his own yes."
     }
   ]
 }

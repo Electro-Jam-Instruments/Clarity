@@ -75,6 +75,8 @@ export default class ClaudeClient extends EventEmitter {
         this.ownTurn = false;       // a turn Claude started itself is running
         this.backgroundRunning = 0; // sub-agents, commands and monitors running now
         this.waitingWrite = null;   // a message held until Claude's own turn ends
+        this.taskCalls = new Map(); // background task id → the tool call that started it
+        this.ended = [];            // the tool calls whose tasks ended since Claude's last own turn
         this.cancelled = false;
         this.agents = new Map();    // running sub-agents: key → name
         this.controls = new Map();  // control request id → { resolve, reject }
@@ -291,6 +293,7 @@ export default class ClaudeClient extends EventEmitter {
             event.interrupted = true;
         }
 
+        this._noteTask(event);
         const out = this.translator.take(event);
         if (out.agents) {
             this._noteAgents(out.agents);
@@ -300,7 +303,8 @@ export default class ClaudeClient extends EventEmitter {
         if (out.init && !this.replaying) this.session?.modelRunning?.(out.init.model);
         if (out.init && !this.pending && !this.ownTurn) {
             this.ownTurn = true;
-            this.session?.working(true);
+            this.session?.working(true, this.ended);
+            this.ended = [];
         }
         if ('compacting' in out && !this.replaying) this.session?.compacting?.(out.compacting);
         if (out.messages.length) this.emit('messages', out.messages);
@@ -342,6 +346,13 @@ export default class ClaudeClient extends EventEmitter {
                 }
             });
         }
+    }
+
+    /** Which tool call each background task is of, and which ended: a turn of Claude's own is for those. */
+    _noteTask({ type, subtype, task_id: task, tool_use_id: call }) {
+        if (type !== 'system' || !task) return;
+        if (call) this.taskCalls.set(task, call);
+        if (subtype === 'task_notification' && !this.replaying) this.ended.push(this.taskCalls.get(task) || task);
     }
 
     /** The running sub-agents, from Claude's full list: each start and finish is said once. */

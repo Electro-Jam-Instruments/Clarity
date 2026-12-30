@@ -51,7 +51,7 @@ import { ACP_SESSION_TYPES, DEFAULT_ACP_SESSION_TYPE } from '../../../shared/con
 import { projectStore } from '../routes/projects.js';
 import { serverIdentity } from '../serverIdentity.js';
 import { safeOn } from './safeOn.js';
-import { addSessionLookup } from '../controlLog.js';
+import { addSessionLookup, callerFromSocket, recordControl } from '../controlLog.js';
 import { pageAnswer } from './tagHistory.js';
 import { wordsOnce } from './wordsOnce.js';
 import { historyPage } from '../historyCap.js';
@@ -62,6 +62,7 @@ import { claimFolder, releaseFolder } from '../folderClaims.js';
 import { issuePass } from '../sessionPass.js';
 import { pluginLaunchOptions, pluginProjectSettings } from '../plugins.js';
 import { stoppedSession } from '../sessionRecord.js';
+import { readSentBy } from '../sentBy.js';
 
 /**
  * Every registered ACP provider, in ACP_SESSION_TYPES order.
@@ -326,6 +327,9 @@ function providerForSession(sessionId, providers) {
   return providers?.[DEFAULT_ACP_SESSION_TYPE];
 }
 
+/** Whose turn runs, or ran last, for a page that joins: turn_sent_by, or nothing (#168). */
+const turnSenderOf = (session) => (session?.turnSender ? { turn_sent_by: session.turnSender } : {});
+
 /** The room of every page that has a project open. */
 const projectRoom = (projectId) => `unified-project-${projectId}`;
 
@@ -519,6 +523,7 @@ export function attachUnifiedHandlers(io, providers = {}) {
           // Mid-turn now? The server's own record, never guessed by the client.
           working: running.session.state === 'prompting',
           compacting: !!running.session.compacting,
+          ...turnSenderOf(running.session),
           // Sub-agents still running - always said, so a joining client keeps no old count.
           background_agents: running.provider.getBackgroundTasks?.(sessionId)?.agents || 0 });
       }
@@ -693,7 +698,7 @@ export function attachUnifiedHandlers(io, providers = {}) {
     });
 
     safeOn(socket, 'unified:send-message', async (data, ack) => {
-      const { session_id: sessionId, prompt, client_message_id: clientMessageId } = data || {};
+      const { session_id: sessionId, prompt, client_message_id: clientMessageId, sent_by: sentBy } = data || {};
       uhLog('RCV', 'unified:send-message', { session_id: sessionId, promptLen: prompt?.length });
 
       if (!sessionId || !prompt) {
@@ -738,7 +743,8 @@ export function attachUnifiedHandlers(io, providers = {}) {
       // The sender's own id for this prompt, carried back on it (a short string
       // or nothing - it is only ever compared, never shown).
       const ownId = typeof clientMessageId === 'string' && clientMessageId.length <= 100 ? clientMessageId : null;
-      provider.sendPrompt(target, prompt, { client_message_id: ownId }).then(
+      const sender = readSentBy(sentBy);
+      provider.sendPrompt(target, prompt, { client_message_id: ownId, ...(sender ? { sent_by: sender } : {}) }).then(
         (result) => uhLog('RCV', 'send-message turn over', { session_id: target, stop_reason: result?.stop_reason }),
         (err) => uhLog('RCV', 'send-message turn FAILED', { session_id: target, error: err.message })
       );
@@ -787,7 +793,10 @@ export function attachUnifiedHandlers(io, providers = {}) {
       const { session_id: sessionId } = data || {};
       const provider = providerForSession(sessionId, providers);
       const live = !!(sessionId && provider?.hasSession(sessionId));
+      const unattended = live ? provider.waitingUnattended?.(sessionId) || [] : [];
       const returned = live ? provider.cancelPrompt(sessionId) || [] : [];
+      // Not among `returned`, so not in anyone's edit box: the control log keeps that it was taken back (#168).
+      for (const m of unattended) recordControl('message-taken-back', callerFromSocket(socket), { session_id: sessionId, ...m });
       uhLog('RCV', live ? 'unified:cancel -> cancelPrompt' : 'unified:cancel IGNORED (no live session)',
         { session_id: sessionId, returned: returned.length });
       if (typeof ack === 'function') ack({ ok: live, returned });
@@ -843,7 +852,8 @@ export function attachUnifiedHandlers(io, providers = {}) {
       if (typeof ack === 'function') {
         ack({ ok: true, running, buffered_events: bufferedEvents, ...page,
           working: running && provider.sessions?.get?.(sessionId)?.state === 'prompting',
-          compacting: running && !!provider.sessions?.get?.(sessionId)?.compacting });
+          compacting: running && !!provider.sessions?.get?.(sessionId)?.compacting,
+          ...turnSenderOf(running && provider.sessions?.get?.(sessionId)) });
       }
     });
 

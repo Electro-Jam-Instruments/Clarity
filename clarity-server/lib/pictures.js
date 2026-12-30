@@ -49,9 +49,10 @@ function rootDir() {
 }
 
 /** A session's project as this server names it: clients send "<server_id>:<project_id>". */
-const plainId = (key) => String(key).slice(String(key).indexOf(':') + 1);
+export const plainId = (key) => String(key).slice(String(key).indexOf(':') + 1);
 // Dots and stars encoded too: no id can name another folder.
-const projectDir = (projectId) => path.join(rootDir(), encodeURIComponent(projectId).replace(/[.*]/g, c => `%${c.charCodeAt(0).toString(16)}`));
+export const folderName = (id) => encodeURIComponent(id).replace(/[.*]/g, c => `%${c.charCodeAt(0).toString(16)}`);
+const projectDir = (projectId) => path.join(rootDir(), folderName(projectId));
 
 function mimeOf(bytes) {
     const text = bytes.subarray(0, 12).toString('latin1');

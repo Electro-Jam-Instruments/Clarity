@@ -82,6 +82,8 @@ export const SessionView = forwardRef(({
     streamingMessageId,
     streamingContent,
     streamingType,
+    streamingUnattended,
+    takeTurnToTell,
     usage,
     background_agents: backgroundAgents,
     status_known: statusKnown,
@@ -139,6 +141,7 @@ export const SessionView = forwardRef(({
     isVisible,
     messages,
     streamingMessageId,
+    streamingUnattended,
     connectionError: showConnectionError ? error : null,
     // The one place an error is said: the session's, or the last turn's.
     sessionError: shownSessionError || turnError || null,
@@ -264,8 +267,9 @@ export const SessionView = forwardRef(({
     if (!awaitingServer) {
       if (wasStreamingRef.current && !isStreaming) {
         updates.lastReplyTimestamp = new Date().toISOString()
-        // Mark unread if user isn't looking at this session
-        if (!isVisible) {
+        // Mark unread if user isn't looking at this session, and the turn was one
+        // to tell of (not an agent's or a program's, #168)
+        if (takeTurnToTell() && !isVisible) {
           updates.hasUnreadResponse = true
         }
       }
@@ -273,7 +277,7 @@ export const SessionView = forwardRef(({
     }
 
     updateProjectState(projectId, updates)
-  }, [projectId, viewState, isStreaming, isCompacting, backgroundAgents, error, isVisible, statusKnown, awaitingServer, updateProjectState])
+  }, [projectId, viewState, isStreaming, isCompacting, backgroundAgents, error, isVisible, statusKnown, awaitingServer, updateProjectState, takeTurnToTell])
 
   // In-flight startSession promise — coalesce concurrent first-sends without
   // disabling the Send control (which made Enter/send feel like Cancel).

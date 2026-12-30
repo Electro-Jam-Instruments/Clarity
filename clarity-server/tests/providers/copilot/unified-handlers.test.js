@@ -7,6 +7,10 @@
 
 import { jest } from '@jest/globals';
 import { EventEmitter } from 'events';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { __resetControlLogForTests, initControlLog } from '../../../lib/controlLog.js';
 
 const { attachUnifiedHandlers } = await import('../../../lib/socket/unified-handlers.js');
 const { historyPage } = await import('../../../lib/historyCap.js');
@@ -458,6 +462,16 @@ describe('unified-handlers', () => {
 
     // NEW in WP4: the sender's own id for the prompt goes to the provider, which
     // carries it back on the prompt (so that device alone says "sent").
+    it('passes on who sent it, and takes a message whose sender it cannot read as one with none (#168)', async () => {
+      const socket = ns.simulateConnection();
+      const ack = jest.fn();
+      await socket.trigger('unified:send-message', { session_id: 's1', prompt: 'Hi', sent_by: { kind: 'agent', name: 'night-runner', subject: 'ready', right: 'all' } }, ack);
+      await socket.trigger('unified:send-message', { session_id: 's1', prompt: 'Hi', sent_by: { kind: 'owner', name: 'night-runner' } }, ack);
+      expect(provider.sendPrompt).toHaveBeenNthCalledWith(1, 's1', 'Hi', { client_message_id: null, sent_by: { kind: 'agent', name: 'night-runner', subject: 'ready' } });
+      expect(provider.sendPrompt).toHaveBeenNthCalledWith(2, 's1', 'Hi', { client_message_id: null });
+      expect(ack.mock.calls).toEqual([[{ ok: true }], [{ ok: true }]]);
+    });
+
     it('passes the sender\'s client_message_id on, and nothing that is not a short string', async () => {
       const socket = ns.simulateConnection();
       await socket.trigger('unified:send-message', { session_id: 's1', prompt: 'Hi', client_message_id: 'c-1' }, jest.fn());
@@ -554,6 +568,25 @@ describe('unified-handlers', () => {
       expect(provider.cancelPrompt).toHaveBeenCalledWith('s1');
       // NEW in WP4: the queued prompts Stop took back go to whoever pressed it.
       expect(ack).toHaveBeenCalledWith({ ok: true, returned: ['queued text'] });
+    });
+
+    it('writes each agent message it took back to the control log, with no words, and tells no page of it (#168)', async () => {
+      const file = path.join(os.tmpdir(), `control-${process.pid}-168.jsonl`);
+      const broadcast = jest.fn();
+      initControlLog({ file, broadcast });
+      const socket = ns.simulateConnection();
+      const taken = { message_id: 'user-1', sent_by: { kind: 'agent', name: 'night-runner' }, length: 14 };
+      provider.waitingUnattended = jest.fn(() => [taken]);
+      provider.cancelPrompt.mockReturnValue([]);
+      const ack = jest.fn();
+      socket.trigger('unified:cancel', { session_id: 's1' }, ack);
+      const lines = fs.readFileSync(file, 'utf8').trim().split('\n').map(l => JSON.parse(l));
+      fs.rmSync(file);
+      __resetControlLogForTests();
+      expect(ack).toHaveBeenCalledWith({ ok: true, returned: [] });
+      const kept = lines.filter(l => l.action === 'message-taken-back');
+      expect(kept).toEqual([expect.objectContaining({ session_id: 's1', ...taken })]);
+      expect(broadcast.mock.calls.filter(([, d]) => d.action === 'message-taken-back')).toEqual([]);
     });
   });
 

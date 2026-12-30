@@ -59,6 +59,7 @@ import { setLaunchModelResolver } from './socket/launchModel.js';
 import { setRunningModelId } from '../src/providers/AcpProviderBase.js';
 import { attachUnifiedHandlers, resumeAcpSession } from './socket/unified-handlers.js';
 import { initPictures } from './pictures.js';
+import { initSenders } from './sentBy.js';
 import { initSessionRecord, takeRecordedSessions, recordSessionStarted, recordSessionEnded, recordSessionWorking, freezeSessionRecord, resumeRecordedSessions } from './sessionRecord.js';
 
 // Who can use this server: locked (paired keys, lib/authKeys.js) or unlocked
@@ -353,6 +354,7 @@ export async function startServer(config = {}) {
         file: writesNothing ? null : path.join(getConfigDir(), `running-sessions-${finalConfig.serverPort}.json`)
     });
     if (!writesNothing) initPictures({ dir: path.join(getConfigDir(), 'pictures') });
+    if (!writesNothing) initSenders({ dir: path.join(getConfigDir(), 'senders') });
     const sessionsToResume = takeRecordedSessions();
     noteResumesSessions(sessionsToResume.length > 0);   // /health: this boot says its own return
     const startedAt = new Date().toISOString();

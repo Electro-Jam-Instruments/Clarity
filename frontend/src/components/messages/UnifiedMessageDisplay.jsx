@@ -10,6 +10,7 @@ import { MessagePictures, PictureDialog, pictureName, picturesOf, withoutShownPi
 import { getOptionBorderStyle, getContentStyle } from './messagePalette.js'
 import { getMessageEmoji, getMessageIcon, getStreamingIcon } from './messageEmoji.jsx'
 import { isSubagentStart, isSubagentChild, isTodo, isToolProgress, isNoiseProgress, isShownKind, shownOf } from '@shared/utils/rowKinds.js'
+import { isUnattended } from '@shared/config/sentBy.js'
 import { isMessageShown } from './messageVisibility.js'
 import { useCollapsibleGroups } from './useCollapsibleGroups.js'
 import { logger, LOG_CATEGORIES } from '@shared/utils/logging/logger.js'
@@ -303,7 +304,8 @@ export const UnifiedMessageDisplay = forwardRef(({
         live: group.live,
         // Its row is on screen: a group whose launch is not in the list, or is
         // hidden, has no row - nothing about it is said (messageVisibility.js).
-        shown: !!group.start && isMessageShown(group.start, messages, show)
+        shown: !!group.start && isMessageShown(group.start, messages, show),
+        unattended: isUnattended(group.start?.turn_sent_by)   // an agent's turn: nothing of it is told (#168)
       })
     })
 
@@ -330,7 +332,7 @@ export const UnifiedMessageDisplay = forwardRef(({
       // While the group's newest message is history, its count is noted, not said.
       // So it is while the group has no row shown: showing it later replays nothing.
       const said = maxTasksSaidRef.current.get(toolId) || 0
-      if (!current.live || !current.shown) { maxTasksSaidRef.current.set(toolId, Math.max(said, current.taskCount)); return }
+      if (!current.live || !current.shown || current.unattended) { maxTasksSaidRef.current.set(toolId, Math.max(said, current.taskCount)); return }
       if (prev && current.status === prev.status && (current.taskCount <= said || current.status !== 'running')) return
       maxTasksSaidRef.current.set(toolId, Math.max(said, current.taskCount))
 
@@ -500,7 +502,8 @@ export const UnifiedMessageDisplay = forwardRef(({
         tool_name: group.tool_name,
         latestContent: group.latestContent,
         live: !!group.live,
-        shown: isMessageShown(group.first, messages, show)
+        shown: isMessageShown(group.first, messages, show),
+        unattended: isUnattended(group.first.turn_sent_by)
       })
     })
 
@@ -513,7 +516,7 @@ export const UnifiedMessageDisplay = forwardRef(({
       // live, a step count only when it rises - never a send trimming old steps.
       if (!current.live) return   // a replayed step (reconnect, rejoin) is not news
       if (prev && current.stepCount < prev.stepCount) return
-      if (!current.shown) return   // no row on screen: nothing said
+      if (!current.shown || current.unattended) return   // no row on screen, or an agent's turn: nothing said
 
       const toolLabel = current.tool_name || 'Working'
 

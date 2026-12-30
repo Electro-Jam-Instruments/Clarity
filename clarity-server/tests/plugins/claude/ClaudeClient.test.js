@@ -209,6 +209,28 @@ describe('Claude Code sessions', () => {
         delete process.env.FAKE_CLI_BG_MS;
     });
 
+    // A real session's own events: a command and a sub-agent end after the turn, each with a turn of Claude's own.
+    test.each([['an agent', { kind: 'agent', name: 'night-runner' }], ['a person', null]])('background work is of the turn that started it (#168): %s', async (_who, sender) => {
+        process.env.FAKE_CLI_BG_MS = '200';
+        const sid = id();
+        await provider.startSession(sid, workingDir, { project_id: 'notes' });
+        const working = [];
+        provider.on('session-working', (w) => working.push(w));
+        await provider.sendPrompt(sid, 'BG_RECORDED please', sender ? { sent_by: sender } : {});
+        // Another's turn while the work still runs: its answer is its own.
+        await provider.sendPrompt(sid, 'hello there', sender ? {} : { sent_by: { kind: 'program', name: 'night-runner' } });
+        await waitFor(() => rows().filter(m => m.secondary_type === 'session_result').length === 4, 5000, 'the last turn');
+        delete process.env.FAKE_CLI_BG_MS;
+        const other = rows().filter(m => /hello there/.test(m.text_content || '') && m.metadata?.source !== 'user');
+        expect(other.length).toBeGreaterThan(0);
+        for (const m of other) expect(!!m.turn_sent_by).toBe(!sender);
+        const results = rows().filter(m => m.secondary_type === 'session_result' && !/hello there/.test(m.text_content));
+        expect(results).toHaveLength(3);
+        for (const m of results) expect(!!m.turn_sent_by).toBe(!!sender);
+        for (const m of rows().filter(m => m.metadata?.parent_tool_use_id)) expect(!!m.turn_sent_by).toBe(!!sender);
+        expect(working.filter(w => !!w.turn_sent_by !== !!sender)).toHaveLength(2);
+    });
+
     test.each([['BG_AGENT', 1], ['BG_COMMAND', 0]])('each end says whether background work still runs, and whether Claude started the turn itself (#167): %s', async (word, agents) => {
         process.env.FAKE_CLI_BG_MS = '200';
         const sid = id();

@@ -1,0 +1,323 @@
+/**
+ * WHOSE TURN IT IS (#168), through the session core with a scripted agent. A
+ * message of an agent or a program carries sent_by, and everything its turn
+ * brings carries turn_sent_by. What is still told goes without, and a turn of a
+ * person, or with no mark, sends nothing it did not send before.
+ */
+import { jest } from '@jest/globals';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { CodexProvider } from '../fixtures/codexPlugin.js';
+import { GrokProvider } from '../fixtures/grokPlugin.js';
+import { forgetSenders, initSenders, readSentBy } from '../../lib/sentBy.js';
+import { HISTORY_LIMIT } from '../../lib/historyCap.js';
+
+const AGENT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'fake-acp-agent.mjs');
+const FROM = { kind: 'agent', name: 'night-runner', subject: 'the tests are ready' };
+const said = (sessionUpdate, text) => ({ update: { sessionUpdate, content: { type: 'text', text } } });
+const say = (text) => said('agent_message_chunk', text);
+const end = { end: { stopReason: 'end_turn' } };
+let work, provider, out, working, errors, savedScript;
+
+async function start(turns, { load, resume = false, agent: Agent = CodexProvider } = {}) {
+    const file = path.join(work, 'script.json');
+    fs.writeFileSync(file, JSON.stringify({ turns, load }));
+    process.env.FAKE_ACP_SCRIPT = file;
+    provider = new Agent();
+    out = []; working = []; errors = [];
+    provider.on('session-output', ({ event }) => out.push(event));
+    provider.on('session-working', (w) => working.push(w));
+    provider.on('session-error', (e) => errors.push(e));
+    await provider.startSession('s1', work, { command: [process.execPath, AGENT], project_id: 'home-server:recipe-book', resume });
+    return provider.sessions.get('s1');
+}
+beforeEach(() => {
+    jest.spyOn(console, 'log').mockImplementation(() => {});
+    savedScript = process.env.FAKE_ACP_SCRIPT;
+    work = fs.mkdtempSync(path.join(os.tmpdir(), 'sent-by-'));
+});
+afterEach(async () => {
+    const child = provider?.sessions.get('s1')?.client.process;
+    const gone = child && child.exitCode === null ? new Promise(r => child.once('exit', r)) : null;
+    provider?.stopAll();
+    await gone;
+    if (savedScript === undefined) delete process.env.FAKE_ACP_SCRIPT; else process.env.FAKE_ACP_SCRIPT = savedScript;
+    fs.rmSync(work, { recursive: true, force: true });
+    jest.restoreAllMocks();
+});
+
+const isPrompt = (m) => m.metadata?.source === 'user';
+const marks = (list) => list.map(m => m.turn_sent_by?.name ?? null);
+
+test('a marked message carries its sender, and all its turn brings says whose turn it is, live and in history', async () => {
+    const session = await start([{ steps: [said('agent_thought_chunk', 'Hm.'), say('Good '), say('work.'), end] }]);
+    await provider.sendPrompt('s1', 'The tests are ready.', { sent_by: FROM });
+    const prompt = out.find(isPrompt);
+    expect(prompt).toMatchObject({ sent_by: FROM, secondary_type: 'user_text', message_type: 'USER:user_text' });
+    expect(prompt.turn_sent_by).toBeUndefined();
+    const turn = { kind: 'agent', name: 'night-runner', message_id: prompt.id };
+    const brought = out.filter(m => !isPrompt(m));
+    expect(brought.length).toBeGreaterThan(3);
+    for (const m of brought) expect(m.turn_sent_by).toEqual(turn);
+    for (const m of session.messageHistory.filter(m => !isPrompt(m))) expect(m.turn_sent_by).toEqual(turn);
+    expect(session.messageHistory[0].sent_by).toEqual(FROM);
+    expect(working.map(w => [w.working, w.turn_sent_by])).toEqual([[true, turn], [false, turn]]);
+});
+
+test.each([['no mark', undefined], ['a person', { kind: 'person', name: 'laptop' }]])('%s: nothing of the turn is marked', async (_what, sentBy) => {
+    await start([{ steps: [say('Good work.'), end] }]);
+    await provider.sendPrompt('s1', 'A2A, night-runner to recipe-book: the tests are ready', { sent_by: sentBy });
+    expect(out.some(m => 'turn_sent_by' in m)).toBe(false);
+    expect(working).toEqual([true, false].map(on => ({ session_id: 's1', project_id: 'home-server:recipe-book', working: on })));
+    expect(out.find(isPrompt).sent_by).toEqual(sentBy);
+});
+
+test('a marked message that waits keeps its sender when its turn starts, and the turn before it is told', async () => {
+    await start([{ steps: [say('For the person.'), { wait_ms: 50 }, end] }, { steps: [say('For the agent.'), end] }]);
+    const person = provider.sendPrompt('s1', 'Mine first');
+    const agent = provider.sendPrompt('s1', 'Then the agent', { sent_by: FROM });
+    await Promise.all([person, agent]);
+    const [, waiting, taken] = out.filter(isPrompt);
+    expect(waiting.metadata.queued).toBe(true);
+    expect(taken).toMatchObject({ id: waiting.id, sent_by: FROM });
+    expect(taken.metadata.queued).toBeUndefined();
+    const at = out.indexOf(taken);
+    expect(new Set(marks(out.slice(0, at)))).toEqual(new Set([null]));
+    expect(new Set(marks(out.slice(at + 1)))).toEqual(new Set(['night-runner']));
+});
+
+test('a message a person types while a marked turn runs has a turn of its own, and it is told', async () => {
+    await start([{ steps: [say('For the agent.'), { wait_ms: 50 }, end] }, { steps: [say('For the person.'), end] }]);
+    await Promise.all([provider.sendPrompt('s1', 'From the agent', { sent_by: FROM }), provider.sendPrompt('s1', 'From the person')]);
+    const taken = out.filter(isPrompt).at(-1);
+    expect(new Set(marks(out.slice(out.indexOf(taken) + 1)))).toEqual(new Set([null]));
+    expect(working.map(w => w.turn_sent_by?.name ?? null)).toEqual(['night-runner', 'night-runner', null, null]);
+});
+
+test('a marked turn that fails: its end is told', async () => {
+    await start([{ steps: [say('Working on it.'), { error: { message: 'It broke' } }] }]);
+    await expect(provider.sendPrompt('s1', 'Go', { sent_by: FROM })).rejects.toThrow('It broke');
+    expect(errors).toEqual([expect.objectContaining({ type: 'prompt', error: expect.stringContaining('It broke') })]);
+    expect(working.map(w => w.turn_sent_by?.name ?? null)).toEqual(['night-runner', null]);
+});
+
+describe('what a program puts in sent_by', () => {
+    test.each([
+        [FROM, FROM],
+        [{ kind: 'program', name: 'night-runner' }, { kind: 'program', name: 'night-runner' }],
+        [{ kind: 'person', name: 'laptop', subject: '  two\nlines ' }, { kind: 'person', name: 'laptop', subject: 'two lines' }],
+        [{ kind: 'agent', name: 'n'.repeat(50), subject: 's'.repeat(120) }, { kind: 'agent', name: 'n'.repeat(40), subject: 's'.repeat(100) }],
+        [{ kind: 'agent', name: 'night-runner', subject: 7, right: 'all' }, { kind: 'agent', name: 'night-runner' }]
+    ])('%j is read as %j', (field, read) => expect(readSentBy(field)).toEqual(read));
+
+    test.each([undefined, null, 'agent', 7, [], {}, { kind: 'agent' }, { kind: 'agent', name: '  ' }, { kind: 'agent', name: 7 }, { kind: 'owner', name: 'night-runner' }, { name: 'night-runner' }])(
+        '%j counts as no field', (field) => expect(readSentBy(field)).toBeNull());
+});
+
+describe("work that ends after the turn that started it", () => {
+    const later = (ms) => new Promise(r => setTimeout(r, ms));
+    const until = async (seen) => { for (let i = 0; i < 100 && !seen(); i++) await later(20); expect(seen()).toBeTruthy(); };
+    const call = (title, toolCallId) => ({ update: { sessionUpdate: 'tool_call', title, toolCallId, status: 'in_progress' } });
+    const codexTurn = [call('Start subagent ping', 'c1'), say('Started.'), end, { wait_ms: 200 }, call('Complete subagent ping', 'c2'),
+        { update: { sessionUpdate: 'tool_call_update', toolCallId: 'c2', status: 'completed', content: [{ type: 'content', content: { type: 'text', text: 'DONE' } }] } }];
+    const ofCall = (id) => out.filter(m => m.metadata?.tool_id === id);
+
+    test.each([['an agent', FROM, 'night-runner'], ['a person', undefined, null]])("Codex: a sub-agent of %s's turn finishes while another turn runs, and is of its own turn", async (_who, sentBy, name) => {
+        await start([{ steps: codexTurn }, { steps: [say('Another.'), { wait_ms: 500 }, end] }]);
+        await provider.sendPrompt('s1', 'First', { sent_by: sentBy });
+        await provider.sendPrompt('s1', 'Second', { sent_by: sentBy ? undefined : FROM });
+        await until(() => ofCall('c2').length > 1);
+        expect(new Set(marks([...ofCall('c1'), ...ofCall('c2')]))).toEqual(new Set([name]));
+        expect(marks(out.filter(m => m.text_content === 'Another.' && m.metadata?.is_final))).toEqual([sentBy ? null : 'night-runner']);
+    });
+
+    const spawned = (id) => ({ notify: { sessionUpdate: 'subagent_spawned', subagent_id: id, subagent_type: 'general-purpose', description: 'Ping' } });
+    const finished = (id) => ({ notify: { sessionUpdate: 'subagent_finished', subagent_id: id, status: 'completed', will_wake: true } });
+    const ownTurn = [say('Both are done.'), { notify: { sessionUpdate: 'turn_completed', prompt_id: 'subagent-completed-1', stop_reason: 'end_turn' } }];
+
+    test.each([['an agent', FROM, 'night-runner'], ['a person', undefined, null]])("Grok: its own turn after a sub-agent of %s's turn is that turn's", async (_who, sentBy, name) => {
+        await start([{ steps: [spawned('a'), say('Started.'), end, { wait_ms: 100 }, finished('a'), ...ownTurn] }], { agent: GrokProvider });
+        await provider.sendPrompt('s1', 'First', { sent_by: sentBy });
+        await until(() => working.length === 4);
+        expect(marks(out.filter(m => m.text_content === 'Both are done.' && m.metadata?.is_final))).toEqual([name]);
+        expect(working.map(w => [w.working, w.turn_sent_by?.name ?? null])).toEqual([[true, name], [false, name], [true, name], [false, name]]);
+    });
+
+    test('Grok: a turn of its own after work it says nothing of is told, whoever had the turn before', async () => {
+        await start([{ steps: [say('Started.'), end, { wait_ms: 100 }, finished('never seen'), ...ownTurn] }], { agent: GrokProvider });
+        await provider.sendPrompt('s1', 'First', { sent_by: FROM });
+        await until(() => working.length === 4);
+        expect(marks(out.filter(m => m.text_content === 'Both are done.' && m.metadata?.is_final))).toEqual([null]);
+        expect(working.slice(2).map(w => w.turn_sent_by)).toEqual([undefined, undefined]);
+    });
+});
+
+describe('what is still told in a marked turn', () => {
+    test('a permission request goes to the agent as ever, and changes nothing about who may do what', async () => {
+        const ask = { permission: { toolCall: { toolCallId: 'c1', title: 'Edit README.txt', kind: 'edit' }, options: [{ optionId: 'allow_once', name: 'Allow once', kind: 'allow_once' }, { optionId: 'reject_once', name: 'Reject', kind: 'reject_once' }] } };
+        const seen = [];
+        for (const sentBy of [undefined, FROM]) {
+            const session = await start([{ steps: [ask, say('Edited.'), end] }]);
+            const answers = [];
+            const write = session.client.process.stdin.write.bind(session.client.process.stdin);
+            session.client.process.stdin.write = (line, ...rest) => { if (/"outcome"/.test(line)) answers.push(JSON.parse(line).result); return write(line, ...rest); };
+            const child = session.client.process;
+            await provider.sendPrompt('s1', 'Edit it', { sent_by: sentBy });
+            const gone = new Promise(r => child.once('exit', r));
+            provider.stopAll();
+            await gone;
+            seen.push(answers);
+        }
+        expect(seen[0]).toHaveLength(1);
+        expect(seen[1]).toEqual(seen[0]);
+    });
+
+    // An agent that asks (a plugin's client): what it says while it waits is the question.
+    test('a question: what is said while the agent waits for an answer goes without the mark, and a person\'s answer makes the rest theirs', async () => {
+        const session = await start([{ steps: [say('Before. '), { wait_ms: 150 }, said('agent_thought_chunk', 'Which one?'), { wait_ms: 150 }, say('After.'), end] }]);
+        const turn = provider.sendPrompt('s1', 'Go', { sent_by: FROM });
+        await new Promise(r => setTimeout(r, 80));
+        provider.capabilities = { ...provider.capabilities, questions: true };
+        session.client.pendingQuestion = { id: 'q1' };
+        session.client.answerQuestion = async () => { session.client.pendingQuestion = null; return true; };
+        await new Promise(r => setTimeout(r, 150));
+        await provider.sendPrompt('s1', 'The first');
+        await turn;
+        const of = (words) => out.filter(m => m.text_content === words && m.metadata?.is_final);
+        expect(marks([...of('Before. '), ...of('Which one?'), ...of('After.')])).toEqual(['night-runner', null, null]);
+        expect(working.at(-1).turn_sent_by).toBeUndefined();
+    });
+
+    test('"Stopped" is told: it answers whoever pressed Stop', async () => {
+        await start([{ steps: [say('Working.'), { wait_ms: 5000 }, end] }]);
+        const turn = provider.sendPrompt('s1', 'Go', { sent_by: FROM });
+        await new Promise(r => setTimeout(r, 100));
+        provider.cancelPrompt('s1');
+        await turn;
+        expect(out.at(-1)).toMatchObject({ secondary_type: 'session_result', text_content: 'Stopped' });
+        expect(out.at(-1).turn_sent_by).toBeUndefined();
+    });
+
+    test('an error of the session, and the agent\'s program ending in the turn: told', async () => {
+        const session = await start([{ steps: [say('Working.'), { wait_ms: 5000 }, end] }]);
+        const turn = provider.sendPrompt('s1', 'Go', { sent_by: FROM }).catch(() => {});
+        await new Promise(r => setTimeout(r, 100));
+        const error = { type: 'error', primary_category: 'SYSTEM', secondary_type: 'error', message_type: 'SYSTEM:error', content: 'Signed out', metadata: {} };
+        provider._take(session, { ...error });
+        expect(out.find(m => m.message_type === 'SYSTEM:error').turn_sent_by).toBeUndefined();
+        session.client.process.kill();
+        await turn;
+        expect(working.map(w => w.turn_sent_by?.name ?? null)).toEqual(['night-runner', null]);
+    });
+});
+
+describe('Stop, with messages waiting', () => {
+    test('gives back what a person wrote, and never an agent\'s words; both are taken back and named', async () => {
+        await start([{ steps: [say('Working.'), { wait_ms: 5000 }, end] }]);
+        const taken = [];
+        provider.on('session-prompts-withdrawn', (w) => taken.push(...w.message_ids));
+        const all = [provider.sendPrompt('s1', 'Running'), provider.sendPrompt('s1', 'From the agent', { sent_by: FROM }), provider.sendPrompt('s1', 'From the person')];
+        const [, agent, person] = out.filter(isPrompt);
+        expect(provider.waitingUnattended('s1')).toEqual([{ message_id: agent.id, sent_by: FROM, length: 14 }]);
+        expect(provider.cancelPrompt('s1')).toEqual(['From the person']);
+        expect(taken).toEqual([agent.id, person.id]);
+        expect(provider.waitingUnattended('s1')).toEqual([]);
+        await Promise.all(all);
+    });
+});
+
+describe('after a restart of the server', () => {
+    let kept;
+    const prompt = (text) => said('user_message_chunk', text).update;
+    const reply = (text) => say(text).update;
+    const files = () => fs.readdirSync(kept, { recursive: true }).map(f => path.join(kept, f)).filter(f => fs.statSync(f).isFile());
+    const senders = (session) => session.messageHistory.filter(m => m.secondary_type === 'user_text').map(m => m.sent_by?.name ?? null);
+    async function talk() {
+        const session = await start([{ steps: [say('Yes.'), end] }]);
+        await provider.sendPrompt('s1', 'Go on, please');
+        await provider.sendPrompt('s1', 'Go on, please', { sent_by: FROM });
+        await provider.sendPrompt('s1', 'Thanks');
+        const id = session.acp_session_id;
+        const child = session.client.process;
+        const gone = new Promise(r => child.once('exit', r));
+        provider.stopAll();
+        await gone;
+        return id;
+    }
+    // The spaces are not as they were sent: agents replay them in their own ways.
+    const again = (id) => start([{ steps: [say('Yes.'), end] }], { resume: true, load: { session_id: id, replay: [
+        prompt('Go on, please'), reply('Yes.'), prompt('Go on,  please\n'), reply('Yes.'), prompt('Thanks'), reply('Yes.')] } });
+    beforeEach(() => {
+        kept = fs.mkdtempSync(path.join(os.tmpdir(), 'senders-'));
+        initSenders({ dir: kept });
+    });
+    afterEach(() => {
+        initSenders({ dir: null });
+        fs.rmSync(kept, { recursive: true, force: true });
+    });
+
+    test('the mark is on its own message again, not on the same words of a person; no words are in the file', async () => {
+        const id = await talk();
+        expect(files()).toHaveLength(1);
+        const text = fs.readFileSync(files()[0], 'utf8');
+        expect(text.trim().split('\n')).toHaveLength(1);
+        expect(text).not.toMatch(/Go on|please|Thanks/);
+        const session = await again(id);
+        expect(senders(session)).toEqual([null, 'night-runner', null]);
+        expect(session.messageHistory.find(m => m.sent_by).sent_by).toEqual(FROM);
+        expect(session.turnSender ?? null).toBeNull();
+    });
+
+    test.each([
+        ['missing', (f) => fs.rmSync(f)],
+        ['empty', (f) => fs.writeFileSync(f, '')],
+        ['cut short', (f) => fs.writeFileSync(f, fs.readFileSync(f, 'utf8').slice(0, 60))],
+        ['not JSON', (f) => fs.writeFileSync(f, '\u0000\u0001 broken\n{')],
+        ['of other values', (f) => fs.writeFileSync(f, 'null\n7\n"x"\n[]\n{}\n')],
+        ['with a sender that cannot be read', (f) => fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace('"agent"', '"owner"'))]
+    ])('a file that is %s counts as no mark, and the conversation is all there', async (_what, damage) => {
+        const id = await talk();
+        damage(files()[0]);
+        const session = await again(id);
+        expect(senders(session)).toEqual([null, null, null]);
+        expect(session.messageHistory).toHaveLength(6);
+    });
+
+    test('one damaged line leaves the others', async () => {
+        const id = await talk();
+        fs.writeFileSync(files()[0], '{"folder":\n' + fs.readFileSync(files()[0], 'utf8'));
+        expect(senders(await again(id))).toEqual([null, 'night-runner', null]);
+    });
+
+    test('a long conversation, its first messages no longer kept: the right one of the same words is marked', async () => {
+        const session = await start([{ steps: [say('Yes.'), end] }]);
+        await provider.sendPrompt('s1', 'Status?');
+        for (let i = 0; i < HISTORY_LIMIT; i++) provider._pushHistory(session, { id: `n${i}`, secondary_type: 'tool_use' });
+        await provider.sendPrompt('s1', 'Status?');
+        await provider.sendPrompt('s1', 'Status?', { sent_by: FROM });
+        const id = session.acp_session_id;
+        const child = session.client.process;
+        const gone = new Promise(r => child.once('exit', r));
+        provider.stopAll();
+        await gone;
+        const back = await start([], { resume: true, load: { session_id: id, replay: [1, 2, 3].flatMap(() => [prompt('Status?'), reply('Yes.')]) } });
+        expect(senders(back)).toEqual([null, null, 'night-runner']);
+    });
+
+    test('the file goes when its project is deleted with its folder, and only then', async () => {
+        await talk();
+        forgetSenders('recipe-book', os.tmpdir());
+        forgetSenders('budget-tracker', work);
+        expect(files()).toHaveLength(1);
+        forgetSenders('recipe-book', work);
+        expect(fs.readdirSync(kept)).toEqual([]);
+    });
+
+    test('a message with no mark writes nothing', async () => {
+        await start([{ steps: [say('Yes.'), end] }]);
+        await provider.sendPrompt('s1', 'Go on, please');
+        expect(files()).toEqual([]);
+    });
+});

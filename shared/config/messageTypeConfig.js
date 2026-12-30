@@ -15,6 +15,7 @@
 const getTextContent = (msg) => msg.text_content || '';
 
 import { describeModelEffort } from './effort.js';
+import { isUnattended } from './sentBy.js';
 
 export const MESSAGE_TYPE_CONFIG = {
   // ============================================
@@ -37,6 +38,30 @@ export const MESSAGE_TYPE_CONFIG = {
       readingMode: 'all'
     },
     getShortSummary: null  // Not expandable, not needed
+  },
+
+  // Sent by an agent or a program (sent_by, #168): there to read, never told.
+  'USER:agent_message': {
+    visual: {
+      show: true,
+      expandable: true,
+      defaultExpanded: false
+    },
+    aria: {
+      announce: false,
+      politeness: 'polite',
+      readingMode: 'all'
+    },
+    tts: {
+      autoRead: false,
+      readingMode: 'all'
+    },
+    getShortSummary: (msg, emoji) => {
+      const text = getTextContent(msg) || (typeof msg.content === 'string' ? msg.content : '');
+      const firstLine = text.split('\n')[0] || text;
+      if (firstLine.length <= 80) return `${emoji} ${firstLine}`;
+      return `${emoji} ${firstLine.slice(0, 77)}...`;
+    }
   },
 
   'USER:user_command': {
@@ -744,7 +769,11 @@ export const MESSAGE_TYPE_CONFIG = {
  * @returns {Object} Config for this message type
  */
 export function getMessageTypeConfig(message, visibility = {}) {
-  const key = `${message.primary_category}:${message.secondary_type}`;
+  // The server sends every message of the person's side as user_text; one an agent
+  // or a program sent has a type of its own here (#168).
+  const key = message.secondary_type === 'user_text' && isUnattended(message.sent_by)
+    ? 'USER:agent_message'
+    : `${message.primary_category}:${message.secondary_type}`;
   const baseConfig = MESSAGE_TYPE_CONFIG[key] || MESSAGE_TYPE_CONFIG['_DEFAULT'];
 
   // Deep clone the config to avoid mutations
