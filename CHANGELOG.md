@@ -6,14 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.9.25] - 2026-12-30
+
+This alpha is for testing only. Nothing prompts a regular install to update to it.
+
+### Added
+- **Messages between agents stay silent.** A program can say that a message is from an agent. Its answer isn't read out or put in the prompt box, and the session isn't marked unread. Both stay in the conversation, and a failure is still told. (Issue #168.)
+- **A message between agents and its answer are one collapsed row.** It says who wrote to whom and what about, such as "A2A, night-runner to recipe-book: the tests are ready". Press Enter to open it and Enter to close it. The agent that gets the message is told that it isn't from you. (Issue #148.)
+
+### Known issues
+- A page with many sessions still loads slowly, though sooner than before. (Issue #130.)
+- When an OpenAI key is set on the computer, starting a Codex session uses it and replaces the saved ChatGPT sign-in. (Issue #123.)
+- When a server restarts in the middle of a reply, the reply is lost and nothing says so. (Issue #127.)
+- After a server crashes, a project can say it runs elsewhere when nothing runs it. (Issue #199.)
+
 ## [0.9.24] - 2026-12-30
 
 This alpha is for testing only. Nothing prompts a regular install to update to it.
 
 ### Added
 - **You can pin sessions to the top of the session list.** Choose Pin in a session's menu, and Up or Down under Move to change the order. A pinned session stays in its place whether it's running, stopped or offline, shows a pin at the end of its row, and says "pinned". Pins are kept in this browser. (Issue #169.)
-- **Messages between agents stay silent.** A program can say that a message is from an agent. Its answer isn't read out or put in the prompt box, and the session isn't marked unread. Both stay in the conversation, and a failure is still told. (Issue #168.)
-- **A message between agents and its answer are one collapsed row.** It says who wrote to whom and what about, such as "A2A, night-runner to recipe-book: the tests are ready". Press Enter to open it and Enter to close it. The agent that gets the message is told that it isn't from you. (Issue #148.)
 
 ### Changed
 - **"Group with" is now "To group", under Move in a session's menu.** "Remove from" a group is there too. (Issue #169.)
