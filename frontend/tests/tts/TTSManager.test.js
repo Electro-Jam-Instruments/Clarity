@@ -514,4 +514,46 @@ describe('TTSManager', () => {
       expect(mgr._webSpeechWatchdogTimer).toBeNull()
     })
   })
+
+  // ==========================================================================
+  // A page nobody has touched since it loaded gets no sound from the browser
+  // ==========================================================================
+  describe('sound on a page nobody has touched', () => {
+    // As Edge does it: resume() stays unanswered until one is asked for by a key or click.
+    const untouchedContext = () => {
+      const waiting = []
+      const context = {
+        state: 'suspended',
+        sampleRate: 24000,
+        currentTime: 0,
+        touched: false,
+        resume: jest.fn(() => new Promise((resolve) => {
+          waiting.push(resolve)
+          if (!context.touched) return
+          context.state = 'running'
+          waiting.splice(0).forEach((done) => done())
+        })),
+      }
+      return context
+    }
+
+    test.each(['keydown', 'pointerdown', 'click'])('the first %s frees the waiting line, once', async (sign) => {
+      const context = untouchedContext()
+      mgr.audioContext = context
+      const ready = jest.fn()
+      mgr.initializeAudioContext().then(ready)
+      await flush()
+      expect(ready).not.toHaveBeenCalled()
+
+      context.touched = true
+      document.body.dispatchEvent(new Event(sign, { bubbles: true }))
+      await flush()
+      expect(ready).toHaveBeenCalledWith(context)
+
+      // Nothing listens any more once there is sound.
+      const asked = context.resume.mock.calls.length
+      document.body.dispatchEvent(new Event(sign, { bubbles: true }))
+      expect(context.resume).toHaveBeenCalledTimes(asked)
+    })
+  })
 })

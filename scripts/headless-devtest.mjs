@@ -9723,6 +9723,56 @@ async function subAgentsCheck() {
 }
 
 /**
+ * BGVOICE: with the page not in front, the end of each turn goes to the
+ * background voice - of the session on screen, and of another one. And the voice
+ * of a page nobody has touched since it loaded, as after its own reload, gets its
+ * sound with the first key pressed in it.
+ */
+async function bgVoiceCheck() {
+  const { ok } = await startStack({ env: { CLAUDE_CMD_PATH: fakeClaude(), FAKE_CLI_BG_MS: '3000' } })
+  if (!ok) throw new Error('stack did not come up')
+  const page = await startEdge()
+  await page.send('Page.enable')
+  // No focus emulation: the page is not in front, as when a person is in another program.
+  // What the page hands to its voices is what it reports to a test server's log (utils/speechTrace.js).
+  await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__lines = []
+    { const query = document.querySelector.bind(document); document.querySelector = (q) => (q === 'meta[name="clarity-speech-trace"]' ? { getAttribute: () => 'on' } : query(q))
+      const post = window.fetch.bind(window); window.fetch = (u, o) => { if (!String(u).endsWith('/api/client-log')) return post(u, o); const { tag, data } = JSON.parse(o.body); window.__lines.push([tag, data.text]); return Promise.resolve(new Response('{}')) }
+      const resume = AudioContext.prototype.resume; AudioContext.prototype.resume = function () { window.__sound = this; return resume.call(this) } }` })
+  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
+  await until(() => page.evaluate(`(() => { const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && e.innerText && e.innerText.trim() === 'Crash Lab'); if (el) el.click(); return !!document.querySelector('.project-view.session-visible') })()`), 30000, 'Crash Lab open')
+  const lines = async (tag) => JSON.parse(await page.evaluate('JSON.stringify(window.__lines)')).filter(l => l[0] === tag).map(l => l[1])
+  const ends = async (from) => (await lines('speech:voice')).slice(from).filter(t => /(Completed|still running)$/.test(t))
+  const right = []
+  for (const [id, name] of [['crash-lab', 'Crash Lab'], ['locked-lab', 'Locked Lab']]) {
+    const c = await socketClient()
+    await joinProject(c, id)
+    // The first messages of an empty page are taken for history: only the turns after them count.
+    await startSession(c, id, { prompt: 'Hello' })
+    await waitEvent(c, isTurnEnd, 20000, 'the first turn')
+    if (id === 'crash-lab') await until(async () => (await lines('speech:screen-reader')).includes(`${name} ready`), 20000, `${name} ready`)
+    const settled = c.events.length
+    await sendInput(c, c.session_id, 'Hello again')
+    await until(async () => c.events.slice(settled).some(isTurnEnd), 20000, 'the second turn')
+    const from = (await lines('speech:voice')).length
+    await sendInput(c, c.session_id, 'Start the BG_COMMAND turn')
+    await until(async () => (await ends(from)).length >= 2, 15000, 'both ends given to the voice').catch(e => say('  ' + e.message))
+    const got = await ends(from)
+    say(`  ${name}: ${JSON.stringify(got)}`)
+    right.push(got.length === 2 && /Answered, 1 still running$/.test(got[0]) && /Completed$/.test(got[1]))
+    c.disconnect()
+  }
+  const sound = () => page.evaluate('window.__sound ? window.__sound.state : null')
+  const before = await sound()
+  for (const type of ['rawKeyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65 })
+  await until(async () => await sound() === 'running', 5000, 'the sound after a key').catch(e => say('  ' + e.message))
+  const after = await sound()
+  say(`  the sound: ${before} on the untouched page, ${after} after a key`)
+  page.close()
+  say('BGVOICE RESULT: ' + (right.every(Boolean) && before === 'suspended' && after === 'running' ? 'PASS' : 'FAIL'))
+}
+
+/**
  * DEFAULTEFFORT (#164): from Default to Xhigh and back, from the menu, with a
  * background command running. The session goes on: one launch of Claude, the
  * messages stay, nothing says it restarts, and the background work's end arrives.
@@ -14626,6 +14676,8 @@ try {
     await listFlashProbe()
   } else if (mode === 'railnarrow') {
     await railNarrowCheck()
+  } else if (mode === 'bgvoice') {
+    await bgVoiceCheck()
   } else if (mode === 'defaulteffort') {
     await defaultEffortCheck()
   } else if (mode === 'subagents') {

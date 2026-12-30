@@ -142,8 +142,16 @@ class TTSManager {
         'tts_voice.audio_context',
         'AudioContext suspended, attempting resume...'
       )
+      // A browser gives no sound to a page nobody has touched since it loaded, and
+      // Clarity reloads itself after an update while the person is elsewhere. resume()
+      // then stays unanswered, and every later line waits behind this one. The first
+      // key or click in the page is the sign to ask again: that answers this one too.
+      const context = this.audioContext
+      const touched = () => { context.resume().catch(() => {}) }
+      const signs = ['keydown', 'pointerdown', 'click']
+      signs.forEach(sign => document.addEventListener(sign, touched, true))
       try {
-        await this.audioContext.resume()
+        await context.resume()
         logger.log(
           LOG_CATEGORIES.TTS_VOICE,
           'tts_voice.audio_context',
@@ -158,6 +166,8 @@ class TTSManager {
           err
         )
         throw err
+      } finally {
+        signs.forEach(sign => document.removeEventListener(sign, touched, true))
       }
     }
 

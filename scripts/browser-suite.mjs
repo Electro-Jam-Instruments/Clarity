@@ -113,6 +113,7 @@ export const CHECKS = [
   ['showkept', 'each session keeps its own show buttons (thinking, tool calls) through a socket drop, a server restart and a reload, and never takes another session\'s'],
   ['taskreread', `a sub-agent's tasks are said once: while it runs on a slow link, a reload, a socket drop and rejoin, and a switch away and back (also with the history one frame per event, as 0.8.21 sent it) say no earlier task again, new tasks still, nothing hidden; background sub-agents with no row on screen, or hidden, say nothing`],
   ['song-sketch', `a Codex turn ends while the page is on another session, a sub-agent reporting after its end (Brett, 2026-11-18): its final reply is in that session's box once on opening and once after a reload; the live region says none of it`],
+  ['bgvoice', 'page not in front: the end of each turn goes to the background voice; on a page nobody has touched, the first key brings its sound'],
   ['voicetab', 'Settings > Voice shows the rail session, and a list picks another active session'],
   ['pastebuilt', 'the production build: a real reply (heading, rule, link, emoji, table) pastes into the prompt box, eight ways'],
   ['projectstree', 'Settings > Projects tree: a row per project, groups nested, details on Right, delete with confirm, said as the app'],
@@ -148,7 +149,7 @@ export const MODES_BY_AREA = {
   'install and update - install.ps1, update-swap.ps1, setup-service.ps1, bin/, kokoroAddon.js, the release package':
     ['installfirst', 'standalone', 'npmrefused', 'voicefirst', 'updateinuse', 'swupdate', 'versions', 'pairfirst'],
   'what is said - liveRegion.js, useSessionView.js, SessionUI.jsx, ModelSwitcher.jsx notices, speech-matrix.mjs':
-    ['speechmatrix', 'ownecho', 'compacts', 'taskreread', 'showkept', 'idlestop', 'archive', 'song-sketch', 'voicetab', 'slowlink', 'orderedload'],
+    ['speechmatrix', 'ownecho', 'compacts', 'taskreread', 'showkept', 'idlestop', 'archive', 'song-sketch', 'voicetab', 'bgvoice', 'slowlink', 'orderedload'],
   'which pages a server takes - auth.js, requestGuard.js, allowedOrigins.js, localhostPeers.js, localTrust.js':
     ['localhostpeers', 'realorigins', 'failclosed', 'servedstrict', 'thisbrowser'],
   'connections and loading - socketConnection.js, loadQueue.js, useServerConnections.js, useUnifiedSession.js, peerTransport.js':

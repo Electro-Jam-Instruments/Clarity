@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **An archived project is said by its name.** When a program archived a project, its internal id was said in place of its name. If a project has no name, you hear "a project". (Issue #132.)
 - **The token count includes a Codex session whose project folder was moved.** Its main session was left out. (Issue #180.)
 - **The session list stays still while Clarity reconnects.** When a connection dropped and came back, running sessions moved down to their server and up again, one by one, and a screen reader lost its place. Each row now stays where it was until its server has answered. A reply cut off by the drop no longer counts as a new one. (Issue #170.)
+- **The background voice reads again after the page has reloaded itself,** as it does after an update. The first key or click in the page brings it back; before, it stayed silent. (Issue #183.)
 
 ## [0.9.23] - 2026-12-29
 
