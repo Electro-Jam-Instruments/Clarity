@@ -184,6 +184,7 @@ export const NOT_IN_GATE = {
   readmezoom: 'makes the README zoom animation (run with --root <a folder of its own>, needs ffmpeg), it checks nothing',
   // Known failures, out of the gate until fixed (Brett, 2026-12-11: "file them a GitHub issue and pull them from the test").
   // (flood-check is a script, not a harness mode; run scripts/flood-check.mjs by hand.)
+  comeback: 'shows what is lost today when you come back to the page (issue #176), it asks for nothing to be kept',
   railsearchmenu: 'known failure, issue #47: the test sees the menu stay open after Escape with no filter; check the test',
   ...Object.fromEntries(['fleet', 'checks', 'appearance', 'zoom', 'status', 'window', 'drop', 'focusflash', 'restart', 'tooltip',
     'listflash', 'focus', 'acp-stream', 'acp-viewers', 'paging', 'disconnectjam', 'outage'].map(m => [m, 'free, not yet decided for the gate: issue #47']))

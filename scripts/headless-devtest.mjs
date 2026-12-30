@@ -61,6 +61,9 @@
 //   railstill  the rail while its servers reconnect (issue #170): two servers' connections
 //          cut and restored in fixed orders, a sleep, a cut in the middle of a reply: no row
 //          moves and focus stays; a session stopped meanwhile moves once (fake CLI, free)
+//   comeback  what the page keeps and loses when you come back to it (issue #176): connection
+//          restored, page reloaded, server restarted, each from the message list, a session
+//          row and the prompt box. Shows today's losses; PASS = all were read (fake CLI, free)
 //   wireversion  two dev servers, B saying an older wire_version and, as a
 //          0.8.21 server does, no CORS header for the page (test-only envs): A's
 //          probe finds it, B's row says "needs update" with no retry icon, none
@@ -11339,6 +11342,227 @@ async function fleetOfTwo({ auth, label, projects = null, warm = [[3002, 'crash-
  *  4. a session stopped while B was cut off moves once, to B's section, when B
  *     is back - focus still on its row. (fake CLI, free)
  */
+// What the page keeps and loses when you come back to it (issue #176): after its connection was
+// restored, after a reload, after its server restarted, and after the browser put it away. Each from
+// the message list, a row of the session list and the prompt box. It shows what happens today: PASS
+// means every place was set up and read again, not that the place was kept.
+// --only reconnected|reloaded|restarted|discarded runs one way.
+async function comeBackCheck() {
+  buildApp()
+  const root = `${ROOT}-comeback`
+  const projects = [1, 2, 3].map(i => ({ project_id: `load-a-${i}`, name: `Load A ${i}`, relative_path: `./load-a-${i}`, bridge: 'direct' }))
+  for (const p of projects) fs.mkdirSync(path.join(root, p.project_id), { recursive: true })
+  fs.writeFileSync(path.join(root, 'projects.json'), JSON.stringify({ version: '1.0', projects }, null, 2))
+  const env = { PROJECTS_ROOT: root, CORS_ORIGINS: '', CLAUDE_CMD_PATH: fakeClaude(), FAKE_CLI_ECHO: '1' }
+  let { server, ok } = await startDevServer({ graceful: true, env })
+  if (!ok) throw new Error('the server did not come up')
+
+  const TURNS = 30
+  const MIDDLE = 'echo: Message 24'
+  const OLDER = 'echo: Message 02'   // before the newest messages a page asks for
+  const OLDER_PLACE = 'message list, an older message'
+  const TYPED = 'Half a thought, not sent yet'
+  const ROW = 'load-a-2'
+  for (const [project, turns] of [['load-a-1', TURNS], [ROW, 1]]) {
+    const s = await socketClient()
+    await joinProject(s, project)
+    await startSession(s, project)
+    for (let i = 1; i <= turns; i++) {
+      await sendInput(s, s.session_id, `Message ${String(i).padStart(2, '0')} of the talk. ` + 'It has a few more words, so that the list is long enough to scroll. '.repeat(3))
+      await until(() => s.events.filter(isTurnEnd).length >= i, 20000, `reply ${i} on ${project}`)
+    }
+    s.disconnect()
+  }
+
+  // The recorders go into the built page itself, so that they are there however it is loaded; the page is put back at the end.
+  const recorders = `(() => {
+    window.__heard = []
+    const add = Node.prototype.appendChild
+    Node.prototype.appendChild = function (child) { if (this && this.id === 'sr-announcements') window.__heard.push(child.textContent); return add.call(this, child) }
+    window.__sockets = []; window.__blocked = false; window.__histories = 0
+    const RealSocket = window.WebSocket
+    window.WebSocket = function (url, protocols) {
+      const ws = new RealSocket(window.__blocked ? 'ws://127.0.0.1:9/' : url, protocols)
+      window.__sockets.push(ws)
+      // The clear sign that the page is up to date: the server's newest messages of the open session have come.
+      ws.addEventListener('message', e => { if (typeof e.data === 'string' && e.data.includes('buffered_events') && e.data.includes('Message ${TURNS}')) window.__histories++ })
+      return ws
+    }
+    Object.assign(window.WebSocket, RealSocket)
+    window.WebSocket.prototype = RealSocket.prototype
+    // Every focus, and every order of the session list, since the way back began.
+    window.__trail = []
+    const rowId = (e) => (e.getAttribute('data-fui-tree-item-value') || '').split(':').pop()
+    const note = () => {
+      const a = document.activeElement, item = a && a.closest('[role=treeitem]')
+      const now = 'focus on ' + (item ? rowId(item) : a ? a.tagName : 'none') + '; rows ' + [...document.querySelectorAll('[role=tree] [role=treeitem]')].map(e => e.getAttribute('aria-level') + ' ' + rowId(e)).join(', ')
+      if (window.__trail[window.__trail.length - 1] !== now) window.__trail.push(now)
+    }
+    new MutationObserver(note).observe(document, { subtree: true, childList: true })
+    document.addEventListener('focusin', note, true)
+    window.__place = () => {
+      const view = document.querySelector('.project-view.session-visible')
+      const list = view && view.querySelector('[aria-label="Messages"]')
+      const box = view && view.querySelector('[contenteditable=true]')
+      const words = (e) => (e.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 60)
+      const a = document.activeElement, item = a && a.closest('[role=treeitem]')
+      const named = list && list.getAttribute('aria-activedescendant')
+      const row = named && document.getElementById(named)
+      const top = list && [...list.querySelectorAll('[role=option]')].find(o => o.getBoundingClientRect().bottom > list.getBoundingClientRect().top + 1)
+      const sel = getSelection()
+      let caret = null
+      if (box && a === box && sel.rangeCount) { const r = document.createRange(); r.setStart(box, 0); r.setEnd(sel.focusNode, sel.focusOffset); caret = r.toString().length }
+      return {
+        session: (localStorage.getItem('selectedSession') || '').split(':').pop() + (view ? ', shown' : ', NOT shown'),
+        focus: !a || a === document.body ? 'nothing (the page itself)' : item ? 'session list row ' + item.getAttribute('data-fui-tree-item-value').split(':').pop() : a === list ? 'message list' : a === box ? 'prompt box' : a.tagName + ' ' + (a.getAttribute('aria-label') || ''),
+        message: row ? words(row) + ' (' + row.getAttribute('aria-posinset') + ' of ' + row.getAttribute('aria-setsize') + ')' : named ? 'a row that is gone' : 'none',
+        messageId: row ? row.getAttribute('data-message-id') : null,
+        scroll: list ? Math.round(list.scrollTop) + ' of ' + (list.scrollHeight - list.clientHeight) + ', top row: ' + (top ? words(top) : 'none') : 'no list',
+        typed: box ? box.innerText.trim() : 'no box',
+        caret
+      }
+    }
+  })()`
+  const indexFile = path.join(REPO, 'frontend', 'dist', 'index.html')
+  const index = fs.readFileSync(indexFile, 'utf8')
+  fs.writeFileSync(indexFile, index.replace('<head>', () => `<head><script>${recorders}</script>`))
+  try {
+    const page = await startEdge()
+    const v = await acpViewer(page, 'page', { url: 'http://localhost:3002/', project: 'Load A 1' })
+    v.said = async () => JSON.parse(await page.evaluate('JSON.stringify(window.__heard || [])'))
+    const place = async () => JSON.parse(await page.evaluate('JSON.stringify(window.__place())'))
+    const key = async (k, vk, modifiers = 0) => {
+      await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: k, code: k, windowsVirtualKeyCode: vk, modifiers })
+      await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code: k, windowsVirtualKeyCode: vk, modifiers })
+    }
+    const ready = async () => /\b(ready|working)\b/i.test(await v.status())
+    const upToDate = (what) => until(async () => (await page.evaluate('window.__histories || 0')) > 0 && await ready(), 60000, `${what}: the open session up to date`)
+    const focusBox = () => v.inView(`view.querySelector('[contenteditable=true]').focus()`)
+
+    const reload = async () => {
+      await page.evaluate('window.__old = true')
+      await page.send('Page.reload', {})
+      await until(async () => (await page.evaluate('!window.__old && !!window.__place')) === true, 20000, 'the new page')
+    }
+
+    // The same start each time: a page just loaded, the text typed and saved, the message read, then focus on the place.
+    const arrange = async (from) => {
+      const message = from === OLDER_PLACE ? OLDER : MIDDLE
+      await reload()
+      await upToDate('the start')
+      await settle([v], 1000)
+      await focusBox()
+      await key('a', 65, 2)
+      await key('Backspace', 8)
+      await page.send('Input.insertText', { text: TYPED })
+      await until(() => page.evaluate(`Object.keys(localStorage).some(k => k.startsWith('clarity-draft-') && localStorage.getItem(k).includes(${JSON.stringify(TYPED)}))`), 10000, 'the typed text saved')
+      for (let i = 0; i < 8; i++) await key('ArrowLeft', 37)   // the text cursor inside the text
+      await v.inView(`view.querySelector('[aria-label="Messages"]').focus()`)
+      await until(async () => (await place()).message.includes(`Message ${TURNS}`), 5000, 'the newest message active')
+      // Reading near the top brings in the page before, which can move the view: each step waits for it,
+      // and going up once more and back leaves the message in view.
+      const step = async (k, vk) => { await key(k, vk); await until(() => v.inView(`return !view.querySelector('.older-loading')`), 10000, 'the older messages') }
+      for (let i = 0; i < 120 && !(await place()).message.includes(message); i++) await step('ArrowUp', 38)
+      await step('ArrowUp', 38)
+      await step('ArrowDown', 40)
+      if (from === 'session list') await page.evaluate(`[...document.querySelectorAll('[role=treeitem]')].find(r => (r.getAttribute('data-fui-tree-item-value') || '').endsWith(':${ROW}')).focus()`)
+      if (from === 'prompt box') await focusBox()
+      await settle([v], 1000)
+      const at = await place()
+      const want = { 'message list': 'message list', [OLDER_PLACE]: 'message list', 'session list': `session list row ${ROW}`, 'prompt box': 'prompt box' }[from]
+      if (at.focus !== want || !at.message.includes(message) || at.typed !== TYPED) throw new Error(`${from}: not at the start: ${JSON.stringify(at)}`)
+      return at
+    }
+
+    const WAYS = {
+      reconnected: async () => {
+        await page.evaluate(`(window.__blocked = true, window.__sockets.filter(ws => ws.readyState <= 1).forEach(ws => ws.close()))`)
+        await until(async () => !(await ready()), 15000, 'the page sees it is cut off')
+        await page.evaluate(`(window.__histories = 0, window.__blocked = false, window.dispatchEvent(new Event('online')))`)
+      },
+      reloaded: reload,
+      restarted: async () => {
+        // In a fixed order, as in a restart of more than a second: the page's new dial fails, the server
+        // comes up and resumes its sessions, the page gets back in. Left to itself the order is chance.
+        await page.evaluate('window.__blocked = true')
+        if (!await gracefulStop(server)) throw new Error('the server did not stop')
+        await until(() => page.evaluate(`window.__sockets.some(ws => ws.url.includes(':9/') && ws.readyState === 3)`), 30000, 'the dial that fails')
+        ;({ server, ok } = await startDevServer({ name: 'server-again', keepRecord: true, graceful: true, env }))
+        if (!ok) throw new Error('the server did not come back')
+        for (const project of ['load-a-1', ROW]) {
+          const s = await socketClient()
+          await until(async () => (await joinProject(s, project))?.running, 30000, `${project} resumed`)
+          s.disconnect()
+        }
+        await page.evaluate(`(window.__histories = 0, window.__blocked = false, window.dispatchEvent(new Event('online')))`)
+      }
+    }
+    // THE BROWSER PUTS THE PAGE AWAY itself, as it does to a tab not looked at when memory is short: asked
+    // on its own page for that, edge://discards. It never does so to a tab being debugged, so the harness
+    // lets go of it, and takes hold of it again once the browser has loaded it.
+    WAYS.discarded = async () => {
+      const tab = await (await fetch('http://127.0.0.1:9333/json/new?edge://discards', { method: 'PUT' })).json()
+      const tabs = await cdpConnect(tab.webSocketDebuggerUrl)
+      const row = `[...document.querySelector('discards-main').shadowRoot.querySelector('discards-tab').shadowRoot.querySelectorAll('#tab-discards-info-table-body tr')].find(r => r.textContent.includes('localhost:3002'))`
+      const state = async () => ((await tabs.evaluate(`(${row} || {}).innerText`)) || '').replace(/\s+/g, ' ')
+      const press = (name) => tabs.evaluate(`[...${row}.querySelectorAll('.actions-cell div')].find(e => e.textContent.trim() === '[${name}]').click()`)
+      await until(async () => / hidden loaded /.test(await state()), 10000, 'the tab in the list of tabs')
+      page.close()
+      await press('Urgent Discard')
+      await until(async () => / unloaded discarded /.test(await state()), 10000, 'the tab put away')
+      say('  the browser says: ' + (await state()).match(/hidden unloaded discarded \(\w+\)/)?.[0])
+
+      await until(() => tabs.evaluate(`![...${row}.querySelectorAll('.actions-cell div')].find(e => e.textContent.trim() === '[Load]').hasAttribute('disabled')`), 10000, 'Load can be pressed')
+      await press('Load')
+      let again = null
+      await until(async () => (again = (await (await fetch('http://127.0.0.1:9333/json/list')).json()).find(t => t.type === 'page' && t.url.includes('localhost:3002'))), 15000, 'the tab loading again')
+      Object.assign(page, await cdpConnect(again.webSocketDebuggerUrl))
+      await page.send('Page.enable')
+      await page.send('Emulation.setFocusEmulationEnabled', { enabled: true })
+      tabs.close()
+      await fetch('http://127.0.0.1:9333/json/close/' + tab.id)
+      say('  the page can tell: ' + await page.evaluate(`'document.wasDiscarded is ' + document.wasDiscarded + ', navigation type is ' + performance.getEntriesByType('navigation')[0].type`))
+    }
+    const only = opt('only', '')
+    const shown = []
+    for (const [way, comeBack] of Object.entries(WAYS).filter(([w]) => !only || w === only)) {
+      for (const from of ['message list', OLDER_PLACE, 'session list', 'prompt box']) {
+        say(`${way.toUpperCase()}, from the ${from}`)
+        const before = await arrange(from)
+        const saidBefore = (await v.said()).length
+        await page.evaluate('window.__trail = []')
+        await comeBack()
+        await upToDate(`${way}, ${from}`)
+        await settle([v], 2000)
+        const after = await place()
+        const all = await v.said()
+        const said = (way === 'reloaded' || way === 'discarded' ? all : all.slice(saidBefore)).map(l => l.replace(/\d{1,2}:\d\d( [AP]M)?/g, '<time>'))
+        const kept = {}
+        for (const k of ['session', 'focus', 'message', 'scroll', 'typed', ...(from === 'prompt box' ? ['caret'] : [])]) {
+          kept[k] = before[k] === after[k]
+          say(`  ${kept[k] ? 'KEPT' : 'LOST'} ${k}: ${JSON.stringify(before[k])}${kept[k] ? '' : ` -> ${JSON.stringify(after[k])}`}`)
+        }
+        say(`  the message's own id is the same after: ${after.messageId ? before.messageId === after.messageId : 'no message is active'}`)
+        say(`  said: ${JSON.stringify(said)}`)
+        if (from === 'session list') for (const t of JSON.parse(await page.evaluate('JSON.stringify(window.__trail)'))) say('  then: ' + t.replace(/devtest-\d+/g, 'devtest'))
+        // In a message list whose message is gone: where the next key goes.
+        let next = null
+        if (after.focus === 'message list' && !after.messageId) {
+          await key('ArrowDown', 40)
+          next = (await place()).message
+          say('  the next Down goes to: ' + next)
+        }
+        shown.push({ way, from, kept, before: { ...before, messageId: undefined }, after: { ...after, messageId: undefined }, next, said: [...said].sort() })   // two of a load's lines can swap places
+      }
+    }
+    page.close()
+    say('COMEBACK SHOWN: ' + JSON.stringify(shown))
+    say('COMEBACK RESULT: ' + (shown.length === (only ? 4 : 16) ? 'PASS' : 'FAIL'))
+  } finally {
+    fs.writeFileSync(indexFile, index)
+  }
+}
+
 async function railStillCheck() {
   buildApp()
   const list = (tag) => [1, 2, 3].map(i => ({ project_id: `load-${tag}-${i}`, name: `Load ${tag.toUpperCase()} ${i}`, relative_path: `./load-${tag}-${i}`, bridge: 'direct' }))
@@ -14013,6 +14237,8 @@ try {
     await railLoadCheck()
   } else if (mode === 'railsettle') {
     await railSettleCheck()
+  } else if (mode === 'comeback') {
+    await comeBackCheck()
   } else if (mode === 'railstill') {
     await railStillCheck()
   } else if (mode === 'wireversion') {
