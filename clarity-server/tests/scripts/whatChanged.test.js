@@ -1,4 +1,6 @@
 // What a push and an alpha run, from what changed (scripts/what-changed.mjs).
+import { execFileSync } from 'child_process';
+import path from 'path';
 import { modesFor, passedAtGitHub, pushNeeds, testsFor } from '../../../scripts/what-changed.mjs';
 import { CHECKS, CORE, MODES_BY_AREA } from '../../../scripts/browser-suite.mjs';
 
@@ -73,7 +75,19 @@ describe('the browser checks an alpha runs', () => {
   test('the voice brings the voice checks', () => {
     expect(pick('frontend/src/services/tts/TTSManager.js').modes).toEqual(expect.arrayContaining(['bgvoice', 'speechmatrix', 'voicetab']));
   });
-  test('a folder and a star in an area name match', () => {
+  const all = execFileSync('git', ['ls-files'], { cwd: path.resolve('..'), encoding: 'utf8', windowsHide: true }).split('\n').filter(Boolean);
+  test('every file of the app is in an area', () => {
+    expect(pick(...all).unnamed).toEqual([]);
+  });
+  test('an area names no file that is gone', () => {
+    const gone = Object.values(MODES_BY_AREA).flatMap(a => a.files)
+      .filter(name => !all.some(f => modesFor([f], { one: { files: [name], modes: ['hit'] } }, []).modes.length));
+    expect(gone).toEqual([]);
+  });
+  test('an install script outside the source folders is of the app too', () => {
+    expect(pick('scripts/update-swap.ps1').modes).toContain('standalone');
+  });
+  test('a folder and a star in an area match', () => {
     expect(pick('clarity-server/lib/routes/authPair.js').modes).toContain('pairlink');
     expect(pick('frontend/src/components/Settings/VoiceTab.jsx').modes).toContain('settingstabs');
   });

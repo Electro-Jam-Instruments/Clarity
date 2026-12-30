@@ -9,6 +9,7 @@
 import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
+import { PACKAGE_PATHS } from './build-dev-package.mjs';
 
 const CODE = /\.(m?js|jsx|cjs)$/;
 const TEST = /^(clarity-server|frontend)\/tests\/.*\.test\.jsx?$/;
@@ -85,14 +86,15 @@ export const checkRunsOf = (repo) => (sha) => {
 
 /**
  * The browser checks an alpha runs: the core set, and those of each area a
- * changed file belongs to (MODES_BY_AREA in browser-suite.mjs, whose names say
- * which files). Files of the app that no area names are returned, to be looked at.
+ * changed file belongs to (MODES_BY_AREA in browser-suite.mjs): a file name, the
+ * end of a path, a folder ending in / or a name with a star. Files of the app
+ * (what ships: PACKAGE_PATHS) that no area names are returned; a test keeps that
+ * list empty.
  */
 export function modesFor(changed, areas, core) {
-  const parts = Object.entries(areas).map(([name, modes]) => [modes, name.slice(name.indexOf(' - ') + 3)
-    .split(/,\s*/).map(w => w.trim().split(' ')[0]).filter(w => /[./*]/.test(w))
-    .map(w => new RegExp(`(^|/)${w.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*')}${w.endsWith('/') ? '' : '($|/)'}`))]);
-  const app = changed.filter(f => /^(clarity-server\/(lib|src|plugins|bin)|frontend\/(src|public)|shared)\//.test(f) || /^[^/]+\.ps1$/.test(f));
+  const parts = Object.values(areas).map(({ files, modes }) => [modes, files
+    .map(w => new RegExp(`(^|/)${w.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*')}${w.endsWith('/') ? '' : '$'}`))]);
+  const app = changed.filter(f => PACKAGE_PATHS.some(p => p === f || (p.endsWith('/') && f.startsWith(p))) && !/\/tests\/|\.md$|(^|\/)LICENSE$/.test(f));
   const modes = new Set(core), unnamed = [];
   for (const file of app) {
     const hit = parts.filter(([, names]) => names.some(n => n.test(file)));

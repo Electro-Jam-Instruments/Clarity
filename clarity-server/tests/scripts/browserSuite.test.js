@@ -50,7 +50,7 @@ describe('browser-suite.mjs', () => {
     });
 
     it('names every gate step under a source area, and only gate steps', () => {
-        const named = new Set(Object.values(MODES_BY_AREA).flat());
+        const named = new Set(Object.values(MODES_BY_AREA).flatMap(a => a.modes));
         expect(CHECKS.map(c => c[0]).filter(m => !named.has(m))).toEqual([]);
         expect([...named].filter(m => !inGate.has(m))).toEqual([]);
     });

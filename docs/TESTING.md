@@ -227,7 +227,7 @@ Add a mode to the harness, rather than writing a new launcher. A mode that check
 npm run test:browser -- --since v0.9.24-alpha
 ```
 
-This runs the short core set, `CORE`, and the checks of each area with a changed file, from `MODES_BY_AREA`. Both are in `scripts/browser-suite.mjs`. It names each changed file that no area has: add it to one. Add `--list` to see the choice without running it.
+This runs the short core set, `CORE`, and the checks of each area with a changed file, from `MODES_BY_AREA`. Both are in `scripts/browser-suite.mjs`. Each area lists its files and its checks. Every file that ships is in an area: a unit test fails for a new file that isn't, so add it when you make it. Add `--list` to see the choice without running it.
 
 A failure that was there before, and has an issue, doesn't stop an alpha. Name it in the release notes. A new failure does.
 

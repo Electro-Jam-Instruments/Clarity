@@ -144,26 +144,134 @@ export const CHECKS = [
 // source area reruns that area's modes before it is pushed, not only at the
 // gate. Every gate step is in at least one area (browserSuite.test.js).
 export const MODES_BY_AREA = {
-  'projects on the server - routes/projects.js, projectSchema.js':
-    ['archive', 'addproject', 'addprojecttwo', 'projectstree', 'settings'],
-  'sessions that control sessions - controlLog.js, sessionPass.js, sessionControl.js':
-    ['c2c', 'settingstabs'],
-  'rail rows and their words - TreeView.jsx, railItems.js, sessionStatus.js, AppWithSidebar.jsx menus, TreeView.css, SessionContextMenu.jsx, railPrefs.js':
-    ['railkeys', 'railtooltip', 'activesort', 'railpeek', 'groups', 'groupops', 'groupmenu', 'grouplook', 'focussteal', 'railnarrow', 'railsettle', 'railstill', 'pins', 'subagents', 'addproject', 'addprojecttwo', 'menudialogs', 'projectstree', 'slowload', 'orderedload', 'slowlink', 'msgkeys', 'finalize-focus'],
-  'keys, pairing and groups - serverKeys*.js, access.js, serverSet.js, fleet.js, routes/auth*, ServerContext.jsx, DevicesSettings.jsx, /health':
-    ['failclosed', 'thisbrowser', 'realorigins', 'localhostpeers', 'wornbrowser', 'joingap', 'pairfirst', 'foundkeys', 'listen', 'pairlink', 'needspairing', 'unlockedlink', 'pairask', 'joinask', 'c2c', 'clientlog', 'servedstrict', 'wireversion', 'installfirst', 'addressmoves'],
-  'install and update - install.ps1, update-swap.ps1, setup-service.ps1, bin/, kokoroAddon.js, the release package':
-    ['installfirst', 'standalone', 'npmrefused', 'voicefirst', 'updateinuse', 'swupdate', 'versions', 'pairfirst'],
-  'what is said - liveRegion.js, useSessionView.js, SessionUI.jsx, ModelSwitcher.jsx notices, speech-matrix.mjs, frontend/src/reading/, services/tts/, controlNotice.js, sessionControlNotice.js, accessibilityPrefs.js, sessionCompleteUi.js, sentBy.js, unified-handlers.js, src/providers/, clarity-server/plugins/':
-    ['speechmatrix', 'ownecho', 'compacts', 'taskreread', 'showkept', 'idlestop', 'archive', 'song-sketch', 'voicetab', 'bgvoice', 'slowlink', 'orderedload', 'agentmessage'],
-  'which pages a server takes - auth.js, requestGuard.js, allowedOrigins.js, localhostPeers.js, localTrust.js':
-    ['localhostpeers', 'realorigins', 'failclosed', 'servedstrict', 'thisbrowser'],
-  'connections and loading - socketConnection.js, loadQueue.js, useServerConnections.js, useUnifiedSession.js, peerTransport.js, serverSocket.js, tagHistory.js, wordsOnce.js, unified-handlers.js':
-    ['slowload', 'orderedload', 'slowlink', 'railstill', 'servedstrict', 'realorigins', 'ownecho', 'speechmatrix'],
-  'messages and the prompt box - components/messages/, PromptEditor.jsx, SessionUI.jsx, SessionView.jsx, messageTypeConfig.js, rowKinds.js, pictures.js':
-    ['smoke', 'pictures', 'picturewords', 'scroll', 'focusedstays', 'tabname', 'upkey', 'msgkeys', 'msgmouse', 'finalize-focus', 'defaulteffort', 'subagents', 'pastebuilt', 'icons', 'widths', 'actionrow', 'ownecho', 'agentmessage'],
-  'settings, models and look - Settings/, ModelSwitcher.jsx, modelCatalog.js, theme and focus CSS, accessibilityPrefs.js':
-    ['settingstabs', 'gearkey', 'settingsesc', 'reducedflash', 'focuscolor', 'focustrace', 'settings', 'voicetab', 'addproject', 'projectstree']
+  'projects on the server': {
+    files: [
+      'routes/projects.js', 'projectSchema.js', 'projectCreate.js', 'projectDirectory.js', 'AddProjectDialog.jsx', 'DeleteProjectDialog.jsx',
+      'RemoveProjectDialog.jsx'
+    ],
+    modes: [
+      'archive', 'addproject', 'addprojecttwo', 'projectstree', 'settings'
+    ]
+  },
+  'sessions that control sessions': {
+    files: [
+      'controlLog.js', 'clarity-control.cmd', 'sessionPass.js', 'sessionControl.js'
+    ],
+    modes: [
+      'c2c', 'settingstabs'
+    ]
+  },
+  'rail rows and their words': {
+    files: [
+      'TreeView.jsx', 'TreeView.css', 'railItems.js', 'railPrefs.js', 'sessionStatus.js', 'AppWithSidebar.jsx', 'AppWithSidebar.css', 'Sidebar.jsx',
+      'Sidebar.css', 'SessionContextMenu.jsx', 'ServerContextMenu.jsx', 'ActiveSessionsMenu.jsx', 'AgentUnavailable.jsx', 'useMultiServerManager.js',
+      'useSessionSearch.js', 'useMenuFocusOnOpen.js', 'fuzzyMatch.js', 'projectViewKey.js', 'serverRefresh.js', 'sessionMenuWords.js',
+      'serverState.js', 'folderInUse.js', 'capabilities.js', 'sessionTypes.js', 'builtinPlugins.js', 'pluginSessionTypes.js'
+    ],
+    modes: [
+      'railkeys', 'railtooltip', 'activesort', 'railpeek', 'groups', 'groupops', 'groupmenu', 'grouplook', 'focussteal', 'railnarrow', 'railsettle',
+      'railstill', 'pins', 'subagents', 'addproject', 'addprojecttwo', 'menudialogs', 'projectstree', 'slowload', 'orderedload', 'slowlink',
+      'msgkeys', 'finalize-focus'
+    ]
+  },
+  'keys and pairing': {
+    files: [
+      'serverKeys*.js', 'clarity-access.cmd', 'clarity-pair.cmd', 'access.js', 'routes/auth*', 'authKeys.js', 'keyStore.js', 'keyUsage.js', 'pairRequests.js', 'routes/security.js',
+      'listen.js', 'clientLog.js', 'DevicesSettings.jsx', 'components/pairing/', 'useDialogAnnounce.jsx', 'accessNotice.js', 'needsPairing.js',
+      'pairing.js', 'config/api.js', 'deviceInfo.js', 'storageTidy.js'
+    ],
+    modes: [
+      'failclosed', 'thisbrowser', 'wornbrowser', 'pairfirst', 'listen', 'pairlink', 'needspairing', 'pairask', 'clientlog', 'installfirst',
+      'realorigins', 'servedstrict', 'foundkeys'
+    ]
+  },
+  'groups of servers': {
+    files: [
+      'serverSet.js', 'fleet.js', 'joins.js', 'pairRequests.js', 'serverKeys*.js', 'access.js', 'routes/health.js', 'meantFor.js',
+      'serverIdentity.js', 'serverRole.js', 'tailnetDiscovery.js', 'ServerContext.jsx', 'DevicesSettings.jsx', 'recordCopy.js', 'serverView.js',
+      'useServerViewLog.js', 'setWords.js'
+    ],
+    modes: [
+      'joinask', 'joingap', 'unlockedlink', 'addressmoves', 'localhostpeers', 'c2c', 'servedstrict', 'foundkeys', 'realorigins', 'wireversion',
+      'pairlink'
+    ]
+  },
+  'install and update': {
+    files: [
+      'install.ps1', 'update-swap.ps1', 'setup-service.ps1', 'bin/', 'start-servers.bat', 'setup-service.bat', 'preflight-ports.ps1', 'server-ports.ps1', 'start-background.ps1',
+      'root-commands.ps1', 'update-agents.ps1', '.env.example', 'kokoroAddon.js', 'kokoroVoice.js', 'KokoroVoiceDownload.jsx',
+      'installLayout.js', 'instances.js', 'machineEnv.js', 'machineLock.js', 'siblingGuard.js', 'configNames.js', 'envFile.js', 'zip.js',
+      'update-checker.js', 'routes/update.js', 'UpdateNotification.jsx', 'UpdateNotification.css', 'useUpdateCheck.js', 'updatePhases.js',
+      'appVersion.js', 'serviceWorker.js', 'frontend/public/', 'site.js', 'site.json', 'wireVersion.js'
+    ],
+    modes: [
+      'installfirst', 'standalone', 'npmrefused', 'voicefirst', 'updateinuse', 'swupdate', 'versions', 'pairfirst', 'wireversion'
+    ]
+  },
+  'what is said': {
+    files: [
+      'liveRegion.js', 'frontend/index.html', 'useSessionView.js', 'SessionUI.jsx', 'frontend/src/reading/', 'services/tts/', 'controlNotice.js',
+      'sessionControlNotice.js', 'accessibilityPrefs.js', 'sessionCompleteUi.js', 'sessionsRestored.js', 'sentBy.js', 'unified-handlers.js',
+      'clarity-server/src/providers/', 'clarity-server/plugins/', 'plugins.js', 'plugin-kit.js', 'ownMessage.js', 'messageNormalizer.js',
+      'readingModeHelper.js', 'streamingPhraseBreaker.js', 'stripMarkdownForSpeech.js', 'speechTrace.js', 'sessionPrompts.js', 'idleStop.js',
+      'VoiceSettingsPanel.jsx', 'useVoiceSettings.js', 'voiceSettingsDefaults.js', 'voiceSettingsGrouping.js', 'voiceMapping.js'
+    ],
+    modes: [
+      'speechmatrix', 'ownecho', 'compacts', 'taskreread', 'showkept', 'idlestop', 'archive', 'song-sketch', 'voicetab', 'bgvoice', 'slowlink',
+      'orderedload', 'agentmessage'
+    ]
+  },
+  'which pages a server takes': {
+    files: [
+      'auth.js', 'requestGuard.js', 'allowedOrigins.js', 'localhostPeers.js', 'localTrust.js'
+    ],
+    modes: [
+      'localhostpeers', 'realorigins', 'failclosed', 'servedstrict', 'thisbrowser'
+    ]
+  },
+  'connections and loading': {
+    files: [
+      'socketConnection.js', 'loadQueue.js', 'useServerConnections.js', 'useUnifiedSession.js', 'peerTransport.js', 'serverSocket.js', 'safeOn.js',
+      'socketAck.js', 'tagHistory.js', 'historyCap.js', 'historyPage.js', 'messageLimit.js', 'wordsOnce.js', 'unified-handlers.js',
+      'conversationStore.js', 'sessionRecord.js', 'folderClaims.js', 'shared/lifecycle/'
+    ],
+    modes: [
+      'slowload', 'orderedload', 'slowlink', 'railstill', 'servedstrict', 'realorigins', 'ownecho', 'speechmatrix'
+    ]
+  },
+  'messages and the prompt box': {
+    files: [
+      'components/messages/', 'PromptEditor.jsx', 'SessionUI.jsx', 'SessionView.jsx', 'SessionView.css', 'SessionStatusBar.jsx',
+      'messageTypeConfig.js', 'rowKinds.js', 'pictures.js', 'describePictures.js', 'ImageHelper.js', 'useTabTitle.js', 'useEscapeOwner.js',
+      'escapeOwnership.js', 'keyboardPrefs.js', 'copyText.js', 'emoji-list.js', 'lexicalNodes.js', 'fluentLexicalTheme.css', 'fluentLexicalTheme.js',
+      'sessionStorage.js'
+    ],
+    modes: [
+      'smoke', 'pictures', 'picturewords', 'scroll', 'focusedstays', 'tabname', 'upkey', 'msgkeys', 'msgmouse', 'finalize-focus', 'defaulteffort',
+      'subagents', 'pastebuilt', 'icons', 'widths', 'actionrow', 'ownecho', 'agentmessage'
+    ]
+  },
+  'settings, models and look': {
+    files: [
+      'components/Settings/', 'SettingsUI.jsx', 'ModelSwitcher.jsx', 'EffortSwitcher.jsx', 'FocusTraceDialog.jsx', 'modelCatalog.js',
+      'modelCatalog/', 'routes/models.js', 'launchModel.js', 'modelTree.js', 'modelContext.js', 'effort.js', 'lib/agents/', 'routes/agents.js',
+      'services/agents.js', 'accessibilityPrefs.js', 'appearance.js', 'styles.css', 'focusTrace.js', 'caretTrace.js', 'insideFolder.js'
+    ],
+    modes: [
+      'settingstabs', 'gearkey', 'settingsesc', 'reducedflash', 'focuscolor', 'focustrace', 'settings', 'voicetab', 'addproject', 'projectstree'
+    ]
+  },
+  'the packages and the build': {
+    files: ['package.json', 'package-lock.json', 'vite.config.js', 'vite.kokoro.config.js', 'frontend/scripts/'],
+    modes: ['pastebuilt', 'updateinuse', 'installfirst', 'standalone', 'npmrefused']
+  },
+  'what everything stands on, where the core set is the check': {
+    files: [
+      'server.js', 'startup.js', 'config.js', 'main.jsx', 'activity.js', 'usage.js', 'tokenUsage.js', 'agentSpawn.js', 'exitCodes.js',
+      'exit-codes.json', 'platform.js', 'frontendStatic.js', 'utils/logging/', 'logger.js', 'logLevel.js'
+    ],
+    modes: []
+  }
 }
 
 // AN ALPHA runs these and its changed areas: node scripts/browser-suite.mjs --since <the last release's tag>
