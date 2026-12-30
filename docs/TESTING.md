@@ -222,21 +222,35 @@ Add a mode to the harness, rather than writing a new launcher. A mode that check
 **An alpha** is for testing. It needs two things:
 
 1. Both of GitHub's Verify runs pass on the commit.
-2. The browser checks for what changed pass. Give the tag of the last release:
+2. The known-bug checks for what changed pass. Give the tag of the last release:
 
 ```powershell
-npm run test:browser -- --since v0.9.24-alpha
+npm run test:browser -- --alpha v0.9.24-alpha
 ```
-
-This runs the short core set, `CORE`, and the checks of each area with a changed file, from `MODES_BY_AREA`. Both are in `scripts/browser-suite.mjs`. Each area lists its files and its checks. Every file that ships is in an area: a unit test fails for a new file that isn't, so add it when you make it. Add `--list` to see the choice without running it.
 
 A failure that was there before, and has an issue, doesn't stop an alpha. Name it in the release notes. A new failure does.
 
-**A beta or a stable version** needs GitHub's runs and the full browser suite:
+**A beta** needs GitHub's runs and every browser check for what changed. Give the tag of the last beta or stable version:
+
+```powershell
+npm run test:browser -- --beta v0.9.18-beta
+```
+
+**A stable version** needs GitHub's runs and the full browser suite. Nothing else has a full run:
 
 ```powershell
 npm run test:browser
 ```
+
+These lists are in `scripts/browser-suite.mjs`:
+
+- `CORE` is the short set that an alpha and a beta always run.
+- `KNOWN_BUGS` names the checks of something that went wrong in real use. The other checks show that a feature works as built. A check you add for a bug goes on this list.
+- `MODES_BY_AREA` says which checks belong to which files. Every file that ships is in an area: a unit test fails for a new file that isn't, so add it when you make it.
+
+Add `--list` to see the choice without running it.
+
+**The random tests** are a pool of their own: `npm run test:random`. They are the files named `*.random.js`. They try something new each time, so they never stop a commit, a push or a release. When one fails, write its case down as an ordinary test.
 
 The browser test runs the steps in the `CHECKS` list in `scripts/browser-suite.mjs`, in order. That list also says what each step proves.
 

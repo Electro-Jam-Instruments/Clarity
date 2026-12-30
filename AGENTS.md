@@ -59,7 +59,8 @@ Assume a person is working on the same computer, with a screen reader.
 - A mode that prints a PASS or FAIL line goes in `CHECKS` in `scripts/browser-suite.mjs`. Any other goes in `NOT_IN_GATE`, with the reason.
 - Some modes start a real, signed-in agent and cost money. They are listed in `REAL_AGENT_MODES` near the top of the harness. Don't run one unless the person asked for it.
 - Read a mode's function before you run it.
-- `npm run test:browser` is the full suite. It is long. It is the release gate, not a check for every change.
+- Never wait with a pause of so many seconds. Wait for the page: `page.open()`, `page.ready()` after opening a session, `page.quiet()` after a press. `page.later(ms)` runs the page's own long timers now. They are explained above `watchReady` in the harness.
+- `npm run test:browser` is the full suite, for a stable release. An alpha or a beta runs part of it: docs/TESTING.md, "The release gate".
 
 ## What to test
 

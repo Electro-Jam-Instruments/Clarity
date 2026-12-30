@@ -12,7 +12,7 @@ import { describe, it, expect } from '@jest/globals';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { CHECKS, NOT_IN_GATE, MODES_BY_AREA } from '../../../scripts/browser-suite.mjs';
+import { CHECKS, NOT_IN_GATE, MODES_BY_AREA, KNOWN_BUGS } from '../../../scripts/browser-suite.mjs';
 
 const scripts = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'scripts');
 const harness = fs.readFileSync(path.join(scripts, 'headless-devtest.mjs'), 'utf8').replace(/\r\n/g, '\n');
@@ -53,6 +53,10 @@ describe('browser-suite.mjs', () => {
         const named = new Set(Object.values(MODES_BY_AREA).flatMap(a => a.modes));
         expect(CHECKS.map(c => c[0]).filter(m => !named.has(m))).toEqual([]);
         expect([...named].filter(m => !inGate.has(m))).toEqual([]);
+    });
+
+    it('calls only its own checks known bugs, each once', () => {
+        expect(KNOWN_BUGS.filter((m, i) => !inGate.has(m) || KNOWN_BUGS.indexOf(m) !== i)).toEqual([]);
     });
 
     it('leaves out only modes the harness has, none also in the gate, each with a reason', () => {

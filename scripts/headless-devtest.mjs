@@ -5,8 +5,8 @@
 // start-dev.ps1 + Vite's `open: true` popped a browser and consoles in front of
 // them mid-work; they had to kill things by hand and could not tell what was
 // what. This harness shows NOTHING on screen:
-//   - dev server + Vite spawned directly with windowsHide, no shell/cmd window
-//   - Vite with BROWSER=none (vite.config.js has open: true)
+//   - the server started directly with windowsHide, no shell/cmd window
+//   - the built app (build-app.mjs) served by this process: no Vite, no window
 //   - Edge with --headless=new and a throwaway profile (never the user's Edge)
 //   - a SCRATCH projects root (never your real projects folder: a --continue
 //     there would resume the user's real conversations)
@@ -288,7 +288,7 @@
 //   EDGE_PATH             the browser; else Edge in either Program Files, else Chrome
 //   CLARITY_BROWSER_KIT   1: always use browser-safe/browser-seed; 0: never; unset:
 //                         use them when both are on PATH
-//   CLARITY_SLOW          multiplies the fixed limits (server 40 s, Vite 60 s,
+//   CLARITY_SLOW          multiplies the fixed limits (server 40 s,
 //                         browser 20 s, the hard stop); 2 on a CI runner
 // Every mode but the real-agent ones (REAL_AGENT_MODES) runs the fake Claude, and
 // every server it starts has the scratch profile <root>\home.
@@ -307,6 +307,7 @@ import { PAGES_BASE } from '../shared/config/site.js'
 import { shownOf } from '../shared/utils/rowKinds.js'
 import * as SM from './speech-matrix.mjs'
 import { buildApp as buildTheApp } from './build-app.mjs'
+import { earlyTimers } from './early-timers.mjs'
 import { makeIdentity, signRequest } from '../clarity-server/lib/serverKeys.js'
 import { makeSetNode } from '../clarity-server/lib/serverSet.js'
 
@@ -340,12 +341,16 @@ const REPO = opt('repo', path.resolve(path.dirname(fileURLToPath(import.meta.url
 const BASE = opt('root', process.env.CLARITY_DEVTEST_ROOT || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'clarity-devtest-root'))
 const LABEL = opt('label', '')
 // A SLOW MACHINE OR A CI RUNNER: CLARITY_SLOW=2 doubles the harness's
-// fixed limits - a server, Vite and the browser coming up, and the hard stop.
+// fixed limits - a server and the browser coming up, and the hard stop.
 // A mode's own waits for the app are its own.
 const SLOW = Math.max(1, Number(process.env.CLARITY_SLOW) || 1)
 // MODES THAT RUN THE REAL AGENTS (paid, signed in): they keep this account's
 // profile, where the agents and their sign-ins live, and the real Claude.
 // Every other mode gets the fake Claude and a scratch profile (below).
+// A LANE OF ITS OWN: checks run side by side, each on its own ports. Every port
+// below is written as it is in the first lane; --lane 2 moves them all up.
+const LANE = Number(opt('lane', '0'))
+const lanePort = (port) => port + LANE * 6000
 const REAL_AGENT_MODES = ['subagent', 'stop', 'codex-subagent', 'restore', 'restore-codex', 'codexcompact', 'copilot-resume', 'grokusage', 'modelswitch', 'picturewords-real']
 const REAL_AGENTS = REAL_AGENT_MODES.includes(mode)
 // EVERY RUN STARTS EMPTY: its projects, profile, pictures and folder claims are in
@@ -418,6 +423,11 @@ const RUN_ID = `devtest-${process.pid}`
 const REAL_HOME = process.env.USERPROFILE || process.env.HOME || ''
 const SERVER_HOME = REAL_AGENTS ? REAL_HOME : path.join(ROOT, 'home')
 fs.mkdirSync(SERVER_HOME, { recursive: true })
+// Its own temp folder too: two checks that install wrote one download file.
+if (!REAL_AGENTS) {
+  process.env.TEMP = process.env.TMP = path.join(ROOT, 'temp')
+  fs.mkdirSync(process.env.TEMP, { recursive: true })
+}
 const PROFILE_DIR = path.join(SERVER_HOME, '.clarity-server')
 const RUN_ENV = path.join(ROOT, 'devtest.env')
 for (const f of fs.existsSync(PROFILE_DIR) ? fs.readdirSync(PROFILE_DIR) : []) {
@@ -433,13 +443,39 @@ const owned = [] // { name, proc }
 
 // The fake Claude Code (clarity-server/tests/fixtures/fake-claude-cli.mjs), as a
 // command a server can run in place of claude: free, quick, needs no sign-in.
+let fakeClaudeWritten = false
 function fakeClaude() {
   const shim = path.join(LOGS, 'fake-claude.cmd')
-  fs.writeFileSync(shim, `@node "${path.join(REPO, 'clarity-server', 'tests', 'fixtures', 'fake-claude-cli.mjs')}" %*\r\n`)
+  if (!fakeClaudeWritten) fs.writeFileSync(shim, `@node "${path.join(REPO, 'clarity-server', 'tests', 'fixtures', 'fake-claude-cli.mjs')}" %*\r\n`)
+  fakeClaudeWritten = true
   return shim
 }
 
-function launch(name, cmd, args, { stdinPipe = false, ...opts } = {}) {
+// Codex, Copilot and Grok, as a server of this run finds them on its PATH: fakes
+// that answer at once with fixed models, signed in. A server asks every agent
+// for its models as it starts; the real ones took up to 10 s each time, needed
+// their own sign-in, and made two runs of one check differ. (A project that
+// names its own command runs that, as before.)
+let fakeAgentsDir = null   // written once: a server of the run may be running them
+function fakeAgents() {
+  if (fakeAgentsDir) return fakeAgentsDir
+  const dir = fakeAgentsDir = path.join(LOGS, 'fake-agents')
+  const acp = path.join(REPO, 'clarity-server', 'tests', 'fixtures', 'fake-acp-agent.mjs')
+  const file = (name, text) => fs.writeFileSync(path.join(dir, name), text.join('\r\n') + '\r\n')
+  const list = (id, category, values) => ({ id, name: id, category, type: 'select', currentValue: values[0], options: values.map(value => ({ value, name: value })) })
+  const agent = (name, models, efforts) => {
+    fs.writeFileSync(path.join(dir, `${name}.json`), JSON.stringify({ session_new: { configOptions: [list('model', 'model', models), list('reasoning_effort', 'thought_level', efforts)] }, turns: [] }))
+    return ['@echo off', 'set FAKE_ACP_MEMORY=', 'set FAKE_ACP_CWD_FILE=', `set "FAKE_ACP_SCRIPT=%~dp0${name}.json"`, `node "${acp}" %*`]
+  }
+  fs.mkdirSync(dir, { recursive: true })
+  file('codex.cmd', ['@echo {}'])
+  file('codex-acp.cmd', agent('codex-acp', ['gpt-6-astra', 'gpt-6-astra-mini'], ['medium', 'low', 'high', 'xhigh']))
+  file('copilot.cmd', agent('copilot', ['claude-sonnet-5', 'gpt-6-astra'], ['medium', 'low', 'high']))
+  file('grok.cmd', ['@echo off', 'if not "%~1"=="models" exit /b 1', 'echo Default model: grok-6', 'echo * grok-6', 'echo - grok-6-fast'])
+  return dir
+}
+
+function launch(name, cmd, args, { stdinPipe = false, timers = false, ...opts } = {}) {
   const out = fs.openSync(path.join(LOGS, `${name}.log`), 'w')
   // A server this run starts reads no real machine settings file (lib/machineEnv.js):
   // node children get an empty scratch ProgramData, as they get a scratch profile.
@@ -449,6 +485,10 @@ function launch(name, cmd, args, { stdinPipe = false, ...opts } = {}) {
     if ((env.USERPROFILE || env.HOME || '') === REAL_HOME) Object.assign(env, { USERPROFILE: SERVER_HOME, HOME: SERVER_HOME })
     // The fake Claude, unless the caller named a Claude or the mode runs the real agents.
     if (!REAL_AGENTS && env.CLAUDE_CMD_PATH === process.env.CLAUDE_CMD_PATH) env.CLAUDE_CMD_PATH = fakeClaude()
+    if (!REAL_AGENTS) {
+      const key = Object.keys(env).find(k => k.toUpperCase() === 'PATH') || 'PATH'
+      env[key] = `${fakeAgents()}${path.delimiter}${env[key] || ''}`
+    }
     // The fake as the Claude Code plugin meets the real one (FAKE_CLI_REAL): it
     // names its conversation and keeps its transcript - in the scratch profile,
     // never this account's own Claude Code folder.
@@ -458,11 +498,16 @@ function launch(name, cmd, args, { stdinPipe = false, ...opts } = {}) {
     }
     opts.env = env
   }
-  const proc = spawn(cmd, args, { windowsHide: true, shell: false, stdio: [stdinPipe ? 'pipe' : 'ignore', out, out], ...opts })
+  // timers: its long timers can be run now (serverLater).
+  if (timers) args = ['--import', pathToFileURL(path.join(REPO, 'scripts', 'early-timers.mjs')).href, ...args]
+  const proc = spawn(cmd, args, { windowsHide: true, shell: false, stdio: [stdinPipe ? 'pipe' : 'ignore', out, out, ...(timers ? ['ipc'] : [])], ...opts })
   owned.push({ name, proc })
   say(`started ${name} (pid ${proc.pid}, hidden)`)
   return proc
 }
+
+/** What a server started with { timers: true } would do within ms, now. Resolves with how many timers ran. */
+const serverLater = (proc, ms) => new Promise(resolve => { proc.once('message', m => resolve(m.timers_run)); proc.send({ run_timers_due: ms }) })
 
 /**
  * Stop a dev server the way an update does (2026-10-30): its own shutdown -
@@ -530,7 +575,7 @@ async function showActiveSessions(page) {
   return page
 }
 // A second tab in the same headless Edge: another viewer of the same app.
-async function newPage(port = 9333) {
+async function newPage(port = lanePort(9333)) {
   const target = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json()
   return showActiveSessions(await cdpConnect(target.webSocketDebuggerUrl))
 }
@@ -543,7 +588,104 @@ async function cdpConnect(url) {
   ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id && pending.has(d.id)) { pending.get(d.id)(d); pending.delete(d.id) } else if (d.method) listeners.forEach(fn => fn(d)) }
   const send = (method, params = {}) => new Promise(res => { const i = ++id; pending.set(i, res); ws.send(JSON.stringify({ id: i, method, params })) })
   const evaluate = async (expr) => (await send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true })).result?.result?.value
-  return { send, evaluate, listen: (fn) => listeners.push(fn), close: () => ws.close() }
+  const page = { send, evaluate, listen: (fn) => listeners.push(fn), close: () => ws.close() }
+  await watchReady(page)
+  return page
+}
+
+// THE PAGE IS READY: a real signal, never a clock. The browser reports each
+// request and each socket message. A page is ready when it has loaded, no
+// request is under way, every socket is open, every question it sent a server
+// is answered (a Socket.IO ack), and it has no short timer left to run. The
+// time limit only ends a run that hangs, and says what was still open.
+//   page.open(url)   go there, and wait until it is ready
+//   page.reload()    the same for a reload
+//   page.later(ms)   what the page would do within ms (its next health check), now
+//   page.ready()     no session is still connecting, and the one on screen is joined
+//   page.quiet()     after a press: what it asked for is answered, and nothing moves
+const SHORT_TIMER_MS = 1000
+async function watchReady(page) {
+  const open = new Map()      // what is under way: id -> { loader, what }
+  let loaded = true           // about:blank
+  let changes = 0
+  const trace = (x) => { if (argv.includes('--trace')) say(`   ~ ${x}`) }   // --trace: what each page waited for
+  const begin = (id, what, loader = null) => { changes++; trace('+ ' + what.slice(0, 110)); open.set(id, { what, loader }) }
+  const end = (id) => { const o = open.get(id); if (open.delete(id)) { changes++; trace('- ' + o.what.slice(0, 80)) } }
+  const endSocket = (id) => { for (const k of [...open.keys()]) if (k === id || k.startsWith(`${id} `)) end(k) }
+  // Socket.IO on the wire: 40 connect, 42 event, 43 ack, 44 connect refused (45, 46: with pictures).
+  const packet = (text) => {
+    const m = /^4([0-6])(?:\d+-)?(\/[^,]*,)?(\d+)?/.exec(text || '')
+    return m && { type: m[1], room: m[2] || '/', ask: m[3] }
+  }
+  page.listen(({ method, params: p }) => {
+    if (method === 'Network.requestWillBeSent') {
+      if (!/^https?:/.test(p.request.url) || /transport=polling/.test(p.request.url)) return
+      begin(p.requestId, p.request.url, p.loaderId)
+    } else if (method === 'Network.loadingFinished' || method === 'Network.loadingFailed') end(p.requestId)
+    else if (method === 'Network.webSocketCreated') begin(p.requestId, `socket ${p.url}`)
+    else if (method === 'Network.webSocketHandshakeResponseReceived') end(p.requestId)
+    else if (method === 'Network.webSocketClosed') endSocket(p.requestId)
+    else if (method === 'Network.webSocketFrameSent') {
+      const k = packet(p.response.payloadData)
+      if (k?.type === '0') begin(`${p.requestId} connect ${k.room}`, `connect ${k.room}`)
+      else if (k && k.ask && (k.type === '2' || k.type === '5')) begin(`${p.requestId} ask ${k.room}${k.ask}`, p.response.payloadData.slice(0, 80))
+    } else if (method === 'Network.webSocketFrameReceived') {
+      const k = packet(p.response.payloadData)
+      if (k?.type === '0' || k?.type === '4') end(`${p.requestId} connect ${k.room}`)
+      else if (k && k.ask && (k.type === '3' || k.type === '6')) end(`${p.requestId} ask ${k.room}${k.ask}`)
+    } else if (method === 'Page.frameNavigated' && !p.frame.parentId) {
+      // What the page before this one had under way ended with it.
+      changes++
+      for (const [k, v] of [...open]) if (v.loader !== p.frame.loaderId) open.delete(k)
+    } else if (method === 'Page.loadEventFired') { changes++; loaded = true; trace('LOADED') }
+  })
+  await page.send('Page.enable')
+  await page.send('Network.enable', { maxTotalBufferSize: 0 })
+  // The page's own timers (early-timers.mjs): a short one is a wait it chose before
+  // its next step, a long one can be run now (page.later).
+  await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `(${earlyTimers})(${SHORT_TIMER_MS})` })
+  // The page has done all it had queued: the browser says twice that it is idle, with
+  // a frame drawn between. A page with nothing to draw may get neither for a long time,
+  // so each has its own end. Then what it still says
+  // itself that it is waiting for: a session that is connecting, and its short timers.
+  const LOOK = `(async () => {
+    const stalled = []
+    const idle = () => new Promise(r => requestIdleCallback(d => { if (d.didTimeout) stalled.push('idle'); r() }, { timeout: 1000 }))
+    const frame = () => new Promise(r => { requestAnimationFrame(r); AbortSignal.timeout(300).addEventListener('abort', () => { stalled.push('frame'); r() }) })
+    // A page behind another is not drawn, and hardly ever called idle: its next turns are asked for instead.
+    const turn = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0) })
+    if (document.visibilityState === 'visible') { await idle(); await frame(); await idle() } else for (let i = 0; i < 5; i++) await turn()
+    const said = [...stalled]
+    const connecting = [...document.querySelectorAll('[role=treeitem]')].filter(e => /(^|, )connecting/i.test(e.getAttribute('aria-label') || '')).length
+    // The session on screen says itself when it is not joined yet.
+    const view = document.querySelector('.project-view.session-visible')
+    const joining = !!view && (/Disconnected|Reconnecting/.test(view.querySelector('[data-testid="session-status"]')?.textContent || '')
+      || /, loading$/.test(view.querySelector('[contenteditable=true]')?.getAttribute('aria-label') || ''))
+    // An animation only moves on while the page is drawn.
+    const drawn = document.visibilityState === 'visible' && !said.includes('frame')
+    const moving = !drawn ? 0 : document.getAnimations().filter(a => a.playState === 'running' && a.effect?.getComputedTiming().endTime !== Infinity).length
+    return { connecting, joining, moving, timers: window.__shortTimers ? window.__shortTimers() : 0, ...(said.length ? { stalled: said } : {}) }
+  })()`
+  const settle = async (ms, connectingToo) => {
+    const t = Date.now()
+    let look = {}
+    while (Date.now() - t < ms * SLOW) {
+      const before = changes
+      if (loaded && open.size === 0) {
+        // A look the page never answers (it went somewhere else meanwhile) is asked again.
+        look = await Promise.race([page.evaluate(LOOK).then(v => v || {}), sleep(5000).then(() => ({ timers: 'the page did not answer' }))])
+        trace(`looked: ${JSON.stringify(look)}`)
+        if (!look.timers && !look.moving && !(connectingToo && (look.connecting || look.joining)) && before === changes && open.size === 0) return
+      }
+      await sleep(20)
+    }
+    throw new Error(`the page is not ready after ${ms} ms: ${!loaded ? 'it has not loaded' : [...open.values()].map(v => v.what).slice(0, 5).join(' | ') || JSON.stringify(look)}`)
+  }
+  page.ready = (ms = 30000) => settle(ms, true)
+  page.quiet = (ms = 30000) => settle(ms, false)
+  page.later = async (ms) => { const ran = await page.evaluate(`window.__runTimersDue(${ms})`); await page.quiet(); return ran }
+  page.open = async (url, ms) => { loaded = false; await page.send('Page.navigate', { url }); await page.ready(ms) }
+  page.reload = async (params = {}, ms) => { loaded = false; await page.send('Page.reload', params); await page.ready(ms) }
 }
 
 const hardStop = setTimeout(() => { say('HARD TIMEOUT — cleaning up'); cleanup(); finish(1) }, SLOW * (mode === 'smoke' ? 180000 : mode === 'speechmatrix' ? 40 * 60000 : mode === 'outage' ? 20 * 60000 : mode === 'scenario2' || mode === 'scenario3' ? 40 * 60000 : mode === 'scenario' ? 25 * 60000 : mode === 'joingap' ? 45 * 60000 : mode === 'voicefirst' ? 30 * 60000 : 600000))
@@ -555,7 +697,7 @@ function finish(code) {
 }
 
 // The dev server's record of running sessions, in this account's profile.
-const RECORD = path.join(PROFILE_DIR, 'running-sessions-3002.json')
+const RECORD = path.join(PROFILE_DIR, `running-sessions-${lanePort(3002)}.json`)
 
 async function startDevServer({ name = 'server', keepRecord = false, env = {}, graceful = false, serverDir = path.join(REPO, 'clarity-server') } = {}) {
   // Every run starts with nothing to resume - a session left by an earlier run
@@ -563,16 +705,16 @@ async function startDevServer({ name = 'server', keepRecord = false, env = {}, g
   if (!keepRecord) fs.rmSync(RECORD, { force: true })
   const serverEnv = {
     ...process.env,
-    SERVER_PORT: '3002', HTTPS_PORT: '3402', PROJECTS_ROOT: ROOT,
-    CORS_ORIGINS: 'http://localhost:5174',
+    SERVER_PORT: String(lanePort(3002)), HTTPS_PORT: String(lanePort(3402)), PROJECTS_ROOT: ROOT,
+    CORS_ORIGINS: `http://localhost:${lanePort(5174)}`,
     ...env
   }
   delete serverEnv.CLAUDECODE
   // graceful: the server listens on its input for "shutdown" (see gracefulStop).
   if (graceful) serverEnv.CLARITY_STDIN_SHUTDOWN = '1'
   const server = launch(name, process.execPath, ['lib/server.js'], { cwd: serverDir, env: serverEnv, ...(graceful ? { stdinPipe: true } : {}) })
-  const up = await waitHttp('http://127.0.0.1:3002/health', 40000 * SLOW)
-  say(`server health on :3002: ${up ? 'OK' : 'NOT UP'}`)
+  const up = await waitHttp(`http://127.0.0.1:${lanePort(3002)}/health`, 40000 * SLOW)
+  say(`server health on :${lanePort(3002)}: ${up ? 'OK' : 'NOT UP'}`)
   return { server, ok: up }
 }
 
@@ -581,19 +723,37 @@ async function startDevServer({ name = 'server', keepRecord = false, env = {}, g
  * what /unified names a project by. The server takes the folder and the agent
  * from the project; a client names nothing else.
  */
-async function projectKey(project_id, port = 3002, token = null) {
+async function projectKey(project_id, port = lanePort(3002), token = null) {
   const headers = token ? { Authorization: `Bearer ${token}` } : {}
   const { server_id } = await (await fetch(`http://127.0.0.1:${port}/api/projects`, { headers })).json()
   return `${server_id}:${project_id}`
 }
 
+// THE PAGE, FROM AN ADDRESS OF ITS OWN (:5174): the app as a release ships it, from
+// this program. It is there at once, and stays while a check stops its servers.
+// server: the Clarity server the page belongs to; without it, its own list decides.
+const PAGE_TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.wasm': 'application/wasm', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' }
+async function startPage({ server = null } = {}) {
+  buildApp()
+  const dist = path.join(REPO, 'frontend', 'dist')
+  const names = server ? `<script>localStorage.setItem('serverConfig', ${JSON.stringify(JSON.stringify({ serverUrl: server }))})</script>` : ''
+  const host = http.createServer((req, res) => {
+    const asked = decodeURIComponent(new URL(req.url, 'http://localhost').pathname)
+    const file = path.join(dist, asked === '/' ? 'index.html' : asked)
+    // No service worker here: what it does is checked on the server's own page.
+    if (!file.startsWith(dist + path.sep) || asked === '/sw.js' || !fs.existsSync(file) || !fs.statSync(file).isFile()) { res.writeHead(404); return res.end() }
+    res.writeHead(200, { 'Content-Type': PAGE_TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' })
+    if (path.basename(file) === 'index.html') return res.end(fs.readFileSync(file, 'utf8').replace(/<head>/i, m => m + names))
+    fs.createReadStream(file).pipe(res)
+  })
+  await new Promise((resolve, reject) => { host.once('error', reject); host.listen(lanePort(5174), 'localhost', resolve) })
+  say(`the page is served on :${lanePort(5174)}`)
+  return true
+}
+
 async function startStack({ env = {}, graceful = false } = {}) {
   const { server, ok: up } = await startDevServer({ env, graceful })
-  launch('frontend', process.execPath,
-    [path.join(REPO, 'frontend', 'node_modules', 'vite', 'bin', 'vite.js'), '--port', '5174', '--strictPort'],
-    { cwd: path.join(REPO, 'frontend'), env: { ...process.env, BROWSER: 'none', VITE_SERVER_PORT: '3002' } })
-  const feUp = await waitHttp('http://localhost:5174/', 60000 * SLOW)
-  say(`frontend on :5174: ${feUp ? 'OK' : 'NOT UP'}`)
+  const feUp = await startPage({ server: `http://localhost:${lanePort(3002)}` })
   return { server, ok: up && feUp }
 }
 
@@ -660,10 +820,10 @@ async function startEdge(extraArgs = [], { profile = path.join(ROOT, 'edge-profi
   }
   launch('edge-headless', edge, [
     '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
-    `--user-data-dir=${profile}`, '--remote-debugging-port=9333', ...extraArgs, 'about:blank'
+    `--user-data-dir=${profile}`, `--remote-debugging-port=${lanePort(9333)}`, ...extraArgs, 'about:blank'
   ])
-  await waitHttp('http://127.0.0.1:9333/json/version', 20000 * SLOW)
-  return cdpPage(9333)
+  await waitHttp(`http://127.0.0.1:${lanePort(9333)}/json/version`, 20000 * SLOW)
+  return cdpPage(lanePort(9333))
 }
 
 // claude.exe processes descended from the dev server (read-only query, hidden)
@@ -683,7 +843,7 @@ function devClaudes(serverPid) {
 // THE TEST CLIENT: a socket on /unified, where every agent's sessions are
 // (clarity-server/lib/socket/unified-handlers.js). `events` holds the messages of
 // the session it is in, each with that session's id and the plain project id.
-async function socketClient({ wait = true, port = 3002, auth = undefined } = {}) {
+async function socketClient({ wait = true, port = lanePort(3002), auth = undefined } = {}) {
   const require = createRequire(path.join(REPO, 'frontend', 'package.json'))
   const { io } = require('socket.io-client')
   const s = io(`http://localhost:${port}/unified`, { transports: ['websocket'], ...(auth ? { auth } : {}) })
@@ -742,13 +902,12 @@ async function subagent() {
   const page = await startEdge()
   await page.send('Page.enable')
   await page.send('Emulation.setFocusEmulationEnabled', { enabled: true })
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(10000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   await page.evaluate(`(() => {
     const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && e.innerText && e.innerText.trim() === 'Crash Lab')
     if (el) el.click()
   })()`)
-  await sleep(3000)
+  await page.ready()
   // Start from sub-agents SHOWN: the throwaway profile persists the toggle
   // (localStorage) between runs, so a previous run can leave it hidden.
   const wasHidden = await page.evaluate(`(() => {
@@ -834,19 +993,18 @@ async function escapeCheck() {
   const page = await startEdge()
   await page.send('Page.enable')
   await page.send('Emulation.setFocusEmulationEnabled', { enabled: true })
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(10000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   await page.evaluate(`(() => {
     const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && e.innerText && e.innerText.trim() === 'Crash Lab')
     if (el) el.click()
   })()`)
-  await sleep(3000)
+  await page.ready()
 
   const key = async (k, code, vk) => {
     // Enter must carry its character, or the browser does not treat it as a press.
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, windowsVirtualKeyCode: vk, ...(k === 'Enter' ? { text: '\r', unmodifiedText: '\r' } : {}) })
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk })
-    await sleep(700)
+    await page.quiet()
   }
   const state = () => page.evaluate(`(() => {
     const a = document.activeElement
@@ -903,13 +1061,12 @@ async function stopCheck() {
   const page = await startEdge()
   await page.send('Page.enable')
   await page.send('Emulation.setFocusEmulationEnabled', { enabled: true })
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(10000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   await page.evaluate(`(() => {
     const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && e.innerText && e.innerText.trim() === 'Crash Lab')
     if (el) el.click()
   })()`)
-  await sleep(3000)
+  await page.ready()
   await page.evaluate(`(() => {
     window.__heard = []
     const seen = new WeakMap()
@@ -996,13 +1153,12 @@ async function codexSubagent() {
   const page = await startEdge()
   await page.send('Page.enable')
   await page.send('Emulation.setFocusEmulationEnabled', { enabled: true })
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(10000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   await page.evaluate(`(() => {
     const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && e.innerText && e.innerText.trim() === 'Codex Lab')
     if (el) el.click()
   })()`)
-  await sleep(5000)
+  await page.ready()
 
   // Sub-agents SHOWN to begin with — the throwaway profile persists the toggle
   // in localStorage, so a previous run can leave it hidden.
@@ -1034,10 +1190,9 @@ async function codexSubagent() {
       await sleep(2000)
     }
     await sleep(4000)
-    await page.send('Page.reload', { ignoreCache: true })
-    await sleep(10000)
+    await page.reload({ ignoreCache: true })
     await page.evaluate(`(() => { const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && e.innerText && e.innerText.trim() === 'Codex Lab'); if (el) el.click() })()`)
-    await sleep(6000)
+    await page.ready()
     const hidden = await page.evaluate(`(() => { const v = document.querySelector('.project-view.session-visible') || document; return !!v.querySelector('[aria-label="Show sub agent"]') })()`)
     say(`  reloaded and reopened Codex Lab; sub-agents toggle reads ${hidden ? 'HIDDEN' : 'shown'}`)
   }
@@ -1079,10 +1234,9 @@ async function codexSubagent() {
   if (MID) {
     await sleep(9000)
     say('  reloading the page mid-turn (Codex is still waiting on its 25 s command)')
-    await page.send('Page.reload', { ignoreCache: true })
-    await sleep(10000)
+    await page.reload({ ignoreCache: true })
     await page.evaluate(`(() => { const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && e.innerText && e.innerText.trim() === 'Codex Lab'); if (el) el.click() })()`)
-    await sleep(4000)
+    await page.ready()
   }
   say('STEP 2 — wait for the turn to FINISH, then settle (real Codex, up to 5 minutes)')
   // WAIT FOR QUIET, not for the first sign of a sub-agent. Hiding mid-turn was
@@ -1187,13 +1341,12 @@ async function caret() {
   const page = await startEdge()
   await page.send('Page.enable')
   await page.send('Emulation.setFocusEmulationEnabled', { enabled: true })
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(10000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   await page.evaluate(`(() => {
     const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && e.innerText && e.innerText.trim() === '${LABEL_TEXT}')
     if (el) el.click()
   })()`)
-  await sleep(4000)
+  await page.ready()
 
   // Scoped to the VISIBLE project — every project renders its own editor, and
   // an unscoped querySelector finds the hidden one (learned the hard way).
@@ -1434,10 +1587,10 @@ async function lockedLaunch() {
   try { execFileSync('taskkill', ['/PID', String(serverEntry.proc.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }) } catch { /* gone */ }
   owned.splice(owned.indexOf(serverEntry), 1)
   await sleep(2000)
-  const serverEnv2 = { ...process.env, SERVER_PORT: '3002', HTTPS_PORT: '3402', PROJECTS_ROOT: ROOT, CORS_ORIGINS: 'http://localhost:5174' }
+  const serverEnv2 = { ...process.env, SERVER_PORT: String(lanePort(3002)), HTTPS_PORT: String(lanePort(3402)), PROJECTS_ROOT: ROOT, CORS_ORIGINS: `http://localhost:${lanePort(5174)}` }
   delete serverEnv2.CLAUDECODE
   launch('server-restarted', process.execPath, ['lib/server.js'], { cwd: path.join(REPO, 'clarity-server'), env: serverEnv2 })
-  const up2 = await waitHttp('http://127.0.0.1:3002/health', 40000 * SLOW)
+  const up2 = await waitHttp(`http://127.0.0.1:${lanePort(3002)}/health`, 40000 * SLOW)
   say(`  server restarted: ${up2 ? 'OK' : 'NOT UP'}`)
 
   const s2 = await socketClient()
@@ -1486,7 +1639,7 @@ async function copilotResume() {
   if (!ok) throw new Error('stack did not come up')
   const require2 = createRequire(path.join(REPO, 'frontend', 'package.json'))
   const { io } = require2('socket.io-client')
-  const u = io('http://localhost:3002/unified', { transports: ['websocket'] })
+  const u = io(`http://localhost:${lanePort(3002)}/unified`, { transports: ['websocket'] })
   const msgs = []
   u.on('unified:message', e => msgs.push(e))
   await new Promise(r => u.on('connect', r))
@@ -1557,29 +1710,26 @@ async function reconnectCheck() {
   }, null, 2))
 
   const serverEnv = (port, httpsPort, root, id) => {
-    const e = { ...process.env, SERVER_PORT: port, HTTPS_PORT: httpsPort, PROJECTS_ROOT: root, SERVER_ID: id, SERVER_NAME: id, CORS_ORIGINS: 'http://localhost:5174' }
+    const e = { ...process.env, SERVER_PORT: port, HTTPS_PORT: httpsPort, PROJECTS_ROOT: root, SERVER_ID: id, SERVER_NAME: id, CORS_ORIGINS: `http://localhost:${lanePort(5174)}` }
     delete e.CLAUDECODE
     return e
   }
-  const startB = () => launch('server-b', process.execPath, ['lib/server.js'], { cwd: path.join(REPO, 'clarity-server'), env: serverEnv('3003', '3403', ROOT_B, 'laptop') })
+  const startB = () => launch('server-b', process.execPath, ['lib/server.js'], { cwd: path.join(REPO, 'clarity-server'), env: serverEnv(String(lanePort(3003)), String(lanePort(3403)), ROOT_B, 'laptop') })
 
-  launch('server', process.execPath, ['lib/server.js'], { cwd: path.join(REPO, 'clarity-server'), env: serverEnv('3002', '3402', ROOT, 'home-server') })
+  launch('server', process.execPath, ['lib/server.js'], { cwd: path.join(REPO, 'clarity-server'), env: serverEnv(String(lanePort(3002)), String(lanePort(3402)), ROOT, 'home-server') })
   let serverB = startB()
-  say(`server A up: ${await waitHttp('http://127.0.0.1:3002/health', 40000 * SLOW)}; server B up: ${await waitHttp('http://127.0.0.1:3003/health', 40000 * SLOW)}`)
+  say(`server A up: ${await waitHttp(`http://127.0.0.1:${lanePort(3002)}/health`, 40000 * SLOW)}; server B up: ${await waitHttp(`http://127.0.0.1:${lanePort(3003)}/health`, 40000 * SLOW)}`)
 
-  // NO VITE_SERVER_PORT: it forces single-server mode.
-  launch('frontend', process.execPath,
-    [path.join(REPO, 'frontend', 'node_modules', 'vite', 'bin', 'vite.js'), '--port', '5174', '--strictPort'],
-    { cwd: path.join(REPO, 'frontend'), env: { ...process.env, BROWSER: 'none' } })
-  say(`frontend up: ${await waitHttp('http://localhost:5174/', 60000 * SLOW)}`)
+  // No server named: the page's own list of servers decides.
+  await startPage()
 
   const page = await startEdge()
   await page.send('Page.enable')
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `
-    localStorage.setItem('serverConfig', JSON.stringify({ serverUrl: 'http://localhost:3002' }));
+    localStorage.setItem('serverConfig', JSON.stringify({ serverUrl: 'http://localhost:${lanePort(3002)}' }));
     localStorage.setItem('clarity_servers', JSON.stringify({ servers: [
-      { url: 'http://localhost:3002', enabled: true },
-      { url: 'http://localhost:3003', enabled: true }
+      { url: 'http://localhost:${lanePort(3002)}', enabled: true },
+      { url: 'http://localhost:${lanePort(3003)}', enabled: true }
     ] }));
     window.__log = [];
     for (const lvl of ['log','info','warn','error']) {
@@ -1596,8 +1746,7 @@ async function reconnectCheck() {
   const expandAll = () => page.evaluate(`(() => { document.querySelectorAll('[role=treeitem][aria-expanded=false]').forEach(e => e.click()); return true })()`)
 
   say('STEP 1 — both servers up: load so B\'s sessions are seen (and cached)')
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(14000); await expandAll(); await sleep(1500)
+  await page.open(`http://localhost:${lanePort(5174)}/`); await expandAll(); await sleep(1500)
   say(`  B Lab row: ${JSON.stringify(await bRow())}`)
   const diag = await page.evaluate(`JSON.stringify({
     servers: localStorage.getItem('clarity_servers'),
@@ -1611,14 +1760,13 @@ async function reconnectCheck() {
   try { execFileSync('taskkill', ['/PID', String(serverB.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }) } catch { /* gone */ }
   owned.splice(owned.findIndex(o => o.proc === serverB), 1)
   await sleep(2000)
-  await page.send('Page.reload', {})
-  await sleep(14000); await expandAll(); await sleep(1500)
+  await page.reload(); await expandAll(); await sleep(1500)
   const down = await bRow()
   say(`  B Lab row with B down: ${JSON.stringify(down)}`)
 
   say('STEP 3 — bring server B back, and do NOT reload')
   serverB = startB()
-  say(`  server B up: ${await waitHttp('http://127.0.0.1:3003/health', 40000 * SLOW)}`)
+  say(`  server B up: ${await waitHttp(`http://127.0.0.1:${lanePort(3003)}/health`, 40000 * SLOW)}`)
   let back = down
   const t = Date.now()
   while (Date.now() - t < 150000) {
@@ -1629,7 +1777,7 @@ async function reconnectCheck() {
   }
   say(`  after ${Math.round((Date.now() - t) / 1000)}s, no reload: B Lab row ${JSON.stringify(back)}`)
 
-  const logs = await page.evaluate(`(window.__log || []).filter(l => /refetch_on_reconnect|fetch_single|3003/i.test(l)).slice(-10)`)
+  const logs = await page.evaluate(`(window.__log || []).filter(l => /refetch_on_reconnect|fetch_single|${lanePort(3003)}/i.test(l)).slice(-10)`)
   say('  page console (relevant lines):')
   for (const l of logs || []) say(`    ${l.slice(0, 220)}`)
 
@@ -1661,30 +1809,28 @@ async function fleetCheck() {
 
   const serverEnv = (port, httpsPort, root, id) => {
     const e = { ...process.env, SERVER_PORT: port, HTTPS_PORT: httpsPort, PROJECTS_ROOT: root, SERVER_ID: id, SERVER_NAME: id,
-      CORS_ORIGINS: 'http://localhost:5174', CLARITY_ENV_FILE: path.join(root, 'fleet-' + id + '.env') }
+      CORS_ORIGINS: `http://localhost:${lanePort(5174)}`, CLARITY_ENV_FILE: path.join(root, 'fleet-' + id + '.env') }
     for (const k of ['CLAUDECODE', 'CLARITY_AUTH_KEYS', 'CLARITY_AUTH_MODE', 'CLARITY_ACCESS', 'CLARITY_SERVER_ID']) delete e[k]
     fs.writeFileSync(e.CLARITY_ENV_FILE, '# scratch env for the headless fleet check\n')
     return e
   }
-  launch('server', process.execPath, ['lib/server.js'], { cwd: path.join(REPO, 'clarity-server'), env: serverEnv('3002', '3402', ROOT, 'home-server') })
-  launch('server-b', process.execPath, ['lib/server.js'], { cwd: path.join(REPO, 'clarity-server'), env: serverEnv('3003', '3403', ROOT_B, 'laptop') })
-  say('server A up: ' + await waitHttp('http://127.0.0.1:3002/health', 40000 * SLOW) + '; server B up: ' + await waitHttp('http://127.0.0.1:3003/health', 40000 * SLOW))
-  launch('frontend', process.execPath,
-    [path.join(REPO, 'frontend', 'node_modules', 'vite', 'bin', 'vite.js'), '--port', '5174', '--strictPort'],
-    { cwd: path.join(REPO, 'frontend'), env: { ...process.env, BROWSER: 'none' } })
-  say('frontend up: ' + await waitHttp('http://localhost:5174/', 60000 * SLOW))
+  launch('server', process.execPath, ['lib/server.js'], { cwd: path.join(REPO, 'clarity-server'), env: serverEnv(String(lanePort(3002)), String(lanePort(3402)), ROOT, 'home-server') })
+  launch('server-b', process.execPath, ['lib/server.js'], { cwd: path.join(REPO, 'clarity-server'), env: serverEnv(String(lanePort(3003)), String(lanePort(3403)), ROOT_B, 'laptop') })
+  say('server A up: ' + await waitHttp(`http://127.0.0.1:${lanePort(3002)}/health`, 40000 * SLOW) + '; server B up: ' + await waitHttp(`http://127.0.0.1:${lanePort(3003)}/health`, 40000 * SLOW))
+  // No server named: the page's own list of servers decides.
+  await startPage()
 
   const page = await startEdge()
   await page.send('Page.enable')
   // The OLD list, once (a flag so a reload does not seed it again).
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source: [
-    "localStorage.setItem('serverConfig', JSON.stringify({ serverUrl: 'http://localhost:3002' }));",
+    `localStorage.setItem('serverConfig', JSON.stringify({ serverUrl: 'http://localhost:${lanePort(3002)}' }));`,
     "if (!localStorage.getItem('__seeded')) {",
     "  localStorage.setItem('__seeded', '1');",
     "  localStorage.setItem('clarity_servers', JSON.stringify({ servers: [",
-    "    { url: 'http://localhost:3002', enabled: true },",
-    "    { url: 'http://localhost:3003', enabled: true },",
-    "    { url: 'http://127.0.0.1:3003', enabled: true } ] }));",
+    `    { url: 'http://localhost:${lanePort(3002)}', enabled: true },`,
+    `    { url: 'http://localhost:${lanePort(3003)}', enabled: true },`,
+    `    { url: 'http://127.0.0.1:${lanePort(3003)}', enabled: true } ] }));`,
     "}"].join('\n') })
   const expandAll = () => page.evaluate("(() => { document.querySelectorAll('[role=treeitem][aria-expanded=false]').forEach(e => e.click()); return true })()")
   const count = (name) => page.evaluate("[...document.querySelectorAll('[role=treeitem]')].filter(e => ((e.innerText || '').split(String.fromCharCode(10))[0] || '').trim() === " + JSON.stringify(name) + ").length")
@@ -1698,15 +1844,14 @@ async function fleetCheck() {
   const api = async (port, p) => (await fetch('http://127.0.0.1:' + port + p)).json()
 
   say('STEP 1 - load: the old list (B under two addresses) moves into the fleet')
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(15000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   const c1 = await look('after load')
   const ls = JSON.parse(await page.evaluate("JSON.stringify({ old: localStorage.getItem('clarity_servers'), fleet: localStorage.getItem('clarity_fleet') })"))
   const cached = JSON.parse(ls.fleet || '{}').servers || []
   say('  old list retired: ' + (ls.old === null) + '; fleet in the browser: ' + cached.map(x => x.server_id + '[' + x.addresses.join(',') + ']').join(' '))
-  const fleetA = await api(3002, '/api/fleet')
+  const fleetA = await api(lanePort(3002), '/api/fleet')
   const bEntry = (fleetA.servers || []).find(x => x.server_id === 'laptop')
-  const bothAddresses = !!bEntry && ['http://localhost:3003', 'http://127.0.0.1:3003'].every(a => bEntry.addresses.includes(a))
+  const bothAddresses = !!bEntry && [`http://localhost:${lanePort(3003)}`, `http://127.0.0.1:${lanePort(3003)}`].every(a => bEntry.addresses.includes(a))
   say('  A lists B once, with both addresses: ' + bothAddresses + ' (' + JSON.stringify(bEntry && bEntry.addresses) + ')')
 
   say('STEP 2 - add a project on B (projects.json): rows change, B is still listed once')
@@ -1716,8 +1861,7 @@ async function fleetCheck() {
   const c2 = await look('after the edit')
 
   say('STEP 3 - reload: still once each')
-  await page.send('Page.reload', {})
-  await sleep(15000)
+  await page.reload()
   const c3 = await look('after reload')
 
   // AN UNLOCKED SERVER TAKES NO PART IN THE SHARED LIST (lib/fleet.js syncOnce):
@@ -1725,19 +1869,19 @@ async function fleetCheck() {
   // These two are unlocked, so A lists B (the app handed it B's addresses) and B,
   // never told, lists only itself. Sharing within a set: clarity-server/tests/lib/fleet.test.js.
   say('STEP 4 - A lists both; B, unlocked, is not sent the list and lists itself')
-  const idsA = ((await api(3002, '/api/fleet')).servers || []).map(x => x.server_id).sort()
-  const idsB = ((await api(3003, '/api/fleet')).servers || []).map(x => x.server_id).sort()
+  const idsA = ((await api(lanePort(3002), '/api/fleet')).servers || []).map(x => x.server_id).sort()
+  const idsB = ((await api(lanePort(3003), '/api/fleet')).servers || []).map(x => x.server_id).sort()
   const shared = JSON.stringify(idsA) === JSON.stringify(['home-server', 'laptop']) && JSON.stringify(idsB) === JSON.stringify(['laptop'])
   say('  A: ' + idsA.join(', ') + '; B: ' + idsB.join(', ') + '; as the unlocked rule says: ' + shared)
 
   say('STEP 5 - a server row\'s menu returns focus to that row when it closes')
   const serverRow = "[...document.querySelectorAll('[data-fui-tree-item-value^=\"server-\"]')][0]"
   const opened = await page.evaluate(`(() => { const r = ${serverRow}; if (!r) return 'no-server-row'; r.focus(); const b = r.getBoundingClientRect(); r.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 5, clientY: b.top + 5 })); return r.getAttribute('data-fui-tree-item-value') })()`)
-  await sleep(800)
+  await page.quiet()
   const menuShown = await page.evaluate("!!document.querySelector('[role=menu]')")
   await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
   await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
-  await sleep(800)
+  await page.quiet()
   const focusedRow = await page.evaluate("(document.activeElement && document.activeElement.getAttribute('data-fui-tree-item-value')) || (document.activeElement && document.activeElement.tagName)")
   const focusBack = menuShown && focusedRow === opened
   say('  opened the menu on ' + opened + ': ' + menuShown + '; after Escape focus is on: ' + focusedRow + '; back on the row: ' + focusBack)
@@ -1772,29 +1916,25 @@ async function backlogChecks() {
   git('-c', 'user.email=devtest@example.invalid', '-c', 'user.name=devtest', 'commit', '-q', '-m', 'scratch')
   say('scratch repo: .git at ' + ROOT_G + ', project in ./sub-app, branch "check-branch"')
 
-  const serverEnv = { ...process.env, SERVER_PORT: '3002', HTTPS_PORT: '3402', PROJECTS_ROOT: ROOT_G, SERVER_ID: 'office-server', SERVER_NAME: 'office-server',
-    CORS_ORIGINS: 'http://localhost:5174', CLARITY_ENV_FILE: path.join(ROOT_G, 'checks.env') }
+  const serverEnv = { ...process.env, SERVER_PORT: String(lanePort(3002)), HTTPS_PORT: String(lanePort(3402)), PROJECTS_ROOT: ROOT_G, SERVER_ID: 'office-server', SERVER_NAME: 'office-server',
+    CORS_ORIGINS: `http://localhost:${lanePort(5174)}`, CLARITY_ENV_FILE: path.join(ROOT_G, 'checks.env') }
   for (const k of ['CLAUDECODE', 'CLARITY_AUTH_KEYS', 'CLARITY_AUTH_MODE', 'CLARITY_ACCESS', 'CLARITY_SERVER_ID']) delete serverEnv[k]
   fs.writeFileSync(serverEnv.CLARITY_ENV_FILE, '# scratch env for the headless checks\n')
   fs.rmSync(path.join(PROFILE_DIR, 'fleet-office-server.json'), { force: true })
 
   // Frontend FIRST, server NOT started.
-  launch('frontend', process.execPath,
-    [path.join(REPO, 'frontend', 'node_modules', 'vite', 'bin', 'vite.js'), '--port', '5174', '--strictPort'],
-    { cwd: path.join(REPO, 'frontend'), env: { ...process.env, BROWSER: 'none', VITE_SERVER_PORT: '3002' } })
-  say('frontend up: ' + await waitHttp('http://localhost:5174/', 60000 * SLOW))
+  await startPage({ server: `http://localhost:${lanePort(3002)}` })
   const page = await startEdge()
   await page.send('Page.enable')
   const stuck = () => page.evaluate("/Initializing accessible interface/.test(document.body ? document.body.innerText : '')")
   const hasRow = (name) => page.evaluate("[...document.querySelectorAll('[role=treeitem]')].some(e => ((e.innerText || '').split(String.fromCharCode(10))[0] || '').trim() === " + JSON.stringify(name) + ")")
 
   say('STEP 1 - open the page with the server DOWN')
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(12000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   say('  with the server down: still on the loading placeholder: ' + await stuck())
   say('STEP 2 - start the server; do NOT reload')
   launch('server', process.execPath, ['lib/server.js'], { cwd: path.join(REPO, 'clarity-server'), env: serverEnv })
-  say('  server up: ' + await waitHttp('http://127.0.0.1:3002/health', 40000 * SLOW))
+  say('  server up: ' + await waitHttp(`http://127.0.0.1:${lanePort(3002)}/health`, 40000 * SLOW))
   let recovered = false
   const t = Date.now()
   while (Date.now() - t < 120000) {
@@ -1807,7 +1947,7 @@ async function backlogChecks() {
   say('- git info for the subfolder project')
   let branch = null
   for (let i = 0; i < 10 && !branch; i++) {
-    const r = await (await fetch('http://127.0.0.1:3002/api/projects')).json()
+    const r = await (await fetch(`http://127.0.0.1:${lanePort(3002)}/api/projects`)).json()
     branch = ((r.projects || []).find(p => p.project_id === 'sub-app') || {}).git_branch || null
     if (!branch) await sleep(1500)
   }
@@ -1815,19 +1955,18 @@ async function backlogChecks() {
   say('RESULT: ' + (branch === 'check-branch' ? 'PASS' : 'FAIL'))
 
   say('- a draft survives a reload')
-  if (!recovered) { await page.send('Page.reload', {}); await sleep(12000) }
+  if (!recovered) { await page.reload() }
   await page.evaluate("(() => { const r = [...document.querySelectorAll('[role=treeitem]')].find(e => /^Sub App/.test((e.innerText || '').trim())); if (r) { r.click(); r.focus() } return !!r })()")
-  await sleep(3000)
+  await page.quiet()
   const DRAFT = 'draft survives reload 46'
   const focused = await page.evaluate("(() => { const ed = document.querySelector('[contenteditable=true]'); if (!ed) return false; ed.focus(); return true })()")
   say('  prompt box found: ' + focused)
   if (focused) await page.send('Input.insertText', { text: DRAFT })
-  await sleep(3000)
+  await page.quiet()
   const before = await page.evaluate("(document.querySelector('[contenteditable=true]') || {}).innerText || ''")
   const stored = await page.evaluate("Object.keys(localStorage).filter(k => k.startsWith('clarity-draft-')).join(', ')")
   say('  typed: "' + String(before).trim() + '"; saved drafts: ' + (stored || 'none'))
-  await page.send('Page.reload', {})
-  await sleep(15000)
+  await page.reload()
   const after = await page.evaluate("(document.querySelector('[contenteditable=true]') || {}).innerText || ''")
   say('  after reload the prompt box holds: "' + String(after).trim() + '"')
   const kept = String(after).includes(DRAFT)
@@ -1882,8 +2021,7 @@ async function restoreCheck() {
     })
     document.addEventListener('DOMContentLoaded', () => new MutationObserver(grab).observe(document.body, { subtree: true, childList: true, characterData: true }))
   })()` })
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(10000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   // The visible project's message rows.
   const rows = () => page.evaluate(`(() => {
     const view = document.querySelector('.project-view.session-visible') || document
@@ -1895,8 +2033,7 @@ async function restoreCheck() {
   say('STEP 2 - kill the dev server outright, reload the page while it is down, then start it again')
   execFileSync('taskkill', ['/PID', String(server.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
   await sleep(3000)
-  await page.send('Page.reload', {})
-  await sleep(5000)
+  await page.reload()
   const b = await socketClient({ wait: false })   // reconnects as soon as it can, like a browser
   const told = []
   b.on('sessions-restored', d => told.push(d))
@@ -1948,9 +2085,9 @@ async function restoreCheck() {
 }
 
 /**
- * SERVED: the app served by the server itself, no Vite. The
+ * SERVED: the app served by the server itself. The
  * app is BUILT first (as the release does for the server package), then only
- * the dev server starts - no Vite. Edge opens http://localhost:3002/: the page
+ * the dev server starts. Edge opens http://localhost:3002/: the page
  * must carry the server's mark and load its sessions from the server that
  * served it.
  */
@@ -1962,7 +2099,7 @@ async function servedCheck() {
   if (!ok) throw new Error('server did not come up')
   const page = await startEdge()
   await page.send('Page.enable')
-  await page.send('Page.navigate', { url: 'http://localhost:3002/' })
+  await page.send('Page.navigate', { url: `http://localhost:${lanePort(3002)}/` })
   let rows = 0
   for (let i = 0; i < 40 && rows === 0; i++) {
     await sleep(1000)
@@ -2009,12 +2146,10 @@ async function workingCheck() {
     }
     return words
   }
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(8000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   const first = await statusWords()
   say('  after opening: ' + first)
-  await page.send('Page.reload', {})
-  await sleep(8000)
+  await page.reload()
   const second = await statusWords()
   say('  after a reload: ' + second)
   page.close()
@@ -2052,10 +2187,9 @@ async function zoomCheck() {
   const results = []
   for (const zoom of [1, 2, 3, 4]) {
     await page.send('Emulation.setDeviceMetricsOverride', { width: Math.round(1280 / zoom), height: Math.round(900 / zoom), deviceScaleFactor: zoom, mobile: false })
-    await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-    await sleep(9000)
+    await page.open(`http://localhost:${lanePort(5174)}/`)
     await page.evaluate(`(() => { const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && e.innerText && e.innerText.trim() === 'Crash Lab'); if (el) el.click() })()`)
-    await sleep(3500)
+    await page.ready()
     const m = JSON.parse(await page.evaluate(`(() => {
       const view = document.querySelector('.project-view.session-visible') || document
       const box = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom) } }
@@ -2100,7 +2234,7 @@ async function zoomCheck() {
     await page.evaluate(`(() => { const view = document.querySelector('.project-view.session-visible') || document; view.querySelector('[contenteditable=true]').focus() })()`)
     const normal = await promptBox()
     for (let i = 1; i <= 15; i++) { await page.send('Input.insertText', { text: `Line ${i}` }); if (i < 15) await keyAt('Enter', 13) }
-    await sleep(400)
+    await page.quiet()
     const grown = await promptBox()
     await keyAt('a', 65, 2); await keyAt('Backspace', 8)   // empty it again (drafts are kept)
     say(`  ${zoom * 100}% prompt box: normal ${normal.h}px (${normal.lines} lines, ${normal.share}% of the window); grown ${grown.h}px (${grown.share}%)`)
@@ -2112,10 +2246,9 @@ async function zoomCheck() {
   // 100% (at 200% and more there is no room left to give - the column scrolls
   // instead, checked above), type fifteen lines, Shift+Tab to the list, Tab back.
   await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(9000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   await page.evaluate(`(() => { const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && e.innerText && e.innerText.trim() === 'Crash Lab'); if (el) el.click() })()`)
-  await sleep(3500)
+  await page.ready()
   const press = async (key, vk, modifiers = 0) => {
     await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key, code: key, windowsVirtualKeyCode: vk, modifiers })
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key, windowsVirtualKeyCode: vk, modifiers })
@@ -2131,15 +2264,15 @@ async function zoomCheck() {
   })()`))
   await page.evaluate(`(() => { const view = document.querySelector('.project-view.session-visible') || document; view.querySelector('[contenteditable=true]').focus() })()`)
   for (let i = 1; i <= 15; i++) { await page.send('Input.insertText', { text: `Line ${i} of a long prompt` }); if (i < 15) await press('Enter', 13) }
-  await sleep(500)
+  await page.quiet()
   const typing = await sizes()
   await press('Tab', 9, 8)      // Shift+Tab: to the message list
-  await sleep(600)
+  await page.quiet()
   const reading = await sizes()
   const readingShot = await page.send('Page.captureScreenshot', { format: 'png' })
   fs.writeFileSync(path.join(LOGS, 'zoom-100-reading.png'), Buffer.from(readingShot.result.data, 'base64'))
   await press('Tab', 9)         // Tab: back to the prompt box
-  await sleep(600)
+  await page.quiet()
   const back = await sizes()
   say(`  typing 15 lines: ${JSON.stringify(typing)}`)
   say(`  Shift+Tab to the messages: ${JSON.stringify(reading)}`)
@@ -2179,10 +2312,9 @@ async function statusCheck() {
   const page = await startEdge()
   await page.send('Page.enable')
   await page.send('Emulation.setDeviceMetricsOverride', { width: 1300, height: 900, deviceScaleFactor: 1, mobile: false })
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(10000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   await page.evaluate(`(() => { const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && e.innerText && e.innerText.trim() === 'Crash Lab'); if (el) el.click() })()`)
-  await sleep(4000)
+  await page.ready()
   await page.evaluate(`(() => {
     window.__said = []
     const region = document.getElementById('sr-announcements')
@@ -2225,7 +2357,7 @@ async function statusCheck() {
   const first = onStatus, second = afterTab
   say(`  one stop: on the status "${onStatus}", Tab -> "${afterTab}", Shift+Tab -> "${afterShiftTab}"`)
   await key('i', 73, 2 | 1)   // Ctrl+Alt+I (modifiers: Alt=1, Ctrl=2)
-  await sleep(500)
+  await page.quiet()
   const said = JSON.parse(await page.evaluate('JSON.stringify(window.__said || [])'))
   say('  Ctrl+Alt+I said: ' + JSON.stringify(said))
 
@@ -2234,7 +2366,7 @@ async function statusCheck() {
   await page.evaluate(`(() => { const view = document.querySelector('.project-view.session-visible') || document; view.querySelector('[role="listbox"]').focus() })()`)
   await key('End', 35)
   await key('ArrowUp', 38)
-  await sleep(300)
+  await page.quiet()
   const ring = JSON.parse(await page.evaluate(`(() => {
     const view = document.querySelector('.project-view.session-visible') || document
     const lb = view.querySelector('[role="listbox"]'), row = document.getElementById(lb.getAttribute('aria-activedescendant') || '')
@@ -2259,7 +2391,7 @@ async function statusCheck() {
   const widths = []
   for (const w of [1900, 1600, 1440, 1300, 1200, 1100, 1000, 900, 800, 700, 600]) {
     await page.send('Emulation.setDeviceMetricsOverride', { width: w, height: 900, deviceScaleFactor: 1, mobile: false })
-    await sleep(700)
+    await page.quiet()
     widths.push(JSON.parse(await page.evaluate(`(() => {
       const view = document.querySelector('.project-view.session-visible') || document
       const bar = view.querySelector('[data-testid="session-status"]'), tools = bar.parentElement.querySelector('[role="toolbar"]')
@@ -2336,10 +2468,9 @@ async function windowCheck() {
   // brings them in as you go).
   const run = async (label, height, newTurn) => {
     await page.send('Emulation.setDeviceMetricsOverride', { width: 1200, height, deviceScaleFactor: 1, mobile: false })
-    await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-    await sleep(10000)
+    await page.open(`http://localhost:${lanePort(5174)}/`)
     await page.evaluate(`(() => { const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && e.innerText && e.innerText.trim() === 'Crash Lab'); if (el) el.click() })()`)
-    await sleep(4000)
+    await page.ready()
     await page.evaluate(`(() => { const view = document.querySelector('.project-view.session-visible') || document; const lb = view.querySelector('[role="listbox"]'); if (lb) lb.focus() })()`)
     await key('End', 35)
     const atEnd = await state()
@@ -2363,11 +2494,11 @@ async function windowCheck() {
       total = grown
     }
     await key('ArrowUp', 38)
-    await sleep(400)
+    await page.quiet()
     const afterUp = await state()
     const beforeHome = (await said()).length
     await key('Home', 36)
-    await sleep(400)
+    await page.quiet()
     const afterHome = await state()
     const homeSaid = (await said()).slice(beforeHome)
     // HISTORY PAGES: the session is longer than its first page, so Home
@@ -2379,11 +2510,11 @@ async function windowCheck() {
     // comes while it is asked (no answer can land between them).
     await page.evaluate(`(() => { const view = document.querySelector('.project-view.session-visible') || document; const lb = view.querySelector('[role="listbox"]')
       for (let i = 0; i < 2; i++) lb.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', code: 'ArrowUp', keyCode: 38, which: 38, bubbles: true, cancelable: true })) })()`)
-    await sleep(2000)
+    await page.quiet()
     const afterOlder = await state()
     const olderSaid = (await said()).slice(beforeOlder)
     await key('ArrowUp', 38)
-    await sleep(400)
+    await page.quiet()
     const intoOlder = await state()
     say(`  ${label}: Home said ${JSON.stringify(homeSaid)}; Up there said ${JSON.stringify(olderSaid)}, then ${JSON.stringify(afterOlder)}; the next Up ${JSON.stringify(intoOlder)}`)
     say(`  ${label}: at the end ${JSON.stringify(atEnd)}`)
@@ -2426,13 +2557,12 @@ async function restoreCodexCheck() {
   const page = await startEdge()
   await page.send('Page.enable')
   await page.send('Emulation.setFocusEmulationEnabled', { enabled: true })
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(10000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   await page.evaluate(`(() => {
     const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && e.innerText && e.innerText.trim() === 'Codex Lab')
     if (el) el.click()
   })()`)
-  await sleep(5000)
+  await page.ready()
   await page.evaluate(`(() => {
     window.__heard = []
     const seen = new WeakMap()
@@ -2555,8 +2685,7 @@ async function dropCheck() {
       return add.call(this, child)
     }
   })()` })
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(10000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   const said = async () => JSON.parse(await page.evaluate('JSON.stringify(window.__said || [])'))
   const before = (await said()).length
 
@@ -2586,8 +2715,7 @@ async function appearanceCheck() {
   await page.send('Page.enable')
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source:
     "localStorage.setItem('clarity_appearance', JSON.stringify({ theme: 'claude', mode: 'light', font: 'consolas', size: '100', reading: '130' }))" })
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(10000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   const r = JSON.parse(await page.evaluate(`JSON.stringify({
     body: getComputedStyle(document.body).backgroundColor,
     font: getComputedStyle(document.body).fontFamily,
@@ -2596,13 +2724,13 @@ async function appearanceCheck() {
   })`))
   say('  page background: ' + r.body + '; font: ' + r.font.slice(0, 40) + '; reading size: ' + r.reading + '; stuck on loading: ' + r.stuck)
   await page.evaluate("(() => { const b = [...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Open settings' || (b.innerText || '').trim() === 'Settings'); if (b) b.click(); return !!b })()")
-  await sleep(2000)
+  await page.quiet()
   const hasSection = await page.evaluate("!!document.getElementById('appearance-heading')")
   say('  Settings shows Appearance: ' + hasSection)
   // The settings tables: nothing spills out of its cell, and each table sits in a
   // box that scrolls sideways (Brett, 2026-10-23: overlapping addresses).
   await page.send('Emulation.setDeviceMetricsOverride', { width: 900, height: 900, deviceScaleFactor: 1, mobile: false })
-  await sleep(800)
+  await page.quiet()
   const tables = JSON.parse(await page.evaluate("JSON.stringify([...document.querySelectorAll('table[role=grid]')].map(t => ({ name: t.getAttribute('aria-label'), regionScrolls: getComputedStyle(t.parentElement).overflowX === 'auto', spills: [...t.querySelectorAll('td')].filter(td => td.scrollWidth > td.clientWidth + 1).length })))"))
   const tablesOk = tables.length >= 2 && tables.every(t => t.regionScrolls && t.spills === 0)
   say('  settings tables: ' + JSON.stringify(tables) + '; ok: ' + tablesOk)
@@ -2691,8 +2819,7 @@ async function focusShots() {
   const page = await startEdge()
   await page.send('Page.enable')
   await page.send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false })
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(10000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   const css = opt('css', '')
   if (css) await page.evaluate(`(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(css)}; document.head.appendChild(s) })()`)
   const tab = async () => {
@@ -2718,7 +2845,7 @@ async function focusShots() {
   const results = []
   const row = await shoot('session-row', "document.querySelector('.tree-item')")
   await page.evaluate("(() => { const b = [...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Open settings' || (b.innerText || '').trim() === 'Settings'); if (b) b.click() })()")
-  await sleep(2000)
+  await page.quiet()
   await shoot('table-cell', "document.querySelector('table[role=grid] td[tabindex=\"0\"]')")
   await shoot('table-button', "document.querySelector('table button')")
   await shoot('table-switch', "document.querySelector('table input')")
@@ -2761,10 +2888,9 @@ async function scrollCheck() {
 
   const page = await startEdge()
   await page.send('Page.enable')
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(9000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   await page.evaluate(`(() => { const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && e.innerText && e.innerText.trim() === 'Crash Lab'); if (el) el.click() })()`)
-  await sleep(4000)
+  await page.ready()
 
   const misses = []
   for (let i = 1; i <= 10; i++) {
@@ -2775,6 +2901,8 @@ async function scrollCheck() {
       ed.focus()
       window.__rec = []
       const t0 = performance.now()
+      let done = false
+      window.__recDone = () => { done = true }
       const tick = () => {
         const rows = [...list.querySelectorAll('[role="option"]')]
         const mine = rows.find(r => (r.innerText || '').includes('${word}'))
@@ -2782,29 +2910,28 @@ async function scrollCheck() {
         window.__rec.push({ t: Math.round(performance.now() - t0), gap: Math.round(list.scrollHeight - list.scrollTop - list.clientHeight),
           mine: !!mine, inView: !!rb && rb.bottom <= lb.bottom + 1 && rb.top >= lb.top - 1,
           focus: list.contains(document.activeElement) ? 'list' : (document.activeElement && document.activeElement.isContentEditable ? 'editor' : (document.activeElement && document.activeElement.tagName)) })
-        if (performance.now() - t0 < 4000) requestAnimationFrame(tick)
+        if (!done && performance.now() - t0 < 20000) requestAnimationFrame(tick)
       }
       requestAnimationFrame(tick)
     })()`)
     await page.send('Input.insertText', { text: word })
-    await sleep(300)
+    await page.quiet()
     // The Send button, as a click: a synthetic Enter adds a new line in the editor.
     const clicked = await page.evaluate(`(() => { const view = document.querySelector('.project-view.session-visible') || document; const b = [...view.querySelectorAll('button')].find(b => /^send/i.test(b.getAttribute('aria-label') || '')); if (b) b.click(); return !!b })()`)
     if (!clicked) say('  no Send button found')
-    await sleep(4500)
+    await page.quiet()
     const rec = JSON.parse(await page.evaluate('JSON.stringify(window.__rec)'))
     const firstMine = rec.find(r => r.mine)
     const last = rec[rec.length - 1]
     // The changes over time, not every frame.
     const steps = rec.filter((r, k) => k === 0 || r.gap !== rec[k - 1].gap || r.inView !== rec[k - 1].inView || r.mine !== rec[k - 1].mine || r.focus !== rec[k - 1].focus)
-    say(`  send ${i}: row appeared at ${firstMine ? firstMine.t + 'ms' : 'never'}; at 4s gap=${last.gap}px inView=${last.inView} focus=${last.focus}`)
+    say(`  send ${i}: row appeared at ${firstMine ? firstMine.t + 'ms' : 'never'}; at the end gap=${last.gap}px inView=${last.inView} focus=${last.focus}`)
     say(`    steps: ${JSON.stringify(steps.slice(0, 14))}`)
     if (!firstMine || last.gap > 4 || last.focus !== 'editor') {
       misses.push(i)
       const shot = await page.send('Page.captureScreenshot', { format: 'png' })
       fs.writeFileSync(path.join(LOGS, `scroll-miss-${i}.png`), Buffer.from(shot.result.data, 'base64'))
     }
-    await waitEvent(a, () => replies() >= 15 + i, 20000, `reply to send ${i}`).catch(e => say('  ' + e.message))
   }
   a.disconnect()
   page.close()
@@ -2838,10 +2965,9 @@ async function focusedStaysCheck() {
 
   const page = await startEdge()
   await page.send('Page.enable')
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(9000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   await page.evaluate(`(() => { const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && e.innerText && e.innerText.trim() === 'Crash Lab'); if (el) el.click() })()`)
-  await sleep(4000)
+  await page.ready()
   const key = async (k, vk) => {
     await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: k, code: k, windowsVirtualKeyCode: vk })
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code: k, windowsVirtualKeyCode: vk })
@@ -2850,7 +2976,7 @@ async function focusedStaysCheck() {
   await page.evaluate(`(() => { const view = document.querySelector('.project-view.session-visible') || document; view.querySelector('[role="listbox"]').focus() })()`)
   await key('End', 35)
   for (let i = 0; i < 4; i++) await key('ArrowUp', 38)
-  await sleep(500)
+  await page.quiet()
 
   const fails = []
   for (let i = 1; i <= 3; i++) {
@@ -2859,6 +2985,8 @@ async function focusedStaysCheck() {
       const list = view.querySelector('[role="listbox"]')
       window.__rec = []
       const t0 = performance.now()
+      let done = false
+      window.__recDone = () => { done = true }
       const tick = () => {
         const id = list.getAttribute('aria-activedescendant') || ''
         const row = id && document.getElementById(id)
@@ -2869,12 +2997,14 @@ async function focusedStaysCheck() {
           last: ([...list.querySelectorAll('[role="option"]')].pop() || {}).innerText?.slice(0, 40) || '',
           overflow: list.scrollHeight - list.clientHeight, scrollTop: Math.round(list.scrollTop),
           focus: document.activeElement === list ? 'list' : (document.activeElement && document.activeElement.tagName) })
-        if (performance.now() - t0 < 4000) requestAnimationFrame(tick)
+        if (!done && performance.now() - t0 < 20000) requestAnimationFrame(tick)
       }
       tick()   // the first record is from before the prompt is sent
     })()`)
     await sendInput(a, S, `Another prompt ${i}`)
-    await sleep(4500)
+    await waitEvent(a, () => replies() >= 12 + i, 20000, `reply to prompt ${i}`).catch(e => say('  ' + e.message))
+    await page.quiet()
+    await page.evaluate('window.__recDone()')
     const rec = JSON.parse(await page.evaluate('JSON.stringify(window.__rec)'))
     const first = rec[0], moved = rec.filter(r => r.id !== first.id || r.top === null || Math.abs(r.top - first.top) > 2 || !r.inView || r.focus !== 'list')
     const steps = rec.filter((r, k) => k === 0 || r.id !== rec[k - 1].id || r.top !== rec[k - 1].top || r.rows !== rec[k - 1].rows || r.last !== rec[k - 1].last || r.focus !== rec[k - 1].focus)
@@ -2886,7 +3016,6 @@ async function focusedStaysCheck() {
     // The list must be long enough to scroll, or nothing could move anyway.
     if (first.overflow <= 0) say('    the list does not scroll: the check proves nothing')
     if (!first.id || moved.length || !arrived || first.overflow <= 0) fails.push(i)
-    await waitEvent(a, () => replies() >= 12 + i, 20000, `reply to prompt ${i}`).catch(e => say('  ' + e.message))
   }
   a.disconnect()
   page.close()
@@ -2906,11 +3035,10 @@ async function tabNameCheck() {
   if (!ok) throw new Error('stack did not come up')
   const page = await startEdge()
   await page.send('Page.enable')
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(9000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   const look = async (name) => {
     await page.evaluate(`(() => { const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && e.innerText && e.innerText.trim() === ${JSON.stringify(name)}); if (el) el.click() })()`)
-    await sleep(4000)
+    await page.ready()
     return JSON.parse(await page.evaluate(`(() => {
       const view = document.querySelector('.project-view.session-visible') || document
       const ed = view.querySelector('[contenteditable=true]')
@@ -2940,7 +3068,7 @@ async function settingsCheck() {
   const shim = fakeClaude()
   const { ok } = await startStack({ env: { CLAUDE_CMD_PATH: shim } })
   if (!ok) throw new Error('stack did not come up')
-  const patch = async (body) => (await fetch(`http://localhost:3002/api/projects/${PROJECT}`, {
+  const patch = async (body) => (await fetch(`http://localhost:${lanePort(3002)}/api/projects/${PROJECT}`, {
     method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json()
   const flag = (line, name) => { const argv = line.split(' '); const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : null }
   // Each launch's line in the server log, as it comes.
@@ -2979,7 +3107,7 @@ async function settingsCheck() {
   checks.push(flag(init2, '--model') === 'sonnet' && flag(init2, '--effort') === 'high')
 
   // Every device reads the same values from the project list.
-  const list = await (await fetch('http://localhost:3002/api/projects')).json()
+  const list = await (await fetch(`http://localhost:${lanePort(3002)}/api/projects`)).json()
   const p = (list.projects || []).find(x => x.project_id === PROJECT)
   say(`  project list: model ${p?.model} effort ${p?.effort}`)
   checks.push(p?.model === 'sonnet' && p?.effort === 'high')
@@ -3005,8 +3133,7 @@ async function menusCheck() {
   if (!ok) throw new Error('stack did not come up')
   const page = await startEdge()
   await page.send('Page.enable')
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(9000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   const results = []
   const rows = {
     session: `[...document.querySelectorAll('[role=treeitem]')].find(r => (r.innerText || '').trim().startsWith('Crash Lab'))`,
@@ -3015,7 +3142,7 @@ async function menusCheck() {
   }
   for (const [kind, rowExpr] of Object.entries(rows)) {
     const opened = await page.evaluate(`(() => { const r = ${rowExpr}; if (!r) return null; r.focus(); const b = r.getBoundingClientRect(); r.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 20, clientY: b.top + 5 })); return (r.innerText || '').trim().split('\\n')[0] })()`)
-    await sleep(800)
+    await page.quiet()
     const m = JSON.parse(await page.evaluate(`(() => {
       const menu = document.querySelector('[role=menu]')
       if (!menu) return JSON.stringify({ open: false })
@@ -3033,7 +3160,7 @@ async function menusCheck() {
     results.push(m.open && m.insideApp && !m.bodyChild && m.onScreen && !!m.label && m.items > 0 && m.visibleItems === m.items)
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
-    await sleep(500)
+    await page.quiet()
   }
   page.close()
   say(`  pictures in ${LOGS}`)
@@ -3066,7 +3193,7 @@ async function crossServerCheck() {
   // a page A served without a hand-edited CORS_ORIGINS. Written before B starts:
   // B's own check of the address could not resolve the name (only Edge maps it).
   // B keeps it across its restart in phase 2.
-  const pageA = `http://${CROSS_A_NAME}:3002`
+  const pageA = `http://${CROSS_A_NAME}:${lanePort(3002)}`
   const stamp = new Date().toISOString()
   fs.mkdirSync(path.dirname(fleetFiles[1]), { recursive: true })
   // Listed as an unlocked server adds one: with an add id (lib/fleet.js isPresent).
@@ -3075,7 +3202,7 @@ async function crossServerCheck() {
   // Each run starts with nothing running: a session the last run's phase 2 started on B
   // is otherwise resumed at B's start, and Send then adds to it instead of starting it
   // (startStack clears the 3002 record the same way).
-  for (const port of ['3002', '3003']) fs.rmSync(path.join(PROFILE_DIR, `running-sessions-${port}.json`), { force: true })
+  for (const port of [String(lanePort(3002)), String(lanePort(3003))]) fs.rmSync(path.join(PROFILE_DIR, `running-sessions-${port}.json`), { force: true })
   const shim = fakeClaude()
   // Both unlocked, so neither takes part in fleet sync (it must not reach the
   // real machines).
@@ -3088,14 +3215,14 @@ async function crossServerCheck() {
   }
   // A's name is its machine's name in production, which the Host check knows;
   // here it is told, the way an owner names one in .env.
-  launch('server', process.execPath, ['lib/server.js'], { cwd: path.join(REPO, 'clarity-server'), env: serverEnv('3002', '3402', ROOT, 'home-server', 'http://localhost:5174', { CLARITY_ALLOWED_HOSTS: CROSS_A_NAME }) })
-  let b = launch('server-b', process.execPath, ['lib/server.js'], { cwd: path.join(REPO, 'clarity-server'), env: serverEnv('3003', '3403', ROOT_B, 'laptop', pageA) })
-  say('server A up: ' + await waitHttp('http://127.0.0.1:3002/health', 40000 * SLOW) + '; server B up: ' + await waitHttp('http://127.0.0.1:3003/health', 40000 * SLOW))
+  launch('server', process.execPath, ['lib/server.js'], { cwd: path.join(REPO, 'clarity-server'), env: serverEnv(String(lanePort(3002)), String(lanePort(3402)), ROOT, 'home-server', `http://localhost:${lanePort(5174)}`, { CLARITY_ALLOWED_HOSTS: CROSS_A_NAME }) })
+  let b = launch('server-b', process.execPath, ['lib/server.js'], { cwd: path.join(REPO, 'clarity-server'), env: serverEnv(String(lanePort(3003)), String(lanePort(3403)), ROOT_B, 'laptop', pageA) })
+  say('server A up: ' + await waitHttp(`http://127.0.0.1:${lanePort(3002)}/health`, 40000 * SLOW) + '; server B up: ' + await waitHttp(`http://127.0.0.1:${lanePort(3003)}/health`, 40000 * SLOW))
   // A learns of B (an unlocked server adds servers to its own list).
-  const add = await (await fetch('http://127.0.0.1:3002/api/fleet/servers', { method: 'POST',
-    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ address: 'http://localhost:3003' }) })).json()
+  const add = await (await fetch(`http://127.0.0.1:${lanePort(3002)}/api/fleet/servers`, { method: 'POST',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ address: `http://localhost:${lanePort(3003)}` }) })).json()
   say('  A lists B: ' + JSON.stringify(add).slice(0, 200))
-  const listA = async () => JSON.stringify(((await (await fetch('http://127.0.0.1:3003/api/fleet')).json()).servers || []).map(s => s.server_id + ' ' + (s.addresses || []).join(','))).slice(0, 200)
+  const listA = async () => JSON.stringify(((await (await fetch(`http://127.0.0.1:${lanePort(3003)}/api/fleet`)).json()).servers || []).map(s => s.server_id + ' ' + (s.addresses || []).join(','))).slice(0, 200)
   say('  B lists: ' + await listA())
 
   const page = await startEdge([`--host-resolver-rules=MAP ${CROSS_A_NAME} 127.0.0.1`])
@@ -3116,24 +3243,24 @@ async function crossServerCheck() {
     // Open laptop's group with the keyboard, as a person would.
     const opened = await page.evaluate("(() => { const r = [...document.querySelectorAll('[role=treeitem]')].find(e => (e.innerText || '').trim().startsWith('laptop')); if (!r) return false; r.focus(); return r.getAttribute('aria-expanded') })()")
     if (opened === 'false') { await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 }); await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 }) }
-    await sleep(2000)
+    await page.quiet()
     const rail = await page.evaluate("[...document.querySelectorAll('[role=treeitem]')].map(e => (e.getAttribute('aria-label') || e.innerText || '').replace(/\\s+/g, ' ').slice(0, 90)).join(' | ')")
     say(`  [${label}] rail: ${rail}`)
     const clicked = await page.evaluate("(() => { const r = [...document.querySelectorAll('[role=treeitem]')].find(e => (e.innerText || '').trim().startsWith('B Lab')); if (!r) return false; r.click(); return true })()")
-    await sleep(3000)
+    await page.quiet()
     const before = bLog().length
     let sent = false
     if (clicked) {
       await page.evaluate("(() => { const v = document.querySelector('.project-view.session-visible') || document; const ed = v.querySelector('[contenteditable=true]'); if (ed) ed.focus(); return !!ed })()")
       await page.send('Input.insertText', { text: 'Hello from the served page' })
-      await sleep(400)
+      await page.quiet()
       sent = await page.evaluate("(() => { const v = document.querySelector('.project-view.session-visible') || document; const b = [...v.querySelectorAll('button')].find(b => /^send/i.test(b.getAttribute('aria-label') || '')); if (b) b.click(); return b ? (b.disabled ? 'disabled' : true) : false })()")
     }
     await sleep(8000)
     const tail = bLog().slice(before)
     const startLines = tail.split('\n').filter(l => /start-session|starting session|start_session|\[AUTH\]|socket connection/i.test(l)).slice(0, 8)
     const st = JSON.parse(await page.evaluate("JSON.stringify({ status: JSON.parse(localStorage.getItem('clarity_server_status') || '{}'), keys: Object.keys(localStorage).filter(k => /key|device|fleet/i.test(k)), keyMap: localStorage.getItem('clarity_server_keys') })"))
-    const bStatus = Object.entries(st.status).filter(([u]) => /3003/.test(u)).map(([u, v]) => u + '=' + v.status + (v.error ? '(' + v.error + ')' : '') + ' key_status=' + v.key_status)
+    const bStatus = Object.entries(st.status).filter(([u]) => new RegExp(`${lanePort(3003)}`).test(u)).map(([u, v]) => u + '=' + v.status + (v.error ? '(' + v.error + ')' : '') + ' key_status=' + v.key_status)
     say(`  [${label}] B Lab row clicked: ${clicked}; Send: ${sent}`)
     say(`  [${label}] B in the browser's status: ${bStatus.join('; ') || 'none'}`)
     say(`  [${label}] browser storage keys: ${JSON.stringify(st.keys)}; server keys held: ${st.keyMap}`)
@@ -3142,7 +3269,7 @@ async function crossServerCheck() {
     say(`  [${label}] console: ${JSON.stringify((await page.evaluate('window.__logs')).slice(-12))}`)
     const shot = await page.send('Page.captureScreenshot', { format: 'png' })
     fs.writeFileSync(path.join(LOGS, 'cross-' + label + '.png'), Buffer.from(shot.result.data, 'base64'))
-    return { started: /starting session/i.test(tail), connected: /3003=connected/.test(bStatus), refused: /3003=refused/.test(bStatus) }
+    return { started: /starting session/i.test(tail), connected: new RegExp(`${lanePort(3003)}=connected`).test(bStatus), refused: new RegExp(`${lanePort(3003)}=refused`).test(bStatus) }
   }
   const p1 = await phase('cors-ok')
 
@@ -3150,15 +3277,15 @@ async function crossServerCheck() {
   try { execFileSync('taskkill', ['/PID', String(b.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }) } catch { /* gone */ }
   await sleep(1500)
   // B2 starts with nothing running, as B did: phase 1's session is not resumed into it.
-  fs.rmSync(path.join(PROFILE_DIR, 'running-sessions-3003.json'), { force: true })
-  b = launch('server-b2', process.execPath, ['lib/server.js'], { cwd: path.join(REPO, 'clarity-server'), env: serverEnv('3003', '3403', ROOT_B, 'laptop', 'http://localhost:5174') })
-  say('server B (no CORS for :3002) up: ' + await waitHttp('http://127.0.0.1:3003/health', 40000 * SLOW))
+  fs.rmSync(path.join(PROFILE_DIR, `running-sessions-${lanePort(3003)}.json`), { force: true })
+  b = launch('server-b2', process.execPath, ['lib/server.js'], { cwd: path.join(REPO, 'clarity-server'), env: serverEnv(String(lanePort(3003)), String(lanePort(3403)), ROOT_B, 'laptop', `http://localhost:${lanePort(5174)}`) })
+  say(`server B (no CORS for :${lanePort(3002)}) up: ` + await waitHttp(`http://127.0.0.1:${lanePort(3003)}/health`, 40000 * SLOW))
   say('  B lists again: ' + await listA())
   bLogName = 'server-b2.log'
   const p2 = await phase('no-cors')
 
-  say('PHASE 3 - the page opened at http://localhost:3002: B lists A by name, so it refuses this page (H1)')
-  const p3 = await phase('localhost-page', 'http://localhost:3002/')
+  say(`PHASE 3 - the page opened at http://localhost:${lanePort(3002)}: B lists A by name, so it refuses this page (H1)`)
+  const p3 = await phase('localhost-page', `http://localhost:${lanePort(3002)}/`)
   page.close()
   for (const ff of fleetFiles) fs.rmSync(ff, { force: true })
   // WHAT THE BROWSER MAKES OF B is the signal, not the socket: a WebSocket is
@@ -3189,14 +3316,12 @@ async function focusFlash() {
   // --ring standard: Fluent's own indicator (Settings > Focus outline), the
   // setting Brett uses. The first runs only ever tried the bold outline.
   const ring = opt('ring', 'bold')
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(3000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   await page.evaluate(`(() => { const a = JSON.parse(localStorage.getItem('clarity_appearance') || '{}'); a.focus = '${ring}'; localStorage.setItem('clarity_appearance', JSON.stringify(a)); return true })()`)
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(10000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   say('  focus outline setting: ' + ring)
   await page.evaluate("(() => { const b = [...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Open settings' || (b.innerText || '').trim() === 'Settings'); if (b) b.click() })()")
-  await sleep(2500)
+  await page.quiet()
   // Start from the top of Settings.
   await page.evaluate("(() => { const h = document.querySelector('h1, h2'); if (h) { h.setAttribute('tabindex', '-1'); h.focus() } })()")
   const presses = Number(opt('presses', '45'))   // through Settings and on round into the rail
@@ -3227,7 +3352,7 @@ async function focusFlash() {
     })()`)
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
-    await sleep(900)
+    await page.quiet()
     const frames = JSON.parse(await page.evaluate('JSON.stringify(window.__frames)'))
     // Frames after the Tab landed: from the first frame whose element differs from the one before the press.
     const startEl = frames[0]?.el
@@ -3274,10 +3399,9 @@ async function restartCheck() {
     window.__said = [];
     new MutationObserver(ms => { for (const m of ms) { const t = m.target && (m.target.closest ? m.target : m.target.parentElement); const live = t && t.closest && t.closest('[aria-live]'); if (live && live.textContent.trim()) window.__said.push(live.textContent.trim().slice(-200)) } }).observe(document, { subtree: true, childList: true, characterData: true })
   ` })
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(9000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   await page.evaluate(`(() => { const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && e.innerText && e.innerText.trim() === 'Crash Lab'); if (el) el.click() })()`)
-  await sleep(4000)
+  await page.ready()
   // The page's own status sentence, every 250ms, changes only.
   await page.evaluate(`(() => {
     window.__status = [];
@@ -3301,10 +3425,10 @@ async function restartCheck() {
   const typedDown = 'Typed while the server was down'
   await page.evaluate("(() => { const v = document.querySelector('.project-view.session-visible') || document; const ed = v.querySelector('[contenteditable=true]'); if (ed) ed.focus(); return !!ed })()")
   await page.send('Input.insertText', { text: typedDown })
-  await sleep(300)
+  await page.quiet()
   await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, modifiers: 2 })
   await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, modifiers: 2 })
-  await sleep(1000)
+  await page.quiet()
   const keptDown = await page.evaluate(`(() => { const v = document.querySelector('.project-view.session-visible') || document; const ed = v.querySelector('[contenteditable=true]'); return !!ed && ed.innerText.includes(${JSON.stringify(typedDown)}) })()`)
   const duringDown = await status()
   say('  while down: ' + JSON.stringify(duringDown.slice(-3)))
@@ -3318,10 +3442,10 @@ async function restartCheck() {
   // After it is back: send through the page. The new server must receive it.
   await page.evaluate("(() => { const v = document.querySelector('.project-view.session-visible') || document; const ed = v.querySelector('[contenteditable=true]'); if (ed) { ed.focus(); document.execCommand('selectAll'); document.execCommand('delete') } })()")
   await page.send('Input.insertText', { text: 'After the restart' })
-  await sleep(300)
+  await page.quiet()
   await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, modifiers: 2 })
   await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, modifiers: 2 })
-  await sleep(8000)
+  await page.quiet()
   const log2 = fs.readFileSync(path.join(LOGS, 'server-2.log'), 'utf8')
   const reached = /\[CONTROL\] (unified:send-message|unified:start-session) /.test(log2)
   const said = JSON.parse(await page.evaluate('JSON.stringify(window.__said)'))
@@ -3369,8 +3493,7 @@ async function tooltipRun() {
   const page = await startEdge()
   await page.send('Page.enable')
   await page.send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false })
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(10000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   const key = async (k, code, vk, modifiers = 0) => {
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, windowsVirtualKeyCode: vk, modifiers })
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk, modifiers })
@@ -3378,7 +3501,7 @@ async function tooltipRun() {
   const visibleTips = `[...document.querySelectorAll('[role=tooltip]')].filter(t => { const s = getComputedStyle(t), b = t.getBoundingClientRect(); return b.width > 0 && s.visibility !== 'hidden' && s.display !== 'none' && Number(s.opacity) > 0.05 })`
   // Start on the first session row.
   await page.evaluate("(() => { const r = document.querySelector('[role=tree] [role=treeitem][aria-level=\"2\"], [role=tree] .tree-item'); if (r) r.focus(); return !!r })()")
-  await sleep(1200)
+  await page.quiet()
   const flashes = []
   for (let i = 0; i < 30; i++) {
     await page.evaluate(`(() => {
@@ -3393,7 +3516,7 @@ async function tooltipRun() {
       requestAnimationFrame(tick);
     })()`)
     await key('ArrowDown', 'ArrowDown', 40)
-    await sleep(900)
+    await page.quiet()
     const frames = JSON.parse(await page.evaluate('JSON.stringify(window.__tf)'))
     // A tooltip "in place" is beside its row: its vertical span near the row's middle.
     const bad = frames.filter(f => f.tips.some(t => f.rowMid != null && Math.abs(t.top - f.rowMid) > 80))
@@ -3406,7 +3529,7 @@ async function tooltipRun() {
   // Tab through the rail's buttons; every frame, every visible tooltip must sit
   // beside the control that has focus.
   await page.evaluate("(() => { const b = [...document.querySelectorAll('button')].find(b => /Stop speaking|Settings|Collapse sidebar|Expand sidebar/.test(b.getAttribute('aria-label') || b.textContent || '')); if (b) b.focus(); return !!b })()")
-  await sleep(800)
+  await page.quiet()
   const railFlashes = []
   for (let i = 0; i < 8; i++) {
     await page.evaluate(`(() => {
@@ -3421,7 +3544,7 @@ async function tooltipRun() {
       requestAnimationFrame(tick);
     })()`)
     await key('Tab', 'Tab', 9)
-    await sleep(1100)
+    await page.quiet()
     const frames = JSON.parse(await page.evaluate('JSON.stringify(window.__rf)'))
     // In place: the tooltip overlaps or touches the control's band, give or take 60px.
     const bad = frames.filter(f => f.eTop != null && f.tips.some(t => t.bottom < f.eTop - 60 || t.top > f.eBottom + 60))
@@ -3435,21 +3558,21 @@ async function tooltipRun() {
   say('PART 2 - search the rail, select a result, type in the prompt box')
   // The filter opens when a letter is typed on the rail, as a person does it.
   await page.evaluate("(() => { const r = document.querySelector('[role=tree] .tree-item'); if (r) r.focus() })()")
-  await sleep(500)
+  await page.quiet()
   await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'l', code: 'KeyL', windowsVirtualKeyCode: 76, text: 'l' })
   await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'l', code: 'KeyL', windowsVirtualKeyCode: 76 })
-  await sleep(800)
+  await page.quiet()
   const searched = await page.evaluate("!!document.querySelector('input[aria-label=\"Filter sessions\"]')")
   if (searched) {
     await page.send('Input.insertText', { text: 'ab' })
-    await sleep(1200)
+    await page.quiet()
     // Brett's steps (2026-10-30): type, then Enter - no arrowing to a result.
-    if (!process.argv.includes('--no-arrow')) { await key('ArrowDown', 'ArrowDown', 40); await sleep(600) }
+    if (!process.argv.includes('--no-arrow')) { await key('ArrowDown', 'ArrowDown', 40); await page.quiet() }
     await key('Enter', 'Enter', 13)
-    await sleep(2500)
+    await page.quiet()
     await page.evaluate("(() => { const v = document.querySelector('.project-view.session-visible') || document; const ed = v.querySelector('[contenteditable=true]'); if (ed) ed.focus(); return !!ed })()")
     await page.send('Input.insertText', { text: 'typing in the prompt box' })
-    await sleep(2000)
+    await page.quiet()
   }
   const stuck = JSON.parse(await page.evaluate(`JSON.stringify(${visibleTips}.map(t => (t.innerText || '').slice(0, 60)))`))
   const where = await page.evaluate("document.activeElement && (document.activeElement.isContentEditable ? 'prompt box' : document.activeElement.tagName)")
@@ -3479,17 +3602,15 @@ async function listFlash() {
   }
   const results = {}
   for (const ring of ['standard', 'bold']) {
-    await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-    await sleep(3000)
+    await page.open(`http://localhost:${lanePort(5174)}/`)
     await page.evaluate(`(() => { const a = JSON.parse(localStorage.getItem('clarity_appearance') || '{}'); a.focus = '${ring}'; localStorage.setItem('clarity_appearance', JSON.stringify(a)); return true })()`)
-    await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-    await sleep(9000)
+    await page.open(`http://localhost:${lanePort(5174)}/`)
     await page.evaluate("(() => { const b = [...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Open settings' || (b.innerText || '').trim() === 'Settings'); if (b) b.click() })()")
-    await sleep(2500)
+    await page.quiet()
     await page.evaluate("(() => { const d = document.getElementById('appearance-theme'); d.scrollIntoView({ block: 'center' }); d.focus() })()")
-    await sleep(500)
+    await page.quiet()
     await key('Enter', 'Enter', 13)        // open the list
-    await sleep(800)
+    await page.quiet()
     const changed = []
     for (let i = 0; i < 14; i++) {
       await page.evaluate(`(() => {
@@ -3509,7 +3630,7 @@ async function listFlash() {
         requestAnimationFrame(tick);
       })()`)
       await key('ArrowDown', 'ArrowDown', 40)
-      await sleep(650)
+      await page.quiet()
       const frames = JSON.parse(await page.evaluate('JSON.stringify(window.__lf)'))
       const startOpt = frames[0]?.opt
       const landed = frames.findIndex(f => f.opt !== startOpt)
@@ -3544,28 +3665,26 @@ async function listFlash() {
  */
 async function focusFilm() {
   // --built: the app as a server serves it (npm run build, then the server's
-  // own copy) - what Server-C serves - instead of the Vite dev page.
+  // own copy) - what Server-C serves - instead of this run's own page.
   const built = process.argv.includes('--built')
   if (built) {
     buildApp()
   }
   const { ok } = built ? await startDevServer() : await startStack()
-  const APP = built ? 'http://localhost:3002/' : 'http://localhost:5174/'
+  const APP = built ? `http://localhost:${lanePort(3002)}/` : `http://localhost:${lanePort(5174)}/`
   const size = opt('size', '100')
   const page = await startEdge()
   await page.send('Page.enable')
   await page.send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false })
   const ring = opt('ring', 'standard')
-  await page.send('Page.navigate', { url: APP })
-  await sleep(3000)
+  await page.open(APP)
   await page.evaluate(`(() => { const a = JSON.parse(localStorage.getItem('clarity_appearance') || '{}'); a.focus = '${ring}'; a.size = '${size}'; localStorage.setItem('clarity_appearance', JSON.stringify(a)); return true })()`)
-  await page.send('Page.navigate', { url: APP })
-  await sleep(10000)
+  await page.open(APP)
   await page.evaluate("(() => { const b = [...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Open settings' || (b.innerText || '').trim() === 'Settings'); if (b) b.click() })()")
-  await sleep(2500)
+  await page.quiet()
   // Focus the control before the theme drop-down, so one Tab lands on it.
   const r = JSON.parse(await page.evaluate(`JSON.stringify((() => { const d = document.getElementById('appearance-theme'); d.scrollIntoView({ block: 'center' }); const c = document.getElementById('appearance-contrast'); c.focus(); const b = d.closest('.fui-Dropdown') ? d.closest('.fui-Dropdown').getBoundingClientRect() : d.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height } })())`))
-  await sleep(600)
+  await page.quiet()
   const clip = { x: Math.max(0, r.x - 16), y: Math.max(0, r.y - 16), width: r.w + 32, height: r.h + 32, scale: 2 }
   const frames = []
   await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
@@ -3609,14 +3728,13 @@ async function compactsCheck() {
   }
   const page = await startEdge()
   await page.send('Page.enable')
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(9000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   await page.evaluate(`(() => { const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && e.innerText && e.innerText.trim() === 'Crash Lab'); if (el) el.click() })()`)
-  await sleep(4000)
+  await page.ready()
   const send = async (text) => {
     await page.evaluate("(() => { const v = document.querySelector('.project-view.session-visible') || document; const ed = v.querySelector('[contenteditable=true]'); if (ed) ed.focus() })()")
     await page.send('Input.insertText', { text })
-    await sleep(300)
+    await page.quiet()
     // The Send button, as a click (as the scroll mode does): a synthetic
     // Ctrl+Enter only added a new line here, and nothing was ever sent.
     const clicked = await page.evaluate(`(() => { const view = document.querySelector('.project-view.session-visible') || document; const b = [...view.querySelectorAll('button')].find(b => /^send/i.test(b.getAttribute('aria-label') || '')); if (b) b.click(); return !!b })()`)
@@ -3662,8 +3780,7 @@ async function railCheck() {
   const { ok } = await startStack()
   const page = await startEdge()
   await page.send('Page.enable')
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(10000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   const rows = JSON.parse(await page.evaluate(`JSON.stringify([...document.querySelectorAll('[role=tree] [role=treeitem]')].map(r => ({ level: r.getAttribute('aria-level'), label: r.getAttribute('aria-label'), expanded: r.getAttribute('aria-expanded') })))`))
   page.close()
   for (const r of rows) say(`  level ${r.level}${r.expanded ? ' (' + (r.expanded === 'true' ? 'open' : 'closed') + ')' : ''}: ${r.label}`)
@@ -3691,16 +3808,14 @@ async function screencastCheck() {
   await page.send('Page.enable')
   await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false })
   const ring = opt('ring', 'standard'), size = opt('size', '130')
-  await page.send('Page.navigate', { url: 'http://localhost:3002/' })
-  await sleep(3000)
+  await page.open(`http://localhost:${lanePort(3002)}/`)
   await page.evaluate(`(() => { localStorage.setItem('clarity_appearance', JSON.stringify({ theme: 'clarity', mode: 'dark', font: 'segoe', size: '${size}', reading: '100', contrast_level: 'high', focus: '${ring}' })); return true })()`)
-  await page.send('Page.navigate', { url: 'http://localhost:3002/' })
-  await sleep(9000)
+  await page.open(`http://localhost:${lanePort(3002)}/`)
   await page.evaluate("(() => { const b = [...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Open settings' || (b.innerText || '').trim() === 'Settings'); if (b) b.click() })()")
-  await sleep(2500)
+  await page.quiet()
   // Brett: "it is tabbing IN SETTINGS" - start on the first Settings control.
   await page.evaluate("(() => { const d = document.getElementById('appearance-mode'); if (d) { d.scrollIntoView({ block: 'center' }); d.focus() } })()")
-  await sleep(800)
+  await page.quiet()
 
   let frames = []
   const onFrame = (msg) => {
@@ -3720,7 +3835,7 @@ async function screencastCheck() {
     const t0 = Date.now()
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
-    await sleep(700)
+    await page.quiet()
     const where = await page.evaluate("(() => { const e = document.activeElement; return (e && (e.getAttribute('aria-label') || e.id || e.tagName) || '').slice(0, 40) })()")
     const got = frames.slice()
     got.forEach((f, k) => fs.writeFileSync(path.join(dir, `tab${String(i).padStart(2, '0')}-${String(k).padStart(2, '0')}-${f.t - t0}ms.png`), Buffer.from(f.data, 'base64')))
@@ -3753,13 +3868,11 @@ async function focusOrder() {
   await page.send('Page.enable')
   await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false })
   const ring = opt('ring', 'standard')
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(3000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   await page.evaluate(`(() => { localStorage.setItem('clarity_appearance', JSON.stringify({ theme: 'clarity', mode: 'dark', font: 'segoe', size: '130', reading: '100', contrast_level: 'high', focus: '${ring}' })); return true })()`)
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(9000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   await page.evaluate("(() => { const b = [...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Open settings' || (b.innerText || '').trim() === 'Settings'); if (b) b.click() })()")
-  await sleep(2500)
+  await page.quiet()
   await page.evaluate(`(() => {
     const look = (el) => { if (!el || !el.getBoundingClientRect) return null; const s = getComputedStyle(el), a = getComputedStyle(el, '::after');
       return { el: el.tagName + (el.id ? '#' + el.id : '') + (el.className && typeof el.className === 'string' ? '.' + el.className.split(' ')[0] : ''),
@@ -3783,9 +3896,9 @@ async function focusOrder() {
   if (process.argv.includes('--switch')) {
     const pick = async (id, option) => {
       await page.evaluate(`(() => { const d = document.getElementById('${id}'); d.scrollIntoView({ block: 'center' }); d.click() })()`)
-      await sleep(600)
+      await page.quiet()
       const okPick = await page.evaluate(`(() => { const o = [...document.querySelectorAll('[role=option]')].find(o => (o.textContent || '').trim().startsWith(${JSON.stringify(option)})); if (o) o.click(); return !!o })()`)
-      await sleep(800)
+      await page.quiet()
       return okPick
     }
     say('  start: ' + await page.evaluate('document.documentElement.dataset.focusRing'))
@@ -3794,12 +3907,12 @@ async function focusOrder() {
     say('  switched to Fluent standard: ' + await pick('appearance-focus', 'Fluent standard') + '; now ' + await page.evaluate('document.documentElement.dataset.focusRing'))
   }
   await page.evaluate("(() => { const d = document.getElementById('appearance-mode'); d.scrollIntoView({ block: 'center' }); d.focus() })()")
-  await sleep(500)
+  await page.quiet()
   await page.evaluate('window.__fo = []')
   for (let i = 0; i < 12; i++) {
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
-    await sleep(500)
+    await page.quiet()
   }
   const fo = JSON.parse(await page.evaluate('JSON.stringify(window.__fo)'))
   page.close()
@@ -3833,8 +3946,7 @@ async function menuFocusCheck() {
   const { ok } = await startStack({ env: { CLAUDE_CMD_PATH: shim } })
   const page = await startEdge()
   await page.send('Page.enable')
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(10000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   const row = "[...document.querySelectorAll('[role=treeitem]')].find(e => /(^|, )Crash Lab/.test(e.getAttribute('aria-label') || ''))"
   const openMenu = async () => page.evaluate(`(() => { const r = ${row}; if (!r) return false; r.focus(); const b = r.getBoundingClientRect(); r.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 20, clientY: b.top + 5 })); return true })()`)
   const where = () => page.evaluate("(() => { const e = document.activeElement; if (!e) return 'nothing'; if (e.isContentEditable) return 'prompt box of ' + ((e.closest('.project-view') || {}).getAttribute ? (e.closest('[data-project-id]') || e.closest('.project-view')).getAttribute('data-project-id') || 'a session' : 'a session'); return (e.getAttribute('aria-label') || e.tagName).slice(0, 50) })()")
@@ -3844,7 +3956,7 @@ async function menuFocusCheck() {
   await sleep(800)
   await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
   await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
-  await sleep(800)
+  await page.quiet()
   const afterEscape = await where()
   say('  after Escape, focus on: ' + afterEscape)
 
@@ -3852,7 +3964,7 @@ async function menuFocusCheck() {
   await openMenu()
   await sleep(800)
   const clicked = await page.evaluate("(() => { const i = [...document.querySelectorAll('[role=menuitem]')].find(i => (i.textContent || '').trim() === 'New'); if (i) i.click(); return !!i })()")
-  await sleep(2500)
+  await page.quiet()
   const afterNew = await where()
   say(`  New clicked: ${clicked}; focus on: ${afterNew}`)
   page.close()
@@ -3870,10 +3982,9 @@ async function codexCompactCheck() {
   const { ok } = await startStack()
   const page = await startEdge()
   await page.send('Page.enable')
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(10000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   await page.evaluate(`(() => { const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && e.innerText && e.innerText.trim() === 'Codex Lab'); if (el) el.click() })()`)
-  await sleep(4000)
+  await page.ready()
   const send = async (text) => {
     // Empty the box first: the app copies the last reply into it ("OK"), and the
     // first run sent "OK/compact" - not a command (2026-10-30).
@@ -3929,10 +4040,9 @@ async function scrollCodexCheck() {
   const { ok } = await startStack()
   const page = await startEdge()
   await page.send('Page.enable')
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(10000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   await page.evaluate(`(() => { const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && e.innerText && e.innerText.trim() === 'Codex Lab'); if (el) el.click() })()`)
-  await sleep(4000)
+  await page.ready()
   const key = async (k, code, vk, modifiers = 0) => {
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, windowsVirtualKeyCode: vk, modifiers })
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk, modifiers })
@@ -4002,15 +4112,14 @@ async function widthsCheck() {
   const { ok } = await startStack()
   const page = await startEdge()
   await page.send('Page.enable')
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(10000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   const results = []
   for (const zoom of [1, 1.75]) {
     await page.send('Emulation.setDeviceMetricsOverride', { width: Math.round(1280 / zoom), height: Math.round(900 / zoom), deviceScaleFactor: zoom, mobile: false })
-    await sleep(1000)
+    await page.quiet()
     for (const name of ['Crash Lab', 'Codex Lab', 'Copilot Lab', 'Locked Lab']) {
       await page.evaluate(`(() => { const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && e.innerText && e.innerText.trim() === ${JSON.stringify(name)}); if (el) el.click() })()`)
-      await sleep(2500)
+      await page.ready()
       const w = JSON.parse(await page.evaluate(`JSON.stringify((() => {
         const v = document.querySelector('.project-view.session-visible')
         if (!v) return { none: true }
@@ -4050,28 +4159,26 @@ async function upKeyCheck() {
     await page.evaluate("(() => { const v = document.querySelector('.project-view.session-visible') || document; const ed = v.querySelector('[contenteditable=true]'); if (ed) ed.focus() })()")
     await key('a', 'KeyA', 65, 2); await key('Delete', 'Delete', 46)
     if (text) { await page.send('Input.insertText', { text }); await key('Home', 'Home', 36, 2) }
-    await sleep(300)
+    await page.quiet()
   }
   const want = { empty: ['list', 'prompt', 'prompt'], never: ['prompt', 'prompt', 'prompt'], double: ['list', 'prompt', 'list'] }
   let pass = ok
   for (const mode of ['empty', 'never', 'double']) {
-    await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-    await sleep(3000)
+    await page.open(`http://localhost:${lanePort(5174)}/`)
     await page.evaluate(`localStorage.setItem('clarity_keyboard', JSON.stringify({ up_from_prompt: '${mode}' }))`)
-    await page.send('Page.reload', {})
-    await sleep(9000)
+    await page.reload()
     await page.evaluate(`(() => { const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && e.innerText && e.innerText.trim() === 'Crash Lab'); if (el) el.click() })()`)
-    await sleep(2500)
+    await page.ready()
     await focusPrompt('')
     await key('ArrowUp', 'ArrowUp', 38)
-    await sleep(400)
+    await page.quiet()
     const emptyOne = await where()
     await focusPrompt('yes do it')
     await key('ArrowUp', 'ArrowUp', 38)
     await sleep(120)
     const textOne = await where()
     await key('ArrowUp', 'ArrowUp', 38)
-    await sleep(400)
+    await page.quiet()
     const textTwo = await where()
     const got = [emptyOne, textOne, textTwo]
     const good = JSON.stringify(got) === JSON.stringify(want[mode])
@@ -4101,10 +4208,10 @@ async function railTooltipCheck() {
   await page.send('Page.enable')
   await page.send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false })
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__said = []; new MutationObserver(ms => { for (const m of ms) { const t = m.target && (m.target.closest ? m.target : m.target.parentElement); const live = t && t.closest && t.closest('[aria-live]'); if (live && live.textContent.trim()) window.__said.push(live.textContent.trim().slice(-160)) } }).observe(document, { subtree: true, childList: true, characterData: true })` })
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
+  await page.send('Page.navigate', { url: `http://localhost:${lanePort(5174)}/` })
   await until(() => page.evaluate("[...document.querySelectorAll('[role=treeitem]')].some(e => /^Server /.test(e.getAttribute('aria-label') || ''))"), 40000, 'a server row')
   await page.evaluate("document.querySelectorAll('[role=tree] [role=treeitem][aria-expanded=false]').forEach(e => e.click())")
-  await sleep(4000)   // the git information refresh that follows a load
+  await page.ready()   // the git information refresh that follows a load
   const key = async (k, vk) => {
     await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: k, code: k, windowsVirtualKeyCode: vk })
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code: k, windowsVirtualKeyCode: vk })
@@ -4122,20 +4229,20 @@ async function railTooltipCheck() {
 
   // Start on the Active sessions header; the moves below are all arrow keys.
   await page.evaluate("document.querySelector('[data-fui-tree-item-value=\"active-sessions\"]').focus()")
-  await sleep(800)
+  await page.quiet()
   const saidBefore = await page.evaluate('window.__said.length')
   let server = null
   for (let i = 0; i < 20 && !server; i++) {
     await key('ArrowDown', 40)
     if (/^Server /.test(await page.evaluate(`(${focused})?.getAttribute('aria-label') || ''`))) server = true
   }
-  await sleep(800)
+  await page.quiet()
   const onServer = await look(focused)
   await key('ArrowDown', 40)
-  await sleep(800)
+  await page.quiet()
   const onSession = await look(focused)
   await key('ArrowUp', 38)
-  await sleep(800)
+  await page.quiet()
   const backOnServer = await look(focused)
   const newLines = JSON.parse(await page.evaluate('JSON.stringify(window.__said)')).slice(saidBefore)
   const serverName = onServer.row.replace(/^Server /, '').split(',')[0]
@@ -4151,7 +4258,7 @@ async function railTooltipCheck() {
   const other = "[...document.querySelectorAll('[role=tree] [role=treeitem][aria-level=\"2\"]')].filter(e => e !== document.activeElement)[1]"
   const at = JSON.parse(await page.evaluate(`(() => { const r = ${other}; const b = r.querySelector('.fui-TreeItemLayout').getBoundingClientRect(); return JSON.stringify({ x: b.left + 20, y: b.top + b.height / 2 }) })()`))
   await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y })
-  await sleep(1200)
+  await page.quiet()
   const hovered = await look(other)
   say(`  pointer over "${hovered.row}": tooltips ${JSON.stringify(hovered.tips)}`)
   const hoverOk = hovered.tips.length === 1 && hovered.tips[0].beside && /Server: /.test(hovered.tips[0].text)
@@ -4171,12 +4278,11 @@ async function railKeysCheck() {
   a.close()
   const page = await startEdge()
   await page.send('Page.enable')
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(10000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   const key = async (k, code, vk) => {
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, windowsVirtualKeyCode: vk })
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk })
-    await sleep(300)
+    await page.quiet()
   }
   const where = () => page.evaluate("(() => { const e = document.activeElement; return e ? (e.getAttribute('aria-label') || e.innerText || e.tagName).trim().slice(0, 60) : 'nothing' })()")
   const rail = () => page.evaluate("[...document.querySelectorAll('[role=treeitem]')].map(e => (e.getAttribute('aria-level') || '?') + ':' + (e.getAttribute('aria-label') || '').split(',').slice(0, 2).join(',')).join(' | ')")
@@ -4193,8 +4299,7 @@ async function railKeysCheck() {
   await key('ArrowLeft', 'ArrowLeft', 37)
   const closed = await page.evaluate("document.querySelector('[data-fui-tree-item-value=\"active-sessions\"]')?.getAttribute('aria-expanded')")
   say('  keys: ' + steps.map(([k, w]) => `${k} -> ${w}`).join('; '))
-  await page.send('Page.reload', {})
-  await sleep(10000)
+  await page.reload()
   const afterReload = await page.evaluate("document.querySelector('[data-fui-tree-item-value=\"active-sessions\"]')?.getAttribute('aria-expanded')")
   say(`  Active sessions after Left: expanded=${closed}; after reload: expanded=${afterReload}`)
   say('  rail after reload: ' + await rail())
@@ -4204,8 +4309,7 @@ async function railKeysCheck() {
   await page.evaluate(`${serverRow}?.focus()`)
   await key('ArrowLeft', 'ArrowLeft', 37)
   const serverClosed = await page.evaluate(`${serverRow}?.getAttribute('aria-expanded')`)
-  await page.send('Page.reload', {})
-  await sleep(10000)
+  await page.reload()
   const serverAfterReload = await page.evaluate(`${serverRow}?.getAttribute('aria-expanded')`)
   say(`  Server after Left: expanded=${serverClosed}; after reload: expanded=${serverAfterReload}`)
   // Leave both open for the next run.
@@ -4230,13 +4334,11 @@ async function reducedFlashCheck() {
   const page = await startEdge()
   await page.send('Page.enable')
   await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(3000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   await page.evaluate("(() => { const a = JSON.parse(localStorage.getItem('clarity_appearance') || '{}'); a.focus = 'standard'; localStorage.setItem('clarity_appearance', JSON.stringify(a)) })()")
-  await page.send('Page.reload', {})
-  await sleep(10000)
+  await page.reload()
   await page.evaluate("(() => { const b = [...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Open settings' || (b.innerText || '').trim() === 'Settings'); if (b) b.click() })()")
-  await sleep(2500)
+  await page.quiet()
   await page.evaluate(`(() => {
     window.__seen = []
     document.addEventListener('focusin', (e) => {
@@ -4251,7 +4353,7 @@ async function reducedFlashCheck() {
   for (let i = 0; i < 3; i++) {
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
-    await sleep(400)
+    await page.quiet()
   }
   const seen = JSON.parse(await page.evaluate('JSON.stringify(window.__seen)'))
   await page.evaluate("(() => { const a = JSON.parse(localStorage.getItem('clarity_appearance') || '{}'); delete a.focus; localStorage.setItem('clarity_appearance', JSON.stringify(a)) })()")
@@ -4279,7 +4381,7 @@ async function actionRowCheck() {
   c.disconnect()
   const page = await startEdge()
   await page.send('Page.enable')
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
+  await page.send('Page.navigate', { url: `http://localhost:${lanePort(5174)}/` })
   await until(() => page.evaluate(`(() => { const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && e.innerText && e.innerText.trim() === 'Crash Lab'); if (el) el.click(); return !!document.querySelector('.project-view.session-visible [data-testid=session-status]') })()`), 30000, 'Crash Lab on screen')
   await until(() => page.evaluate(`(() => { const v = document.querySelector('.project-view.session-visible'); return /Ready[^]*%/.test(v.querySelector('[data-testid=session-status]').innerText) && !!v.querySelector('.session-action-row button[aria-label^="Stop"]') })()`), 20000, 'Ready, with the context and Stop')
   // The page as drawn at this size: two frames on, the layout is done.
@@ -4410,13 +4512,11 @@ async function iconsCheck() {
   await page.send('Page.enable')
   let pass = ok
   for (const theme of ['clarity', 'orion']) {
-    await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-    await sleep(2500)
+    await page.open(`http://localhost:${lanePort(5174)}/`)
     await page.evaluate(`(() => { const a = JSON.parse(localStorage.getItem('clarity_appearance') || '{}'); a.theme = '${theme}'; a.mode = 'dark'; localStorage.setItem('clarity_appearance', JSON.stringify(a)) })()`)
-    await page.send('Page.reload', {})
-    await sleep(9000)
+    await page.reload()
     await page.evaluate(`(() => { const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && e.innerText && e.innerText.trim() === 'Crash Lab'); if (el) el.click() })()`)
-    await sleep(3000)
+    await page.ready()
     const r = JSON.parse(await page.evaluate(`JSON.stringify((() => { try {
       const v = document.querySelector('.project-view.session-visible')
       const rows = [...v.querySelectorAll('[role=option]')]
@@ -4450,13 +4550,11 @@ async function focusColorCheck() {
   const page = await startEdge()
   await page.send('Page.enable')
   const theme = opt('theme', 'pillars')
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(2500)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   await page.evaluate(`(() => { const a = JSON.parse(localStorage.getItem('clarity_appearance') || '{}'); a.theme = '${theme}'; a.mode = 'dark'; a.focus = 'theme'; localStorage.setItem('clarity_appearance', JSON.stringify(a)) })()`)
-  await page.send('Page.reload', {})
-  await sleep(9000)
+  await page.reload()
   await page.evaluate(`(() => { const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && e.innerText && e.innerText.trim() === 'Crash Lab'); if (el) el.click() })()`)
-  await sleep(2500)
+  await page.ready()
   const key = async (k, code, vk, modifiers = 0) => {
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, windowsVirtualKeyCode: vk, modifiers })
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk, modifiers })
@@ -4466,7 +4564,7 @@ async function focusColorCheck() {
     await page.evaluate(focusJs)
     // A real key, so the browser and Fluent treat it as keyboard focus.
     await key('Shift', 'ShiftLeft', 16)
-    await sleep(500)
+    await page.quiet()
     const r = JSON.parse(await page.evaluate(`JSON.stringify((() => { const e = ${styleOf}; if (!e) return null; const s = getComputedStyle(e); const b = e.getBoundingClientRect(); return { outline: s.outlineStyle + ' ' + s.outlineColor, border: s.borderTopColor, x: b.x, y: b.y, w: b.width, h: b.height } })())`))
     seen[name] = r
     if (r) {
@@ -4498,23 +4596,21 @@ async function activeSortCheck() {
   const page = await startEdge()
   await page.send('Page.enable')
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__said = []; new MutationObserver(ms => { for (const m of ms) { const t = m.target && (m.target.closest ? m.target : m.target.parentElement); const live = t && t.closest && t.closest('[aria-live]'); if (live && live.textContent.trim()) window.__said.push(live.textContent.trim().slice(-120)) } }).observe(document, { subtree: true, childList: true, characterData: true })` })
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(2500)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   // The choice is one of the rail's saved choices (services/railPrefs.js, 2026-11-19).
   const storedSort = "(JSON.parse(localStorage.getItem('clarity_rail') || '{}').active_sort ?? null)"
   await page.evaluate("localStorage.removeItem('clarity_rail')")
-  await page.send('Page.reload', {})
-  await sleep(9000)
+  await page.reload()
   const key = async (k, code, vk, modifiers = 0) => {
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, windowsVirtualKeyCode: vk, modifiers })
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk, modifiers })
-    await sleep(400)
+    await page.quiet()
   }
   const where = () => page.evaluate("(() => { const e = document.activeElement; return e ? (e.getAttribute('aria-label') || e.innerText || e.tagName).split(',')[0].trim().slice(0, 40) : 'nothing' })()")
   await page.evaluate("document.querySelector('[data-fui-tree-item-value=\"active-sessions\"]').focus()")
-  await sleep(300)
+  await page.quiet()
   await page.evaluate(`(() => { const r = document.querySelector('[data-fui-tree-item-value="active-sessions"]'); r.focus(); const b = r.getBoundingClientRect(); r.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + b.width / 2, clientY: b.top + b.height / 2 })) })()`)   // what Shift+F10 sends: the middle of the focused element (a branch: the whole section)
-  await sleep(500)
+  await page.quiet()
   const items = await page.evaluate("JSON.stringify([...document.querySelectorAll('[role=menuitemradio]')].map(i => i.textContent.trim() + (i.getAttribute('aria-checked') === 'true' ? ' (checked)' : '')))")
   // The menu opens just under the header's own row, not mid-section.
   const gap = await page.evaluate("(() => { const row = document.querySelector('[data-fui-tree-item-value=\"active-sessions\"] .tree-item-layout').getBoundingClientRect(); const m = document.querySelector('[role=menu]').getBoundingClientRect(); return Math.round(m.top - row.bottom) })()")
@@ -4523,15 +4619,14 @@ async function activeSortCheck() {
   await key('ArrowDown', 'ArrowDown', 40)
   const onItem = await where()
   await key('Enter', 'Enter', 13)
-  await sleep(600)
+  await page.quiet()
   const back = await where()
   const stored = await page.evaluate(storedSort)
   const said = await page.evaluate("JSON.stringify(window.__said.filter(s => /sorted/i.test(s)).slice(-2))")
-  await page.send('Page.reload', {})
-  await sleep(9000)
+  await page.reload()
   await page.evaluate("document.querySelector('[data-fui-tree-item-value=\"active-sessions\"]').focus()")
   await page.evaluate(`(() => { const r = document.querySelector('[data-fui-tree-item-value="active-sessions"]'); r.focus(); const b = r.getBoundingClientRect(); r.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + b.width / 2, clientY: b.top + b.height / 2 })) })()`)   // what Shift+F10 sends: the middle of the focused element (a branch: the whole section)
-  await sleep(500)
+  await page.quiet()
   const afterReload = await page.evaluate("JSON.stringify([...document.querySelectorAll('[role=menuitemradio]')].map(i => i.textContent.trim() + (i.getAttribute('aria-checked') === 'true' ? ' (checked)' : '')))")
   await key('Escape', 'Escape', 27)
   await page.evaluate("localStorage.removeItem('clarity_rail')")
@@ -4561,8 +4656,7 @@ async function swUpdateCheck() {
   let { server, ok } = await startDevServer({ graceful: true })
   const page = await startEdge()
   await page.send('Page.enable')
-  await page.send('Page.navigate', { url: 'http://localhost:3002/' })
-  await sleep(10000)
+  await page.open(`http://localhost:${lanePort(3002)}/`)
   const state = () => page.evaluate(`(async () => { const r = await navigator.serviceWorker.getRegistration(); return JSON.stringify({ build: (document.querySelector('meta[name=clarity-test-build]') || {}).content || 'A', controlled: !!navigator.serviceWorker.controller, waiting: !!(r && r.waiting), caches: await caches.keys() }) })()`)
   // Another cache of the page's, as the Kokoro voice keeps its model in: an
   // update clears only Clarity's own old caches, never this one.
@@ -4578,8 +4672,8 @@ async function swUpdateCheck() {
     say(`  server stopped for the update: ${stopped}`)
     ;({ server, ok } = await startDevServer({ name: 'server-B', graceful: true }))
     // ONE reload, no tab closed.
-    await page.send('Page.reload', {})
-    await sleep(10000)
+    await page.reload()
+    await waitUntil(async () => !(JSON.parse(await state()).caches.includes(`clarity-${verA}`)), 20000)   // the old build's cache goes when the new worker takes over
     const after = JSON.parse(await state())
     say(`  after ONE reload: ${JSON.stringify(after)}`)
     const pass = ok && before.controlled && after.build === 'B' && !after.waiting && after.controlled &&
@@ -4603,14 +4697,13 @@ async function versionsCheck() {
   const page = await startEdge()
   await page.send('Page.enable')
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__said = []; new MutationObserver(ms => { for (const m of ms) { const t = m.target && (m.target.closest ? m.target : m.target.parentElement); const live = t && t.closest && t.closest('[aria-live]'); if (live && live.textContent.trim()) window.__said.push(live.textContent.trim().slice(-160)) } }).observe(document, { subtree: true, childList: true, characterData: true })` })
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(10000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'v', code: 'KeyV', windowsVirtualKeyCode: 86, modifiers: 3 })
   await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'v', code: 'KeyV', windowsVirtualKeyCode: 86, modifiers: 3 })
-  await sleep(800)
+  await page.quiet()
   const said = await page.evaluate("window.__said.filter(s => /Clarity app/.test(s)).pop() || ''")
   await page.evaluate("(() => { const r = [...document.querySelectorAll('[role=treeitem]')].find(e => /^Server /.test(e.getAttribute('aria-label') || '')); r.focus() })()")
-  await sleep(1500)
+  await page.quiet()
   const tip = await page.evaluate("[...document.querySelectorAll('.fui-Tooltip__content')].map(t => t.textContent).join(' | ')")
   page.close()
   say(`  Ctrl+Alt+V said: ${said.slice(-160)}`)
@@ -4630,15 +4723,13 @@ async function settingsTabsCheck() {
   const page = await startEdge()
   await page.send('Page.enable')
   await recordSpeech(page)
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(2500)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   await page.evaluate("localStorage.removeItem('clarity_settings_tab')")
-  await page.send('Page.reload', {})
-  await sleep(9000)
+  await page.reload()
   const key = async (k, code, vk) => {
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, windowsVirtualKeyCode: vk })
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk })
-    await sleep(400)
+    await page.quiet()
   }
   const openSettings = () => page.evaluate("(() => { const b = [...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Open settings' || (b.innerText || '').trim() === 'Settings'); if (b) b.click() })()")
   // What a screen reader hears entering a tab: the tab's group, then each
@@ -4647,7 +4738,7 @@ async function settingsTabsCheck() {
   // section named like its tab has none).
   const panel = () => page.evaluate("(() => { const p = document.querySelector('[role=tabpanel]'); if (!p) return 'no panel'; const nameOf = g => g.getAttribute('aria-label') || (g.getAttribute('aria-labelledby') || '').split(' ').map(id => (document.getElementById(id) || {}).textContent || '').join(' ').trim(); const tabGroup = p.querySelector(':scope > [role=group]'); const sections = tabGroup ? [...tabGroup.querySelectorAll(':scope > .fui-Card > [role=group]')].map(nameOf) : []; return (tabGroup ? nameOf(tabGroup) : '?') + ': ' + sections.join(' + ') })()")
   await openSettings()
-  await sleep(2500)
+  await page.quiet()
   // Opening Settings lands on the chosen tab, inside the group named Settings.
   const landed = await page.evaluate("(() => { const e = document.activeElement; const g = e && e.closest('[role=group][aria-labelledby=settings-heading]'); return (e && e.getAttribute('role') === 'tab' && e.getAttribute('aria-selected') === 'true' ? 'tab ' + e.textContent.trim() : (e ? e.tagName + ' ' + (e.getAttribute('aria-label') || e.textContent || '').trim().slice(0, 30) : 'nothing')) + (g ? ' in Settings group' : '') })()")
   const tabs = await page.evaluate("JSON.stringify([...document.querySelectorAll('[role=tab]')].map(t => t.textContent.trim() + (t.getAttribute('aria-selected') === 'true' ? '*' : '')))")
@@ -4658,9 +4749,9 @@ async function settingsTabsCheck() {
   const about = await page.evaluate("(() => { const p = document.querySelector('[role=tabpanel]'); return p ? p.innerText.replace(/\\s+/g, ' ').slice(0, 200) : '' })()")
   const stored = await page.evaluate("localStorage.getItem('clarity_settings_tab')")
   // Copy versions (Brett, 2026-11-03): the same lines, on the clipboard.
-  await page.send('Browser.grantPermissions', { permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'], origin: 'http://localhost:5174' }).catch(() => {})
+  await page.send('Browser.grantPermissions', { permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'], origin: `http://localhost:${lanePort(5174)}` }).catch(() => {})
   await page.evaluate("(() => { const b = [...document.querySelectorAll('[role=tabpanel] button')].find(b => /Copy versions/.test(b.textContent)); if (b) b.click() })()")
-  await sleep(600)
+  await page.quiet()
   const copied = await page.evaluate("navigator.clipboard.readText().catch(e => 'read failed: ' + e.message)")
   // ACCESSIBILITY IS ONE LIST (Brett, 2026-12-21): one Tab stop; Down moves
   // through the notices; Space ticks one; Tab leaves, Shift+Tab comes back.
@@ -4670,7 +4761,7 @@ async function settingsTabsCheck() {
   const shiftTab = async () => {
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: 8 })
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: 8 })
-    await sleep(400)
+    await page.quiet()
   }
   const list = []
   await key('Tab', 'Tab', 9); list.push(['Tab', await focused()])
@@ -4686,7 +4777,7 @@ async function settingsTabsCheck() {
   // WHAT A PROGRAM DOES (#181): not said at first; said once its notice is ticked. Each time the page has had the server's notice first.
   await page.evaluate("window.__byProgram = 0; window.addEventListener('clarity-control-by-unknown', () => window.__byProgram++)")
   const { io } = createRequire(path.join(REPO, 'frontend', 'package.json'))('socket.io-client')
-  const program = io('http://127.0.0.1:3002/unified', { transports: ['websocket'], auth: { client_name: 'night-runner' } })
+  const program = io(`http://127.0.0.1:${lanePort(3002)}/unified`, { transports: ['websocket'], auth: { client_name: 'night-runner' } })
   await new Promise(r => program.on('connect', r))
   const programSaid = []
   for (const times of [1, 2]) {
@@ -4724,7 +4815,7 @@ async function settingsTabsCheck() {
 async function groupsCheck() {
   const shim = fakeClaude()
   const { ok } = await startStack({ env: { CLAUDE_CMD_PATH: shim } })
-  const put = (id, lead) => fetch(`http://127.0.0.1:3002/api/projects/${id}/group`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ group_with: lead }) }).then(r => r.json())
+  const put = (id, lead) => fetch(`http://127.0.0.1:${lanePort(3002)}/api/projects/${id}/group`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ group_with: lead }) }).then(r => r.json())
   let pass = ok
   try {
     const g1 = await put('codex-lab', 'crash-lab'), g2 = await put('locked-lab', 'crash-lab')
@@ -4736,17 +4827,15 @@ async function groupsCheck() {
     a.close()
     const page = await startEdge()
     await page.send('Page.enable')
-    await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-    await sleep(2500)
+    await page.open(`http://localhost:${lanePort(5174)}/`)
     await page.evaluate("localStorage.removeItem('treeview-open-groups')")
-    await page.send('Page.reload', {})
-    await sleep(10000)
+    await page.reload()
     const rail = () => page.evaluate("[...document.querySelectorAll('[role=treeitem]')].map(e => (e.getAttribute('aria-level') || '?') + ':' + (e.getAttribute('aria-label') || '') + (e.getAttribute('aria-expanded') ? ' [' + e.getAttribute('aria-expanded') + ']' : '')).join(' | ')")
     const before = await rail()
     await page.evaluate("(() => { const r = [...document.querySelectorAll('[role=treeitem]')].find(e => /(^|, )Crash Lab group/.test(e.getAttribute('aria-label') || '')); if (r) r.focus() })()")
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 })
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 })
-    await sleep(700)
+    await page.quiet()
     const opened = await rail()
     // A MEMBER OPENS ITSELF, not its lead (Brett, 2026-11-02: "it jumps into the
     // group agent and NOT the agent in the group that I want"). A click on a
@@ -4754,25 +4843,25 @@ async function groupsCheck() {
     const selected = () => page.evaluate("(() => { const s = document.querySelector('[role=treeitem][aria-selected=true]'); return s ? s.getAttribute('aria-label').replace(/^(Error: [^.]*[.] )?((Ready|Working|Unread|Compacting|Offline|Error|Connecting, getting messages|Connecting|Disconnected, session running), )?/, '').split(',')[0] : '(none)' })()")
     const clickRow = (re) => page.evaluate(`(() => { const r = [...document.querySelectorAll('[role=treeitem]')].find(e => ${re}.test(e.getAttribute('aria-label') || '')); r.querySelector('.fui-TreeItemLayout').click() })()`)
     await clickRow('/(^|, )Codex Lab/')
-    await sleep(1500)
+    await page.quiet()
     const afterClick = await selected()
     await clickRow('/(^|, )Crash Lab group/')
-    await sleep(1500)
+    await page.quiet()
     const afterLeadClick = await selected()
     // A click on the lead also opens or closes it: make sure it is open.
     const leadOpen = await page.evaluate("(() => { const r = [...document.querySelectorAll('[role=treeitem]')].find(e => /(^|, )Crash Lab group/.test(e.getAttribute('aria-label') || '')); r.focus(); return r.getAttribute('aria-expanded') })()")
     if (leadOpen !== 'true') {
       await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 })
       await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 })
-      await sleep(500)
+      await page.quiet()
     }
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 })
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 })
-    await sleep(400)
+    await page.quiet()
     const onMember = await page.evaluate("(document.activeElement.getAttribute('aria-label') || '').replace(/^(Error: [^.]*[.] )?((Ready|Working|Unread|Compacting|Offline|Error|Connecting, getting messages|Connecting|Disconnected, session running), )?/, '').split(',')[0]")
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' })
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
-    await sleep(1500)
+    await page.quiet()
     const afterEnter = await selected()
     say(`  click Codex Lab -> ${afterClick}; click the lead -> ${afterLeadClick}; Down to ${JSON.stringify(onMember)}, Enter -> ${afterEnter}`)
     const memberOpens = afterClick === 'Codex Lab' && /(^|, )Crash Lab/.test(afterLeadClick) && onMember === 'Codex Lab' && afterEnter === 'Codex Lab'
@@ -4783,23 +4872,23 @@ async function groupsCheck() {
     if (leadState !== 'true') {
       await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 })
       await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 })
-      await sleep(500)
+      await page.quiet()
     }
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 })
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 })
-    await sleep(1500)
+    await page.quiet()
     const rightOnOpenLead = await page.evaluate("(() => { const a = document.activeElement; const v = a && a.closest('.project-view.session-visible'); const s = document.querySelector('[role=treeitem][aria-selected=true]'); return (a ? (a.getAttribute('role') || a.tagName) : 'none') + ' in ' + (v ? 'the shown session' : 'the rail') + '; selected ' + (s ? s.getAttribute('aria-label').replace(/^(Error: [^.]*[.] )?((Ready|Working|Unread|Compacting|Offline|Error|Connecting, getting messages|Connecting|Disconnected, session running), )?/, '').split(',')[0] : 'none') })()")
     say(`  Right on the open group's lead -> ${rightOnOpenLead}`)
     const leadEntered = /^listbox in the shown session; selected Crash Lab/.test(rightOnOpenLead)
     // The menu on an ungrouped agent offers "Move".
     await page.evaluate("(() => { const r = [...document.querySelectorAll('[role=treeitem]')].find(e => /(^|, )Copilot Lab/.test(e.getAttribute('aria-label') || '')); r.focus(); const b = r.getBoundingClientRect(); r.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 20, clientY: b.top + 5 })) })()")
-    await sleep(700)
+    await page.quiet()
     const menu = await page.evaluate("JSON.stringify([...document.querySelectorAll('[role=menuitem]')].map(i => i.textContent.trim()))")
     const shot = await page.send('Page.captureScreenshot', { format: 'png' })
     fs.writeFileSync(path.join(LOGS, 'groups.png'), Buffer.from(shot.result.data, 'base64'))
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
-    await sleep(500)
+    await page.quiet()
     const cycle = await groupStopStartCycle(page)
     page.close()
     say(`  rail: ${before}`)
@@ -4843,9 +4932,9 @@ async function groupStopStartCycle(page) {
   const rowEl = (re) => `[...document.querySelectorAll('[role=treeitem]')].find(e => ${re}.test(e.getAttribute('aria-label') || ''))`
   const menuStop = async (re) => {
     await page.evaluate(`(() => { const r = ${rowEl(re)}; r.focus(); const b = r.querySelector('.fui-TreeItemLayout').getBoundingClientRect(); r.querySelector('.fui-TreeItemLayout').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 20, clientY: b.top + 5 })) })()`)
-    await sleep(700)
+    await page.quiet()
     const hit = await page.evaluate("(() => { const i = [...document.querySelectorAll('[role=menuitem]')].find(i => i.getAttribute('aria-label') === 'Stop current session'); if (i) { i.click(); return true } return false })()")
-    await sleep(4000)
+    await page.quiet()
     return hit
   }
   const s = await socketClient()
@@ -4861,8 +4950,7 @@ async function groupStopStartCycle(page) {
   // Open the group (it is remembered per lead), and keep the server section open for now.
   const leadKey = await page.evaluate(`(${rowEl('/(^|, )Crash Lab group/')} || {}).getAttribute?.('data-fui-tree-item-value') || ''`)
   await page.evaluate(`localStorage.setItem('treeview-open-groups', JSON.stringify([${JSON.stringify(leadKey)}]))`)
-  await page.send('Page.reload', {})
-  await sleep(10000)
+  await page.reload()
 
   await start('locked-lab')
   const run2 = await record('run two')
@@ -4873,15 +4961,14 @@ async function groupStopStartCycle(page) {
   const stop1 = await record('stop Locked Lab')
   await start('locked-lab')
   const restart = await record('start Locked Lab again')
-  await page.send('Page.reload', {})
-  await sleep(10000)
+  await page.reload()
   const reload = await record('reload')
 
   // The peek: close the server section, stop Locked Lab, then stop the lead from its menu.
   // The dev server's section: the one Locked Bad (never in the group) is in.
   const closed = await page.evaluate(`(() => { const lb = ${rowEl('/(^|, )Locked Bad/')}; let h = lb && lb.parentElement.closest('[role=treeitem]'); if (!h || h.getAttribute('aria-expanded') !== 'true') return false; h.querySelector('.fui-TreeItemLayout').click(); return true })()`)
   say(`  closed the dev server's section: ${closed}`)
-  await sleep(700)
+  await page.quiet()
   await menuStop('/(^|, )Locked Lab/')
   const leadStopped = await menuStop('/(^|, )Crash Lab group/')
   const peek = await record('stop the whole group, server section closed')
@@ -4917,7 +5004,7 @@ async function groupStopStartCycle(page) {
 async function groupOpsCheck() {
   const shim = fakeClaude()
   const { ok } = await startStack({ env: { CLAUDE_CMD_PATH: shim } })
-  const put = (id, lead) => fetch(`http://127.0.0.1:3002/api/projects/${id}/group`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ group_with: lead }) }).then(r => r.json())
+  const put = (id, lead) => fetch(`http://127.0.0.1:${lanePort(3002)}/api/projects/${id}/group`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ group_with: lead }) }).then(r => r.json())
   let pass = ok
   try {
     await put('locked-lab', 'crash-lab'); await put('locked-bad', 'crash-lab')
@@ -4929,27 +5016,26 @@ async function groupOpsCheck() {
     const page = await startEdge()
     await page.send('Page.enable')
     await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__said = []; new MutationObserver(ms => { for (const m of ms) { const t = m.target && (m.target.closest ? m.target : m.target.parentElement); const live = t && t.closest && t.closest('[aria-live]'); if (live && live.textContent.trim()) window.__said.push(live.textContent.trim().slice(-160)) } }).observe(document, { subtree: true, childList: true, characterData: true })` })
-    await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-    await sleep(10000)
+    await page.open(`http://localhost:${lanePort(5174)}/`)
     const openMenu = () => page.evaluate("(() => { const r = [...document.querySelectorAll('[role=treeitem]')].find(e => /(^|, )Crash Lab group/.test(e.getAttribute('aria-label') || '')); r.focus(); const b = r.getBoundingClientRect(); r.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 20, clientY: b.top + 5 })) })()")
     const items = () => page.evaluate("JSON.stringify([...document.querySelectorAll('[role=menuitem]')].map(i => i.textContent.trim()))")
     const click = (text) => page.evaluate(`(() => { const i = [...document.querySelectorAll('[role=menuitem]')].find(i => i.textContent.trim() === ${JSON.stringify(text)}); if (i) { i.click(); return true } return false })()`)
     const label = () => page.evaluate("([...document.querySelectorAll('[role=treeitem]')].find(e => /(^|, )Crash Lab group/.test(e.getAttribute('aria-label') || '')) || {}).getAttribute?.('aria-label') || ''")
     say(`  group row: ${await label()}`)
-    await openMenu(); await sleep(700)
+    await openMenu(); await page.quiet()
     const menu1 = await items()
     say(`  lead menu: ${menu1}`)
-    await click('Start the other 2'); await sleep(700)
+    await click('Start the other 2'); await page.quiet()
     const sub = await items()
-    await click('Resume'); await sleep(6000)
+    await click('Resume'); await page.quiet()
     say(`  after Start > Resume: ${await label()}`)
     say(`  lead description: ${await page.evaluate("(() => { const r = [...document.querySelectorAll('[role=treeitem]')].find(e => /(^|, )Crash Lab group/.test(e.getAttribute('aria-label') || '')); const id = r && r.getAttribute('aria-describedby'); const d = id && document.getElementById(id); return d ? d.textContent : '(none)' })()")}`)
-    await openMenu(); await sleep(700)
+    await openMenu(); await page.quiet()
     const menu2 = await items()
     say(`  lead menu now: ${menu2}`)
     const stopItem = JSON.parse(menu2).find(t => /^Stop all/.test(t))
     if (stopItem) await click(stopItem)
-    await sleep(5000)
+    await page.quiet()
     say(`  after Stop all: ${await label()}`)
     const said = JSON.parse(await page.evaluate("JSON.stringify(window.__said.filter(s => /group:/.test(s)).map(s => s.slice(s.lastIndexOf('Crash Lab group:'))))"))
     say(`  said: ${JSON.stringify([...new Set(said)])}`)
@@ -4976,29 +5062,27 @@ async function railPeekCheck() {
   a.close()
   const page = await startEdge()
   await page.send('Page.enable')
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(2500)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   await page.evaluate("localStorage.setItem('treeview-active-closed', '0')")
-  await page.send('Page.reload', {})
-  await sleep(10000)
+  await page.reload()
   const key = async (k, code, vk) => {
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, windowsVirtualKeyCode: vk })
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk })
-    await sleep(500)
+    await page.quiet()
   }
   const crashRows = () => page.evaluate("[...document.querySelectorAll('[role=treeitem]')].filter(e => /(^|, )Crash Lab/.test(e.getAttribute('aria-label') || '')).length")
   const header = "document.querySelector('[data-fui-tree-item-value=\"active-sessions\"]')"
   // Select Crash Lab (Enter on its row), then close Active sessions.
   await page.evaluate("(() => { const r = [...document.querySelectorAll('[role=treeitem]')].find(e => /(^|, )Crash Lab/.test(e.getAttribute('aria-label') || '')); r.focus() })()")
   await key('Enter', 'Enter', 13)
-  await sleep(1000)
+  await page.quiet()
   await page.evaluate(`${header}.focus()`)
   await key('ArrowLeft', 'ArrowLeft', 37)
   const closed = await crashRows()
   // Escape from the session: focus returns to its row - shown alone (the peek).
   await page.evaluate("(() => { const ed = document.querySelector('.project-view.session-visible [contenteditable=true]'); if (ed) ed.focus() })()")
   await key('Escape', 'Escape', 27)
-  await sleep(800)
+  await page.quiet()
   const peeked = await crashRows()
   // Open, then close Active sessions: the row folds away.
   await page.evaluate(`${header}.focus()`)
@@ -5033,19 +5117,18 @@ async function switchSendCheck() {
   const page = await startEdge()
   await page.send('Page.enable')
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__said = []; window.__t0 = performance.now(); new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes) { const live = n.parentElement && n.parentElement.closest && n.parentElement.closest('[aria-live]'); if (live && n.textContent && n.textContent.trim()) window.__said.push({ t: Math.round(performance.now() - window.__t0), text: n.textContent.trim().slice(0, 160) }) } }).observe(document, { subtree: true, childList: true })` })
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(10000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   const openRow = (name) => page.evaluate(`(() => { const el = [...document.querySelectorAll('[role=treeitem]')].find(e => (e.getAttribute('aria-label') || '').startsWith(${JSON.stringify(name)})); if (el) el.click(); return !!el })()`)
   const send = async (text) => {
     await page.evaluate("(() => { const v = document.querySelector('.project-view.session-visible'); const ed = v && v.querySelector('[contenteditable=true]'); if (ed) ed.focus() })()")
     await page.send('Input.insertText', { text })
-    await sleep(300)
+    await page.quiet()
     await page.evaluate("(() => { const v = document.querySelector('.project-view.session-visible'); const b = [...v.querySelectorAll('button')].find(b => /^send/i.test(b.getAttribute('aria-label') || '')); if (b) b.click() })()")
   }
   const mark = (label) => page.evaluate(`window.__said.push({ t: Math.round(performance.now() - window.__t0), text: '---- ${label}' })`)
-  await openRow('Crash Lab'); await sleep(3000)
+  await openRow('Crash Lab'); await page.quiet()
   await mark('send in Crash Lab'); await send('First in Crash Lab'); await sleep(5000)
-  await mark('switch to Locked Lab'); await openRow('Locked Lab'); await sleep(3000)
+  await mark('switch to Locked Lab'); await openRow('Locked Lab'); await page.quiet()
   await mark('first send in Locked Lab'); await send('First in Locked Lab'); await sleep(5000)
   await mark('second send in Locked Lab'); await send('Second in Locked Lab'); await sleep(5000)
   const said = JSON.parse(await page.evaluate('JSON.stringify(window.__said)'))
@@ -5063,13 +5146,12 @@ async function gearKeyCheck() {
   const { ok } = await startStack()
   const page = await startEdge()
   await page.send('Page.enable')
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(10000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   await page.evaluate("(() => { const b = [...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Open settings'); b.focus() })()")
   await page.evaluate("window.__f = []; const t0 = performance.now(); const tick = () => { const e = document.activeElement; const d = e ? ((e.getAttribute('role') || e.tagName) + ' ' + (e.getAttribute('aria-label') || e.textContent || '').trim().slice(0, 25)) : 'nothing'; if (!window.__f.length || window.__f[window.__f.length - 1].d !== d) window.__f.push({ t: Math.round(performance.now() - t0), d }); if (performance.now() - t0 < 3000) requestAnimationFrame(tick) }; requestAnimationFrame(tick)")
   await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: String.fromCharCode(13) })   // with its character, as a real key
   await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
-  await sleep(3500)
+  await page.quiet()
   const f = JSON.parse(await page.evaluate('JSON.stringify(window.__f)'))
   page.close()
   say('  focus over time: ' + f.map(x => `+${x.t}ms ${x.d}`).join(' | '))
@@ -5088,11 +5170,11 @@ async function grokUsageCheck() {
   const { ok } = await startStack()
   const require = createRequire(path.join(REPO, 'frontend', 'package.json'))
   const { io } = require('socket.io-client')
-  const u = io('http://localhost:3002/unified', { transports: ['websocket'] })
+  const u = io(`http://localhost:${lanePort(3002)}/unified`, { transports: ['websocket'] })
   await new Promise(r => u.on('connect', r))
   const results = []
   u.on('unified:message', (e) => { if (e?.type === 'session_result' || e?.secondary_type === 'session_result') results.push(e) })
-  const made = await fetch('http://127.0.0.1:3002/api/projects', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Grok Usage', directory: 'grok-usage', session_type: 'grok' }) }).then(r => r.json())
+  const made = await fetch(`http://127.0.0.1:${lanePort(3002)}/api/projects`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Grok Usage', directory: 'grok-usage', session_type: 'grok' }) }).then(r => r.json())
   say(`  project made: ${made.success}${made.message ? ' ' + made.message : ''}`)
   let usage = null
   try {
@@ -5108,7 +5190,7 @@ async function grokUsageCheck() {
     await new Promise(r => u.emit('unified:stop-session', { session_id: sessionId }, r))
   } finally {
     u.close()
-    await fetch('http://127.0.0.1:3002/api/projects/grok-usage?deleteFiles=true', { method: 'DELETE' })
+    await fetch(`http://127.0.0.1:${lanePort(3002)}/api/projects/grok-usage?deleteFiles=true`, { method: 'DELETE' })
   }
   say('GROKUSAGE RESULT: ' + (ok && usage?.used > 0 && usage?.size > 0 ? 'PASS' : 'FAIL'))
 }
@@ -5121,16 +5203,15 @@ async function grokUsageCheck() {
  */
 async function groupMenuCheck() {
   const { ok } = await startStack()
-  const put = (id, lead) => fetch(`http://127.0.0.1:3002/api/projects/${id}/group`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ group_with: lead }) }).then(r => r.json())
+  const put = (id, lead) => fetch(`http://127.0.0.1:${lanePort(3002)}/api/projects/${id}/group`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ group_with: lead }) }).then(r => r.json())
   let pass = ok
   try {
     const page = await startEdge()
     await page.send('Page.enable')
     await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__said = []; new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes) { const live = n.parentElement && n.parentElement.closest && n.parentElement.closest('[aria-live]'); if (live && n.textContent && n.textContent.trim()) window.__said.push(n.textContent.trim().slice(0, 160)) } }).observe(document, { subtree: true, childList: true })` })
-    await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-    await sleep(10000)
+    await page.open(`http://localhost:${lanePort(5174)}/`)
     await page.evaluate("(() => { const r = [...document.querySelectorAll('[role=treeitem]')].find(e => /(^|, )Codex Lab/.test(e.getAttribute('aria-label') || '')); r.focus(); const b = r.getBoundingClientRect(); r.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 20, clientY: b.top + 5 })) })()")
-    await sleep(800)
+    await page.quiet()
     const items1 = await page.evaluate("JSON.stringify([...document.querySelectorAll('[role=menuitem]')].map(i => i.textContent.trim()))")
     // Open the submenus as a person does: click "Move", then "To group", then the lead.
     const openToGroup = async () => {
@@ -5142,8 +5223,8 @@ async function groupMenuCheck() {
     await openToGroup()
     const items2 = await page.evaluate("JSON.stringify([...document.querySelectorAll('[role=menuitem]')].map(i => i.textContent.trim()))")
     const clicked = await page.evaluate("(() => { const lists = [...document.querySelectorAll('[role=menu]')]; const sub = lists.find(l => (l.getAttribute('aria-label') || '') === 'To group'); const i = sub && [...sub.querySelectorAll('[role=menuitem]')].find(i => i.textContent.trim() === 'Crash Lab'); if (i) { i.click(); return true } return false })()")
-    await sleep(2500)
-    const saved = (await fetch('http://127.0.0.1:3002/api/projects').then(r => r.json())).projects.find(p => p.project_id === 'codex-lab')?.group_with ?? null
+    await page.quiet()
+    const saved = (await fetch(`http://127.0.0.1:${lanePort(3002)}/api/projects`).then(r => r.json())).projects.find(p => p.project_id === 'codex-lab')?.group_with ?? null
     // Where focus is after the move (Brett, 2026-12-23: focus was lost after a move).
     const focusAfter = await page.evaluate("(() => { const a = document.activeElement; return a === document.body || !a ? 'nothing (body)' : (a.getAttribute('aria-label') || a.tagName).split(',')[0] })()")
     say(`  focus after To group: ${focusAfter}`)
@@ -5154,7 +5235,7 @@ async function groupMenuCheck() {
     // offered as a lead too. Locked Lab joins it through the same menu; the rail
     // nests it, and Crash Lab counts everyone below it - with no reload.
     await page.evaluate("(() => { const r = [...document.querySelectorAll('[role=treeitem]')].find(e => /(^|, )Locked Lab/.test(e.getAttribute('aria-label') || '')); r.focus(); const b = r.getBoundingClientRect(); r.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 20, clientY: b.top + 5 })) })()")
-    await sleep(800)
+    await page.quiet()
     await openToGroup()
     const nestedOffered = await page.evaluate("JSON.stringify([...([...document.querySelectorAll('[role=menu]')].find(l => (l.getAttribute('aria-label') || '') === 'To group')?.querySelectorAll('[role=menuitem]') || [])].map(i => i.textContent.trim()))")
     // The menu shows the groups as they stand (Brett, 2026-12-23): Codex Lab is
@@ -5166,17 +5247,17 @@ async function groupMenuCheck() {
     await page.evaluate(`${subArrow}.focus()`)
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 })
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 })
-    await sleep(500)
+    await page.quiet()
     const afterLeft = await page.evaluate("(() => { const a = document.activeElement; const open = !![...document.querySelectorAll('[role=menu]')].find(l => (l.getAttribute('aria-label') || '') === 'To group'); return (a && a.getAttribute('role') === 'menuitem' ? (a.getAttribute('aria-label') || a.textContent.trim()) : 'not a menu item') + (open ? ', To group still open' : ', To group closed') })()")
     say(`  Left on Sub projects: focus ${afterLeft}`)
     pass = pass && afterLeft === 'Crash Lab, To group still open'
     const arrow = await page.evaluate(`(() => { const t = ${subArrow}; if (t) { t.focus(); t.click(); return true } return false })()`)
-    await sleep(800)
+    await page.quiet()
     const inner = await page.evaluate("JSON.stringify([...([...document.querySelectorAll('[role=menu]')].find(l => (l.getAttribute('aria-label') || '') === 'Crash Lab group')?.querySelectorAll('[role=menuitem]') || [])].map(i => i.textContent.trim()))")
     say(`  Crash Lab's arrow opened: ${arrow}; inside: ${inner}`)
     const nestedClicked = await page.evaluate("(() => { const sub = [...document.querySelectorAll('[role=menu]')].find(l => (l.getAttribute('aria-label') || '') === 'Crash Lab group'); const i = sub && [...sub.querySelectorAll('[role=menuitem]')].find(i => i.textContent.trim() === 'Codex Lab'); if (i) { i.click(); return true } return false })()")
-    await sleep(2500)
-    const nestedSaved = (await fetch('http://127.0.0.1:3002/api/projects').then(r => r.json())).projects.find(p => p.project_id === 'locked-lab')?.group_with ?? null
+    await page.quiet()
+    const nestedSaved = (await fetch(`http://127.0.0.1:${lanePort(3002)}/api/projects`).then(r => r.json())).projects.find(p => p.project_id === 'locked-lab')?.group_with ?? null
     // Two levels down: both groups open, and focus is on the moved project.
     const nestedFocus = await page.evaluate("(() => { const a = document.activeElement; return a === document.body || !a ? 'nothing (body)' : (a.getAttribute('aria-level') || '?') + ':' + (a.getAttribute('aria-label') || a.tagName).split(',')[0] })()")
     say(`  focus after the nested To group: ${nestedFocus}`)
@@ -5185,7 +5266,7 @@ async function groupMenuCheck() {
     await page.evaluate("[...document.querySelectorAll('[role=treeitem]')].find(e => /(^|, )Crash Lab group/.test(e.getAttribute('aria-label') || '')).focus()")
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 })
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 })
-    await sleep(800)
+    await page.quiet()
     const nestedRail = await page.evaluate("[...document.querySelectorAll('[role=treeitem]')].map(e => (e.getAttribute('aria-level') || '?') + ':' + (e.getAttribute('aria-label') || '').split(',').slice(0, 2).join(',')).join(' | ')")
     page.close()
     say(`  nested: offered ${nestedOffered}; clicked Codex Lab: ${nestedClicked}; server saved group_with: ${nestedSaved}`)
@@ -5213,22 +5294,20 @@ async function groupMenuCheck() {
 async function groupLookCheck() {
   const shim = fakeClaude()
   const { ok } = await startStack({ env: { CLAUDE_CMD_PATH: shim } })
-  const put = (id, lead) => fetch(`http://127.0.0.1:3002/api/projects/${id}/group`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ group_with: lead }) }).then(r => r.json())
+  const put = (id, lead) => fetch(`http://127.0.0.1:${lanePort(3002)}/api/projects/${id}/group`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ group_with: lead }) }).then(r => r.json())
   let pass = ok
   try {
     await put('codex-lab', 'crash-lab'); await put('locked-lab', 'crash-lab')
     const page = await startEdge()
     await page.send('Page.enable')
-    await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-    await sleep(2500)
+    await page.open(`http://localhost:${lanePort(5174)}/`)
     await page.evaluate("localStorage.removeItem('treeview-open-groups')")
-    await page.send('Page.reload', {})
-    await sleep(10000)
+    await page.reload()
     const lead = "[...document.querySelectorAll('[role=treeitem]')].find(e => /(^|, )Crash Lab group/.test(e.getAttribute('aria-label') || ''))"
     await page.evaluate(`${lead}.focus()`)
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 })
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 })
-    await sleep(800)
+    await page.quiet()
     const m = JSON.parse(await page.evaluate(`JSON.stringify((() => {
       const rows = [...document.querySelectorAll('[role=treeitem]')]
       const L = ${lead}
@@ -5270,9 +5349,9 @@ async function pastePromptCheck({ smoke = false } = {}) {
   const installed = instIdx > 0 ? process.argv[instIdx + 1] : null
   const built = process.argv.includes('--built') || !!installed
   if (built && !installed) buildApp()
-  const APP = built ? 'http://localhost:3002/' : 'http://localhost:5174/'
+  const APP = built ? `http://localhost:${lanePort(3002)}/` : `http://localhost:${lanePort(5174)}/`
   const { ok } = built ? await startDevServer({ env: { CLAUDE_CMD_PATH: shim }, ...(installed ? { serverDir: path.join(installed, 'clarity-server') } : {}) }) : await startStack({ env: { CLAUDE_CMD_PATH: shim } })
-  say(`  app: ${installed ? 'INSTALLED package at ' + installed : built ? 'BUILT (served by the server)' : 'dev (Vite)'}`)
+  say(`  app: ${installed ? 'INSTALLED package at ' + installed : built ? 'BUILT (served by the server)' : 'built, served by this run'}`)
   const a = await socketClient()
   await joinProject(a, 'crash-lab')
   // A message like a real reply - paragraphs, a list, a code block (--plain:
@@ -5292,8 +5371,7 @@ async function pastePromptCheck({ smoke = false } = {}) {
   await page.send('Runtime.enable')
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source: "window.__errs = []; for (const k of ['error', 'warn']) { const o = console[k].bind(console); console[k] = (...x) => { try { window.__errs.push(k + ': ' + x.map(v => v instanceof Error ? v.stack : (typeof v === 'object' ? JSON.stringify(v) : String(v))).join(' ').slice(0, 600)) } catch {} o(...x) } }; window.addEventListener('error', e => window.__errs.push('onerror: ' + (e.error && e.error.stack || e.message))); window.__said = []; new MutationObserver(ms => { for (const m of ms) { const t = m.target && (m.target.closest ? m.target : m.target.parentElement); const live = t && t.closest && t.closest('[aria-live]'); if (live && live.textContent.trim()) window.__said.push(live.textContent.trim().slice(-120)) } }).observe(document, { subtree: true, childList: true, characterData: true })" })
   try { await page.send('Browser.grantPermissions', { origin: APP.replace(/\/$/, ''), permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] }) } catch (e) { say('  (clipboard permission not granted: ' + e.message + ')') }
-  await page.send('Page.navigate', { url: APP })
-  await sleep(10000)
+  await page.open(APP)
   // The smoke test's own check: the app rendered. "Some text on the page" is
   // NOT "the app started" - index.html carries a static loading placeholder
   // until React mounts, so a build that crashes on render still has text (0.7.25
@@ -5306,17 +5384,17 @@ async function pastePromptCheck({ smoke = false } = {}) {
   const isolated = listed.length === 1 && listed[0] === RUN_ID
   say(`  servers the page lists: ${JSON.stringify(listed)}; only this run's ${RUN_ID}: ${isolated}`)
   await page.evaluate("(() => { const el = [...document.querySelectorAll('[role=treeitem]')].find(e => /(^|, )Crash Lab/.test(e.getAttribute('aria-label') || '')); if (el) el.click() })()")
-  await sleep(3000)
+  await page.ready()
   const key = async (k, code, vk, modifiers = 0, extra = {}) => {
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, windowsVirtualKeyCode: vk, modifiers, ...extra })
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk, modifiers })
-    await sleep(400)
+    await page.quiet()
   }
   const prompt = () => page.evaluate("(() => { const v = document.querySelector('.project-view.session-visible'); const ed = v && v.querySelector('[contenteditable=true]'); return ed ? ed.innerText.trim() : '(no editor)' })()")
   const clearPrompt = async () => { await page.evaluate("(() => { const v = document.querySelector('.project-view.session-visible'); v.querySelector('[contenteditable=true]').focus() })()"); await key('a', 'KeyA', 65, 2); await key('Delete', 'Delete', 46) }
   const focusMessage = async (match) => {
     await page.evaluate("(() => { const v = document.querySelector('.project-view.session-visible'); v.querySelector('[role=listbox]').focus() })()")
-    await sleep(300)
+    await page.quiet()
     // Walk up to the message wanted (the list starts on the newest).
     for (let i = 0; i < 12; i++) {
       const cur = await page.evaluate("(() => { const lb = document.querySelector('.project-view.session-visible [role=listbox]'); const id = lb.getAttribute('aria-activedescendant'); const o = id && document.getElementById(id); return o ? o.innerText.trim().slice(0, 80) : '' })()")
@@ -5329,18 +5407,18 @@ async function pastePromptCheck({ smoke = false } = {}) {
   const target = await focusMessage('Paste me please')
   say(`  focused message: ${JSON.stringify(target)}`)
   await key('v', 'KeyV', 86, 2)
-  await sleep(800)
+  await page.quiet()
   const afterCtrlV = await prompt()
   say(`  1) Ctrl+V on the message -> prompt box: ${JSON.stringify(afterCtrlV)}`)
   await clearPrompt()
   await focusMessage('Paste me please')
   await key('c', 'KeyC', 67, 2)
-  await sleep(800)
+  await page.quiet()
   const clip = await page.evaluate("navigator.clipboard.readText().then(t => t, e => 'read failed: ' + e.message)")
   say(`  2) Ctrl+C on the message -> clipboard: ${JSON.stringify(String(clip).slice(0, 80))}`)
   await page.evaluate("(() => { const v = document.querySelector('.project-view.session-visible'); v.querySelector('[contenteditable=true]').focus() })()")
   await key('v', 'KeyV', 86, 2, { commands: ['paste'] })
-  await sleep(800)
+  await page.quiet()
   const afterPaste = await prompt()
   const blocks = await page.evaluate("(() => { const ed = document.querySelector('.project-view.session-visible [contenteditable=true]'); return JSON.stringify([...ed.children].map(c => c.tagName + ':' + c.textContent.slice(0, 30) + (c.querySelector('code,strong,b') ? ' [' + [...c.querySelectorAll('code,strong,b')].map(x => x.tagName).join(',') + ']' : ''))) })()")
   say('     blocks: ' + blocks)
@@ -5355,7 +5433,7 @@ async function pastePromptCheck({ smoke = false } = {}) {
   const focusBox = () => page.evaluate("(() => { const v = document.querySelector('.project-view.session-visible'); v.querySelector('[contenteditable=true]').focus() })()")
   const SOURCES = [
     ['Ctrl+V on a message', async () => { await focusMessage('Paste me please'); await key('v', 'KeyV', 86, 2) }, /Paste me please[\s\S]*second item[\s\S]*Last line/],
-    ['Clarity copy, then paste', async () => { await focusMessage('Paste me please'); await key('c', 'KeyC', 67, 2); await sleep(500); await focusBox(); await key('End', 'End', 35, 2); await key('v', 'KeyV', 86, 2, { commands: ['paste'] }) }, /Paste me please[\s\S]*second item[\s\S]*Last line/],
+    ['Clarity copy, then paste', async () => { await focusMessage('Paste me please'); await key('c', 'KeyC', 67, 2); await page.quiet(); await focusBox(); await key('End', 'End', 35, 2); await key('v', 'KeyV', 86, 2, { commands: ['paste'] }) }, /Paste me please[\s\S]*second item[\s\S]*Last line/],
     ['Notepad text', async () => { await writeClip(notepad); await focusBox(); await key('End', 'End', 35, 2); await key('v', 'KeyV', 86, 2, { commands: ['paste'] }) }, /Notepad heading[\s\S]*alpha[\s\S]*beta[\s\S]*Notepad end/],
     ['web page text', async () => { await writeClip('Web heading\nWeb paragraph\nweb one\nweb two', html); await focusBox(); await key('End', 'End', 35, 2); await key('v', 'KeyV', 86, 2, { commands: ['paste'] }) }, /Web heading[\s\S]*Web paragraph[\s\S]*web one[\s\S]*web two/],
   ]
@@ -5363,10 +5441,10 @@ async function pastePromptCheck({ smoke = false } = {}) {
   for (const [source, run, wantText] of SOURCES) {
     for (const start of ['empty', 'one character']) {
       await clearPrompt()
-      if (start === 'one character') { await page.send('Input.insertText', { text: 'x' }); await sleep(200) }
+      if (start === 'one character') { await page.send('Input.insertText', { text: 'x' }); await page.quiet() }
       await page.evaluate('window.__errs = []')
       await run()
-      await sleep(900)
+      await page.quiet()
       const got = await prompt()
       const errsHere = await page.evaluate('(window.__errs || []).filter(e => /lexical|error/i.test(e)).slice(-2)')
       const okHere = wantText.test(got) && (start === 'empty' || /^x/.test(got)) && !errsHere.length
@@ -5403,10 +5481,9 @@ async function mdShortcutsCheck() {
   const page = await startEdge()
   await page.send('Page.enable')
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source: "window.__errs = []; for (const k of ['error']) { const o = console[k].bind(console); console[k] = (...x) => { try { window.__errs.push(x.map(v => v instanceof Error ? v.message : (typeof v === 'object' ? JSON.stringify(v) : String(v))).join(' ').slice(0, 300)) } catch {} o(...x) } }; window.__said = []; new MutationObserver(ms => { for (const m of ms) { const t = m.target && (m.target.closest ? m.target : m.target.parentElement); const live = t && t.closest && t.closest('[aria-live]'); if (live && live.textContent.trim()) window.__said.push(live.textContent.trim().slice(-120)) } }).observe(document, { subtree: true, childList: true, characterData: true })" })
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(10000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   await page.evaluate("(() => { const el = [...document.querySelectorAll('[role=treeitem]')].find(e => /(^|, )Crash Lab/.test(e.getAttribute('aria-label') || '')); if (el) el.click() })()")
-  await sleep(3000)
+  await page.ready()
   const results = await editorShortcuts(page)
   page.close()
   say('MDSHORTCUTS RESULT: ' + (ok && results.every(Boolean) ? 'PASS' : 'FAIL') + ` (${results.filter(Boolean).length} of ${results.length})`)
@@ -5424,7 +5501,7 @@ async function editorShortcuts(page) {
   // code would be read as another key ('.' is 46 = Delete, '#' is 35 = End).
   const type = async (str) => { for (const ch of str) await key(ch, '', /[a-z0-9 ]/i.test(ch) ? ch.toUpperCase().charCodeAt(0) : 0, 0, ch) }
   const focusEd = () => page.evaluate("(() => { const v = document.querySelector('.project-view.session-visible'); v.querySelector('[contenteditable=true]').focus() })()")
-  const clear = async () => { await focusEd(); await key('a', 'KeyA', 65, 2); await key('Delete', 'Delete', 46); await key('Backspace', 'Backspace', 8); await sleep(300) }
+  const clear = async () => { await focusEd(); await key('a', 'KeyA', 65, 2); await key('Delete', 'Delete', 46); await key('Backspace', 'Backspace', 8); await page.quiet() }
   const blocks = () => page.evaluate("(() => { const ed = document.querySelector('.project-view.session-visible [contenteditable=true]'); const fmt = c => [...c.querySelectorAll('*')].flatMap(x => { const st = getComputedStyle(x); return [x.tagName === 'CODE' ? 'CODE' : '', Number(st.fontWeight) >= 600 ? 'BOLD' : '', st.fontStyle === 'italic' ? 'ITALIC' : ''] }).filter(Boolean); return JSON.stringify([...ed.children].map(c => { const f = [...new Set(fmt(c))]; return c.tagName + (f.length ? '[' + f.join(',') + ']' : '') + ':' + c.textContent.slice(0, 20) })) })()")
   const CASES = [
     ['# Title', /^\["H1(\[|:)/, 'heading 1'],
@@ -5442,7 +5519,7 @@ async function editorShortcuts(page) {
     await clear()
     await page.evaluate('window.__said = []; window.__errs = []')
     await type(input)
-    await sleep(700)
+    await page.quiet()
     const b = await blocks()
     const said = JSON.parse(await page.evaluate('JSON.stringify(window.__said.slice(-3))'))
     const errs = JSON.parse(await page.evaluate('JSON.stringify(window.__errs.slice(-2))'))
@@ -5459,7 +5536,7 @@ async function editorShortcuts(page) {
     ['list: Enter, Tab indents', async () => { await type('- a'); await enter(); await key('Tab', 'Tab', 9); await type('b') }, /UL.*:ab/],
     ['list: Enter twice leaves it', async () => { await type('- a'); await enter(); await enter(); await type('p') }, /"UL:a","P:p"/],
     ['numbered: Enter continues', async () => { await type('1. a'); await enter(); await type('b') }, /OL:ab/],
-    ['Ctrl+Z twice undoes a heading', async () => { await type('# T'); await sleep(400); await key('z', 'KeyZ', 90, 2); await key('z', 'KeyZ', 90, 2) }, /^\["P/],
+    ['Ctrl+Z twice undoes a heading', async () => { await type('# T'); await page.quiet(); await key('z', 'KeyZ', 90, 2); await key('z', 'KeyZ', 90, 2) }, /^\["P/],
     ['list: Shift+Tab back out', async () => { await type('- a'); await enter(); await key('Tab', 'Tab', 9); await key('Tab', 'Tab', 9, 8) }, /UL/],
     ['list: Tab at the deepest', async () => { await type('- a'); await enter(); for (let i = 0; i < 8; i++) await key('Tab', 'Tab', 9) }, /UL/],
     ['list: Shift+Tab at the left', async () => { await type('- a'); await key('Tab', 'Tab', 9, 8) }, /./],
@@ -5471,7 +5548,7 @@ async function editorShortcuts(page) {
     await clear()
     await page.evaluate('window.__said = []; window.__errs = []')
     await run()
-    await sleep(800)
+    await page.quiet()
     const b = await blocks()
     const links = await page.evaluate("document.querySelector('.project-view.session-visible [contenteditable=true]').querySelectorAll('a').length")
     const said = JSON.parse(await page.evaluate('JSON.stringify(window.__said.slice(-4))'))
@@ -5515,15 +5592,14 @@ async function focusStealCheck() {
     document.addEventListener('focusin', e => { if (window.__arm) window.__moves.push({ t: Math.round(performance.now() - window.__t0), kind: 'focusin', to: desc(e.target) }) }, true);
     document.addEventListener('focusout', e => { if (window.__arm && !e.relatedTarget) { const el = e.target; window.__moves.push({ t: Math.round(performance.now() - window.__t0), kind: 'FOCUS LOST', to: desc(el) + ' connected=' + el.isConnected }); setTimeout(() => window.__moves.push({ t: Math.round(performance.now() - window.__t0), kind: 'after the loss', to: 'element connected=' + el.isConnected + ', active=' + desc(document.activeElement) }), 0) } }, true);
   ` })
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(10000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   if (tts) {
     say('  (--tts: reading set to speak background sessions)')
   }
   await page.evaluate(`(() => { const el = [...document.querySelectorAll('[role=treeitem]')].find(e => /(^|, )Crash Lab/.test(e.getAttribute('aria-label') || '')); if (el) el.click() })()`)
-  await sleep(3000)
+  await page.ready()
   await page.evaluate("(() => { const v = document.querySelector('.project-view.session-visible'); v.querySelector('[contenteditable=true]').focus() })()")
-  await sleep(300)
+  await page.quiet()
   await page.evaluate(`(() => { for (const ed of document.querySelectorAll('[contenteditable]')) { const e = ed.__lexicalEditor; if (!e || e.__hooked) continue; e.__hooked = true; const ou = e.update.bind(e); e.update = (fn, o) => { if (window.__arm && !ed.contains(document.activeElement)) window.__moves.push({ t: Math.round(performance.now() - window.__t0), kind: 'update() CALLED on ' + ed.id + ' while focus is elsewhere', to: JSON.stringify(o && o.tag || null), stack: (new Error().stack || '').split(String.fromCharCode(10)).slice(2, 16).map(l => l.trim().split(location.origin).join('').replace('/node_modules/.vite/deps/', '').replace(/[?]v=[0-9a-f]+/, '')).join(' < ') }); return ou(fn, o) }; e.registerUpdateListener(({ tags, dirtyElements, dirtyLeaves }) => { if (!window.__arm) return; const sel = e.getEditorState()._selection; window.__moves.push({ t: Math.round(performance.now() - window.__t0), kind: 'update ' + ed.id + (ed.closest('.session-visible') ? ' (shown)' : ' (hidden)'), to: 'tags=' + JSON.stringify([...tags]) + ' dirty=' + dirtyElements.size + '/' + dirtyLeaves.size + ' sel=' + (sel ? sel.constructor.name : 'null') + ' editable=' + e.isEditable() }) }) } })()`)
   await page.evaluate('window.__arm = true')
   const where = () => page.evaluate("(() => { const a = document.activeElement; const ed = document.querySelector('.project-view.session-visible [contenteditable=true]'); return a === ed ? 'PROMPT BOX' : ((a && (a.getAttribute('aria-label') || a.getAttribute('role') || a.tagName)) || 'none').slice(0, 60) })()")
@@ -5547,7 +5623,7 @@ async function focusStealCheck() {
   steps.push(['own reply', await where()])
   // 3: focus in the rail (on Crash Lab's row) while Locked Lab replies again.
   await page.evaluate("(() => { const el = [...document.querySelectorAll('[role=treeitem]')].find(e => /(^|, )Crash Lab/.test(e.getAttribute('aria-label') || '')); el.focus() })()")
-  await sleep(300)
+  await page.quiet()
   const n3 = a.events.filter(x => isTurnEnd(x)).length
   await sendInput(a, sid['locked-lab'], 'Another background turn')
   await waitEvent(a, () => a.events.filter(x => isTurnEnd(x)).length > n3, 15000, 'the background result').catch(() => {})
@@ -5564,7 +5640,7 @@ async function focusStealCheck() {
   ]
   for (const [place, find, want] of PLACES) {
     await page.evaluate(`(${find}).focus()`)
-    await sleep(300)
+    await page.quiet()
     const before = await page.evaluate("(() => { const a = document.activeElement; return (a.getAttribute('aria-label') || a.getAttribute('role') || a.tagName).slice(0, 60) })()")
     const n = a.events.filter(x => isTurnEnd(x)).length
     await sendInput(a, sid['crash-lab'], 'Own turn while you are elsewhere')
@@ -5661,7 +5737,7 @@ async function npmRefusedCheck() {
   const newZip = packageOfCheckout(path.join(base, 'pkg-new'), path.join(base, 'new.zip'), { version: newer })
   const installer = path.join(base, 'pkg-new', 'install.ps1')
 
-  const fresh = ps(['-File', installer, '-InstallPath', install, '-NoSetup', '-Yes', '-NoKokoro', '-InstallAgents', 'none', '-Port', '3997', '-PackagePath', oldZip, '-ProjectsPath', path.join(install, 'Projects')])
+  const fresh = ps(['-File', installer, '-InstallPath', install, '-NoSetup', '-Yes', '-NoKokoro', '-InstallAgents', 'none', '-Port', String(lanePort(3997)), '-PackagePath', oldZip, '-ProjectsPath', path.join(install, 'Projects')])
   for (const l of fresh.out.split('\n').map(l => l.trim()).filter(l => /installed in|ERROR|E401|npm/.test(l)).slice(0, 6)) say('  install: ' + l.slice(0, 200))
   const installed = fresh.code === 0 && versionAt(path.join(install, 'current')) === older && fs.existsSync(path.join(install, 'current', 'clarity-server', 'node_modules', 'dotenv', 'package.json'))
 
@@ -5672,8 +5748,8 @@ async function npmRefusedCheck() {
   // An install that stopped before its first run wrote the .env (as npm's refusal
   // left one, 0.9.10): -Update installs it again where it is, and it is finished.
   fs.rmSync(path.join(install, '.env'), { force: true })
-  fs.rmSync(path.join(profile, '.clarity-server', 'access-3997.json'), { force: true })
-  const again = ps(['-File', installer, '-Update', '-InstallPath', install, '-NoKokoro', '-NoSetup', '-Port', '3997', '-PackagePath', newZip])
+  fs.rmSync(path.join(profile, '.clarity-server', `access-${lanePort(3997)}.json`), { force: true })
+  const again = ps(['-File', installer, '-Update', '-InstallPath', install, '-NoKokoro', '-NoSetup', '-Port', String(lanePort(3997)), '-PackagePath', newZip])
   for (const l of again.out.split('\n').map(l => l.trim()).filter(l => /installed in|ERROR|no \.env/.test(l)).slice(0, 4)) say('  unfinished, -Update: ' + l.slice(0, 200))
   const unfinishedFinished = again.code === 0 && fs.existsSync(path.join(install, '.env')) && versionAt(path.join(install, 'current')) === newer && !/no \.env/.test(again.out)
 
@@ -5715,13 +5791,13 @@ async function standaloneUpdateCheck() {
   for (const k of ['CLARITY_ENV_FILE', 'SERVER_ID', 'SERVER_NAME', 'CLARITY_SERVER_ID', 'SERVER_PORT', 'HTTPS_PORT', 'BIND_HOST', 'CLARITY_ACCESS', 'CLARITY_ROLE', 'PROJECTS_ROOT', 'CLAUDECODE']) delete scratchEnv[k]
   const noSetup = {}
   for (const root of [install, other]) {
-    const r = ps(['-File', installer, '-InstallPath', root, '-NoSetup', '-Yes', '-Port', '3998', '-PackagePath', oldZip], scratchEnv)
+    const r = ps(['-File', installer, '-InstallPath', root, '-NoSetup', '-Yes', '-Port', String(lanePort(3998)), '-PackagePath', oldZip], scratchEnv)
     if (versionAt(path.join(root, 'current')) !== older) { say('  fresh install failed:\n' + r.out.split('\n').slice(-12).join('\n')); say('STANDALONE RESULT: FAIL'); return }
     const envText = (() => { try { return fs.readFileSync(path.join(root, '.env'), 'utf8') } catch { return '' } })()
     noSetup[root] = r.code === 0 && fs.existsSync(path.join(root, 'current', 'clarity-server', 'node_modules', 'express')) &&
-      /^SERVER_PORT=3998\r?$/m.test(envText) && /^CLARITY_ACCESS=locked\r?$/m.test(envText) && fs.existsSync(path.join(profile, '.clarity-server', 'access-3998.json')) &&
+      new RegExp(`^SERVER_PORT=${lanePort(3998)}\\r?$`, 'm').test(envText) && /^CLARITY_ACCESS=locked\r?$/m.test(envText) && fs.existsSync(path.join(profile, '.clarity-server', `access-${lanePort(3998)}.json`)) &&
       r.out.includes(`Clarity is installed in ${root}.`) && !/Starting Clarity|Pairing link/.test(r.out)
-    fs.writeFileSync(path.join(root, '.env'), `SERVER_PORT=3998\r\nPROJECTS_ROOT=${path.join(root, 'Projects')}\r\n`)
+    fs.writeFileSync(path.join(root, '.env'), `SERVER_PORT=${lanePort(3998)}\r\nPROJECTS_ROOT=${path.join(root, 'Projects')}\r\n`)
   }
   say(`  -NoSetup laid out (packages, .env, access file) and started nothing: ${JSON.stringify(noSetup)}`)
   const oldTarget = target(install)
@@ -5801,12 +5877,12 @@ async function servedStrictCheck() {
   fs.mkdirSync(path.join(ROOT_B, 'b-lab'), { recursive: true })
   fs.writeFileSync(path.join(ROOT_B, 'projects.json'), JSON.stringify({ version: '1.0', projects: [{ project_id: 'b-lab', name: 'B Lab', relative_path: './b-lab' }] }, null, 2))
   const harness = plantedKey()
-  const set = setAccessFiles([{ id: 'home-server', port: 3002 }, { id: 'laptop', port: 3003 }], harness.record)
-  const a = await lockedServer('server', 3002, { id: 'home-server', profile: path.join(ROOT, 'servedstrict-profile-a'), files: set['home-server'] })
-  await lockedServer('server-b', 3003, { id: 'laptop', profile: path.join(ROOT, 'servedstrict-profile-b'), root: ROOT_B, files: set['laptop'] })
-  const fleetOfA = await (await fetch('http://127.0.0.1:3002/api/fleet', { headers: { Authorization: `Bearer ${harness.key}` } })).json()
+  const set = setAccessFiles([{ id: 'home-server', port: lanePort(3002) }, { id: 'laptop', port: lanePort(3003) }], harness.record)
+  const a = await lockedServer('server', lanePort(3002), { id: 'home-server', profile: path.join(ROOT, 'servedstrict-profile-a'), files: set['home-server'] })
+  await lockedServer('server-b', lanePort(3003), { id: 'laptop', profile: path.join(ROOT, 'servedstrict-profile-b'), root: ROOT_B, files: set['laptop'] })
+  const fleetOfA = await (await fetch(`http://127.0.0.1:${lanePort(3002)}/api/fleet`, { headers: { Authorization: `Bearer ${harness.key}` } })).json()
   say(`  A's list: ${JSON.stringify((fleetOfA.servers || []).map(e => ({ id: e.server_id, at: e.addresses, member: e.member, self: e.self })))}`)
-  const link = linkIn(runTool('clarity-pair.mjs', ['--print', '--port', '3002'], a.env).out)
+  const link = linkIn(runTool('clarity-pair.mjs', ['--print', '--port', String(lanePort(3002))], a.env).out)
   say(`  one pairing link, for A: ${String(link).slice(0, 60)}...`)
 
   const page = await startEdge()
@@ -5864,19 +5940,19 @@ async function foundKeysCheck() {
   // A is in a set with dev-gone: only a server in a set looks on Tailscale or
   // takes a list (lib/tailnetDiscovery.js takesPart). B is in none, so the two
   // are not one set.
-  const set = setAccessFiles([{ id: 'home-server', port: 3002 }, { id: 'dev-gone', port: 3011 }], harness.record)
-  const a = await lockedServer('server', 3002, { id: 'home-server', profile: profile('home-server'), files: set['home-server'] })
+  const set = setAccessFiles([{ id: 'home-server', port: lanePort(3002) }, { id: 'dev-gone', port: lanePort(3011) }], harness.record)
+  const a = await lockedServer('server', lanePort(3002), { id: 'home-server', profile: profile('home-server'), files: set['home-server'] })
   // B answers A's page (they are not joined; on one machine they are on two ports - realorigins has them on one).
-  const startB = (name, keys) => lockedServer(name, 3003, { id: 'laptop', profile: profile('laptop'), root: ROOT_B, extraEnv: { CORS_ORIGINS: 'http://localhost:3002' } }, { keys })
+  const startB = (name, keys) => lockedServer(name, lanePort(3003), { id: 'laptop', profile: profile('laptop'), root: ROOT_B, extraEnv: { CORS_ORIGINS: `http://localhost:${lanePort(3002)}` } }, { keys })
   await startB('server-b', [harness.record])
   const keyed = { 'Content-Type': 'application/json', Authorization: `Bearer ${harness.key}` }
   // dev-gone's list has B, found on Tailscale; its exchange with A, its set's other member, brings it. Then it goes away.
-  await lockedServer('server-gone', 3011, { id: 'dev-gone', profile: profile('dev-gone'), files: { ...set['dev-gone'],
-    'fleet-dev-gone.json': JSON.stringify({ entries: [...JSON.parse(set['dev-gone']['fleet-dev-gone.json']).entries, { server_id: 'laptop', name: 'laptop', addresses: ['http://localhost:3003'], found: 'tailscale', adds: ['a-laptop'] }] }) } })
-  const listed = await waitUntil(async () => ((await (await fetch('http://127.0.0.1:3002/api/fleet', { headers: keyed })).json()).servers || []).find(e => e.server_id === 'laptop' && e.found), 30000)
+  await lockedServer('server-gone', lanePort(3011), { id: 'dev-gone', profile: profile('dev-gone'), files: { ...set['dev-gone'],
+    'fleet-dev-gone.json': JSON.stringify({ entries: [...JSON.parse(set['dev-gone']['fleet-dev-gone.json']).entries, { server_id: 'laptop', name: 'laptop', addresses: [`http://localhost:${lanePort(3003)}`], found: 'tailscale', adds: ['a-laptop'] }] }) } })
+  const listed = await waitUntil(async () => ((await (await fetch(`http://127.0.0.1:${lanePort(3002)}/api/fleet`, { headers: keyed })).json()).servers || []).find(e => e.server_id === 'laptop' && e.found), 30000)
   await stopOwned(['server-gone'])
   say(`  A lists B as found on Tailscale: ${JSON.stringify(listed?.found)}`)
-  const link = linkIn(runTool('clarity-pair.mjs', ['--print', '--port', '3002'], a.env).out)
+  const link = linkIn(runTool('clarity-pair.mjs', ['--print', '--port', String(lanePort(3002))], a.env).out)
 
   const page = await startEdge()
   await page.send('Page.enable')
@@ -5897,10 +5973,10 @@ async function foundKeysCheck() {
   // start), so a key offered to B would be taken. Then the page is loaded
   // again, which reads the list.
   const device = JSON.parse(await page.evaluate("localStorage.getItem('clarity_device') || '{}'"))
-  const browserRecord = ((await (await fetch('http://127.0.0.1:3002/api/auth/key-records', { headers: keyed })).json()).records || []).find(r => r.key_kind === 'browser' && !r.removed_at)
+  const browserRecord = ((await (await fetch(`http://127.0.0.1:${lanePort(3002)}/api/auth/key-records`, { headers: keyed })).json()).records || []).find(r => r.key_kind === 'browser' && !r.removed_at)
   await stopOwned(['server-b'])
   if (browserRecord) await startB('server-b2', [harness.record, { ...browserRecord, paired_on: null, came_with: null }])
-  const bRecords = ((await (await fetch('http://127.0.0.1:3003/api/auth/key-records', { headers: keyed })).json()).records || []).map(r => r.key_id)
+  const bRecords = ((await (await fetch(`http://127.0.0.1:${lanePort(3003)}/api/auth/key-records`, { headers: keyed })).json()).records || []).map(r => r.key_id)
   const planted = !!browserRecord && bRecords.includes(browserRecord.key_id)
   say(`  B made to accept the browser's key: ${planted} (B's records ${JSON.stringify(bRecords)})`)
   await page.send('Page.reload', {})
@@ -5908,14 +5984,14 @@ async function foundKeysCheck() {
   say(`  A row: ${rowA}`)
   say(`  B row: ${rowB}`)
   await sleep(3000)   // a key offered late would still land in the usage file
-  const usageB = (() => { try { return JSON.parse(fs.readFileSync(path.join(profile('laptop'), '.clarity-server', 'auth-usage-3003.json'), 'utf8')) } catch { return { keys: {}, devices: {} } } })()
+  const usageB = (() => { try { return JSON.parse(fs.readFileSync(path.join(profile('laptop'), '.clarity-server', `auth-usage-${lanePort(3003)}.json`), 'utf8')) } catch { return { keys: {}, devices: {} } } })()
   const keyUsedOnB = !!usageB.devices?.[device.device_id]?.key_name
   say(`  B ever saw this browser's key: ${keyUsedOnB}`)
   const heldNow = await page.evaluate("Object.keys(JSON.parse(localStorage.getItem('clarity_server_keys') || '{}')).join(', ')")
   say(`  the browser holds keys for: ${heldNow}`)
   page.close()
   const checks = { listedFound: listed?.found === 'tailscale', planted, aConnected: /, connected/.test(rowA || ''),
-    bNeedsPairing: /needs pairing/i.test(rowB || ''), noKeyToB: !keyUsedOnB, noKeyHeldForB: !/laptop|3003/.test(heldNow) }
+    bNeedsPairing: /needs pairing/i.test(rowB || ''), noKeyToB: !keyUsedOnB, noKeyHeldForB: !new RegExp(`laptop|${lanePort(3003)}`).test(heldNow) }
   say('  ' + JSON.stringify(checks))
   say('FOUNDKEYS RESULT: ' + (Object.values(checks).every(Boolean) ? 'PASS' : 'FAIL'))
 }
@@ -5929,7 +6005,7 @@ async function foundKeysCheck() {
 /** A scratch Clarity server: its own profile and env file; `serverDir` picks the code (this repo's, or 0.8.21's). */
 // `host`: one of several machines on ONE port - it listens at its own loopback address (127.0.0.2, ...;
 // every 127.x is this computer on Windows), as its launcher sets it (BIND_HOST), never on 127.0.0.1.
-async function scratchServer(name, port, { id, profile, host = null, envLines = [], extraEnv = {}, serverDir = path.join(REPO, 'clarity-server'), root = ROOT, files = {} } = {}) {
+async function scratchServer(name, port, { id, profile, host = null, envLines = [], extraEnv = {}, serverDir = path.join(REPO, 'clarity-server'), root = ROOT, files = {}, timers = false } = {}) {
   fs.rmSync(profile, { recursive: true, force: true })
   fs.mkdirSync(path.join(profile, '.clarity-server'), { recursive: true })
   for (const [f, body] of Object.entries(files)) fs.writeFileSync(path.join(profile, '.clarity-server', f), body)
@@ -5938,7 +6014,7 @@ async function scratchServer(name, port, { id, profile, host = null, envLines = 
   const e = { ...process.env, SERVER_PORT: String(port), HTTPS_PORT: String(port + 400), PROJECTS_ROOT: root, SERVER_NAME: id,
     CORS_ORIGINS: '', USERPROFILE: profile, HOME: profile, CLARITY_ENV_FILE: envFile, ...extraEnv, ...(host ? { BIND_HOST: host } : {}) }
   for (const k of ['CLAUDECODE', 'SERVER_ID', 'CLARITY_SERVER_ID', 'CLARITY_AUTH_KEYS', 'CLARITY_AUTH_MODE', 'CLARITY_ACCESS', 'BIND_HOST', 'CLARITY_ALLOW_INSECURE_BIND']) if (!(k in extraEnv) && !(k === 'BIND_HOST' && host)) delete e[k]
-  const proc = launch(name, process.execPath, ['lib/server.js'], { cwd: serverDir, env: e })
+  const proc = launch(name, process.execPath, ['lib/server.js'], { cwd: serverDir, env: e, timers })
   const up = await waitHttp(`http://${host || '127.0.0.1'}:${port}/health`, 40000 * SLOW)
   say(`  ${name} on ${host || '127.0.0.1'}:${port} up: ${up}`)
   return { proc, envFile, configDir: path.join(profile, '.clarity-server'), env: e, up }
@@ -6014,18 +6090,18 @@ async function failClosedCheck() {
   const results = {}
   for (const how of ['missing', 'damaged']) {
     const profile = path.join(ROOT, `failclosed-profile-${how}`)
-    const files = how === 'damaged' ? { 'access-3002.json': '{ "keys": [ { "key_id": "damaged" } ' } : {}
-    const srv = await scratchServer('server', 3002, { id: 'dev-failclosed', profile, files,
+    const files = how === 'damaged' ? { [`access-${lanePort(3002)}.json`]: '{ "keys": [ { "key_id": "damaged" } ' } : {}
+    const srv = await scratchServer('server', lanePort(3002), { id: 'dev-failclosed', profile, files,
       envLines: ['CLARITY_ACCESS=locked', 'CLARITY_ALLOW_INSECURE_BIND=1'] })
-    const health = await (await fetch('http://127.0.0.1:3002/health')).json()
-    const keyless = (await fetch('http://127.0.0.1:3002/api/projects')).status
+    const health = await (await fetch(`http://127.0.0.1:${lanePort(3002)}/health`)).json()
+    const keyless = (await fetch(`http://127.0.0.1:${lanePort(3002)}/api/projects`)).status
     await sleep(500)
     const log = fs.readFileSync(path.join(LOGS, 'server.log'), 'utf8')
     const said = /dev-failclosed's access file is missing or damaged\. dev-failclosed is locked with no keys\. On dev-failclosed, run clarity-pair to pair a device\./.test(log)
     say(`  ${how}: /health ${JSON.stringify(health)}; keyless ${keyless}; the log says how to recover: ${said}`)
     results[how] = { locked: health.locked === true, keyless: keyless === 401, said }
     if (how === 'damaged') {
-      const pair = runTool('clarity-pair.mjs', ['--first', '--print', '--port', '3002'], srv.env)
+      const pair = runTool('clarity-pair.mjs', ['--first', '--print', '--port', String(lanePort(3002))], srv.env)
       say('  clarity-pair: ' + pair.out.trim().slice(0, 100) + '...')
       const link = (pair.out.match(/(http:\/\/\S+#pair=\S+)/) || [])[1]
       const page = await startEdge()
@@ -6033,9 +6109,9 @@ async function failClosedCheck() {
       await pairOnLinkPage(page, link)   // opening a link uses nothing: Pair does (5.5)
       let r = null
       for (let i = 0; i < 30 && !/, connected/.test(r || ''); i++) { await sleep(1000); r = await serverRowLabel(page, 'dev-failclosed') }
-      const aside = fs.readdirSync(srv.configDir).filter(f => /^access-3002\.damaged-\d+\.json$/.test(f))
+      const aside = fs.readdirSync(srv.configDir).filter(f => new RegExp(`^access-${lanePort(3002)}\\.damaged-\\d+\\.json$`).test(f))
       say(`  recovered: page row ${r}; the damaged file kept aside as ${aside.join(', ') || 'nothing'}`)
-      results.recovery = { paired: /, connected/.test(r || ''), aside: aside.length === 1, oneKey: savedDevices(JSON.parse(fs.readFileSync(path.join(srv.configDir, 'access-3002.json'), 'utf8'))).length === 1 }
+      results.recovery = { paired: /, connected/.test(r || ''), aside: aside.length === 1, oneKey: savedDevices(JSON.parse(fs.readFileSync(path.join(srv.configDir, `access-${lanePort(3002)}.json`), 'utf8'))).length === 1 }
       page.close()
     }
     await stopOwned(['server'])
@@ -6055,11 +6131,11 @@ async function failClosedCheck() {
 async function pairFirstCheck() {
   buildApp()
   const profile = path.join(ROOT, 'pairfirst-profile')
-  const srv = await scratchServer('server', 3002, { id: 'dev-fresh', profile, envLines: ['CLARITY_ACCESS=locked'],
-    files: { 'access-3002.json': FRESH_ACCESS } })
-  const health = await (await fetch('http://127.0.0.1:3002/health')).json()
+  const srv = await scratchServer('server', lanePort(3002), { id: 'dev-fresh', profile, envLines: ['CLARITY_ACCESS=locked'],
+    files: { [`access-${lanePort(3002)}.json`]: FRESH_ACCESS } })
+  const health = await (await fetch(`http://127.0.0.1:${lanePort(3002)}/health`)).json()
   say(`  fresh server /health: ${JSON.stringify(health)}`)
-  const first = runTool('clarity-pair.mjs', ['--first', '--print', '--port', '3002'], srv.env)
+  const first = runTool('clarity-pair.mjs', ['--first', '--print', '--port', String(lanePort(3002))], srv.env)
   say('  clarity-pair --first: ' + first.out.trim().slice(0, 110) + '...')
   const link = (first.out.match(/(http:\/\/\S+#pair=\S+)/) || [])[1]
   const page = await startEdge()
@@ -6071,19 +6147,19 @@ async function pairFirstCheck() {
   for (let i = 0; i < 30 && !/, connected/.test(r || ''); i++) { await sleep(1000); r = await serverRowLabel(page, 'dev-fresh') }
   const pairedSaid = (await saidOn(page)).includes('Paired with dev-fresh.')
   say(`  page row: ${r}; said "Paired with": ${pairedSaid}`)
-  const again = runTool('clarity-pair.mjs', ['--first', '--print', '--port', '3002'], srv.env)
+  const again = runTool('clarity-pair.mjs', ['--first', '--print', '--port', String(lanePort(3002))], srv.env)
   say('  clarity-pair --first again: ' + again.out.trim())
   const before = await spoken(page)
-  const second = runTool('clarity-pair.mjs', ['--print', '--port', '3002'], srv.env)
+  const second = runTool('clarity-pair.mjs', ['--print', '--port', String(lanePort(3002))], srv.env)
   await sleep(3000)
   const after = (await spoken(page)).slice(before.length)
   const loud = /A pairing link was made on dev-fresh by the clarity-pair command/.test(after)
-  const controlLog = fs.readFileSync(path.join(srv.configDir, 'control-log-3002.jsonl'), 'utf8').split(String.fromCharCode(10)).filter(Boolean).map(l => JSON.parse(l)).filter(e => e.action === 'pair-link-by-command')
+  const controlLog = fs.readFileSync(path.join(srv.configDir, `control-log-${lanePort(3002)}.jsonl`), 'utf8').split(String.fromCharCode(10)).filter(Boolean).map(l => JSON.parse(l)).filter(e => e.action === 'pair-link-by-command')
   say(`  a second link: ${second.code === 0}; the paired page heard it: ${loud}; control log entries with the account: ${controlLog.map(e => e.account).join(', ')}`)
   page.close()
   const checks = {
     lockedNoKeys: health.locked === true && Object.keys(health).sort().join() === LOCKED_HEALTH_KEYS,
-    linkHere: /^Pairing link for http:\/\/localhost:3002, works once until/m.test(first.out),
+    linkHere: new RegExp(`^Pairing link for http://localhost:${lanePort(3002)}, works once until`, 'm').test(first.out),
     paired: /, connected/.test(r || '') && pairedSaid,
     firstRefused: again.code !== 0 && /already has a paired device/.test(again.out),
     loud,
@@ -6112,6 +6188,9 @@ async function recordSpeech(page) {
 }
 const saidOn = async (page) => JSON.parse((await page.evaluate('JSON.stringify(window.__said || [])')) || '[]')
 const heardTimes = async (page, text, from = 0) => (await saidOn(page)).slice(from).filter(t => t === text).length
+
+/** Every page has what it asked for: a pairing or a join has reached them all. */
+const allQuiet = (pages) => Promise.all(pages.map(p => p.quiet()))
 
 /** Wait until fn() gives something truthy (checked every half second). */
 async function waitUntil(fn, ms = 20000) {
@@ -6171,12 +6250,12 @@ async function pairOnLinkPage(page, link) {
 
 /** A page in its own browser context - its own storage, as another device's browser - named `deviceName`. */
 async function otherDevicePage(deviceName, { sameBrowserAs = null } = {}) {
-  const version = await (await fetch('http://127.0.0.1:9333/json/version')).json()
+  const version = await (await fetch(`http://127.0.0.1:${lanePort(9333)}/json/version`)).json()
   const browser = await cdpConnect(version.webSocketDebuggerUrl)
   // sameBrowserAs: another page of the SAME browser (its context) - one person's browser with two pages open.
   const ctx = sameBrowserAs ? sameBrowserAs.ctx : (await browser.send('Target.createBrowserContext', {})).result.browserContextId
   const targetId = (await browser.send('Target.createTarget', { url: 'about:blank', browserContextId: ctx })).result.targetId
-  const target = (await (await fetch('http://127.0.0.1:9333/json/list')).json()).find(t => t.id === targetId)
+  const target = (await (await fetch(`http://127.0.0.1:${lanePort(9333)}/json/list`)).json()).find(t => t.id === targetId)
   const page = await showActiveSessions(await cdpConnect(target.webSocketDebuggerUrl))
   await page.send('Page.enable')
   const device = JSON.stringify({ device_id: 'dev-' + randomBytes(12).toString('base64url'), device_name: deviceName })
@@ -6189,9 +6268,9 @@ async function otherDevicePage(deviceName, { sameBrowserAs = null } = {}) {
 /** Settings, at one tab: both pressed as a screen reader does (srPress). */
 async function openSettingsTab(page, name) {
   await srPress(page, "[...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Open settings' || (b.innerText || '').trim() === 'Settings')")
-  await sleep(1500)
+  await page.quiet()
   await srPress(page, `[...document.querySelectorAll('[role=tab]')].find(t => t.textContent.trim().startsWith(${JSON.stringify(name)}))`)
-  await sleep(1500)
+  await page.quiet()
 }
 
 /** Paste `text` into the first link box inside `within`, as a person pasting, and press its Pair. */
@@ -6229,17 +6308,17 @@ async function listenCheck() {
   buildApp()
   const shim = fakeClaude()
   const NAME = 'dev-listen'
-  const srv = await scratchServer('server', 3002, { id: NAME, profile: path.join(ROOT, 'listen-profile'), envLines: ['CLARITY_ACCESS=locked'],
-    files: { 'access-3002.json': FRESH_ACCESS }, extraEnv: { CLAUDE_CMD_PATH: shim } })
+  const srv = await scratchServer('server', lanePort(3002), { id: NAME, profile: path.join(ROOT, 'listen-profile'), envLines: ['CLARITY_ACCESS=locked'],
+    files: { [`access-${lanePort(3002)}.json`]: FRESH_ACCESS }, extraEnv: { CLAUDE_CMD_PATH: shim } })
   const ip = machineIPv4()
   if (!ip) throw new Error('this machine has no network address to reach the server at')
-  const remote = `http://${ip}:3002`
+  const remote = `http://${ip}:${lanePort(3002)}`
   const reach = async () => { try { return (await fetch(`${remote}/health`, { signal: AbortSignal.timeout(3000) })).status } catch { return 0 } }
-  const listenSaved = () => JSON.parse(fs.readFileSync(path.join(srv.configDir, 'access-3002.json'), 'utf8')).listen
+  const listenSaved = () => JSON.parse(fs.readFileSync(path.join(srv.configDir, `access-${lanePort(3002)}.json`), 'utf8')).listen
   const atFirst = await reach()
-  const { key: agentKey } = await programKey(srv.env, 3002)
+  const { key: agentKey } = await programKey(srv.env, lanePort(3002))
   const auth = { Authorization: `Bearer ${agentKey}` }
-  const running = async () => ((await (await fetch('http://127.0.0.1:3002/api/activity', { headers: auth })).json()).sessions || []).length
+  const running = async () => ((await (await fetch(`http://127.0.0.1:${lanePort(3002)}/api/activity`, { headers: auth })).json()).sessions || []).length
 
   // A session, started by a program with its own key (the fake CLI).
   const agent = await socketClient({ auth: { token: agentKey } })
@@ -6254,7 +6333,7 @@ async function listenCheck() {
   const page = await startEdge()
   await page.send('Page.enable')
   await recordSpeech(page)
-  const paired = await pairOnLinkPage(page, linkIn(runTool('clarity-pair.mjs', ['--print', '--port', '3002'], srv.env).out))
+  const paired = await pairOnLinkPage(page, linkIn(runTool('clarity-pair.mjs', ['--print', '--port', String(lanePort(3002))], srv.env).out))
   await waitUntil(async () => /, connected/.test(await serverRowLabel(page, NAME) || ''), 30000)
   await openSettingsTab(page, 'Security')
   const panel = await page.evaluate("(document.querySelector('[role=tabpanel]') || {}).innerText || ''")
@@ -6276,7 +6355,7 @@ async function listenCheck() {
   await waitUntil(() => awayConnects > 0, 10000)
 
   from = (await saidOn(page)).length
-  const close = runTool('clarity-access.mjs', ['close-network', '--port', '3002'], srv.env)
+  const close = runTool('clarity-access.mjs', ['close-network', '--port', String(lanePort(3002))], srv.env)
   say('  clarity-access close-network: ' + close.out.trim())
   const OFF = `${NAME} is now reachable only from its own computer.`
   await waitUntil(async () => (await heardTimes(page, OFF, from)) > 0 && awayDrops > 0)
@@ -6286,7 +6365,7 @@ async function listenCheck() {
   say(`  close-network: ${JSON.stringify(off)}`)
 
   // Opened again by a program with its key: the socket on "the other machine" comes back by itself.
-  const put = await fetch('http://127.0.0.1:3002/api/security/listen', { method: 'PUT', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ listen: 'network' }) })
+  const put = await fetch(`http://127.0.0.1:${lanePort(3002)}/api/security/listen`, { method: 'PUT', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ listen: 'network' }) })
   await waitUntil(() => awayConnects > 1, 15000)
   const again = { put: put.status, awayReconnected: awayConnects > 1, reach: await reach() }
   say(`  opened again with a key: ${JSON.stringify(again)}`)
@@ -6296,7 +6375,7 @@ async function listenCheck() {
   // The server restarts: it listens where it was left (the access file's listen).
   await stopOwned(['server'])
   launch('server', process.execPath, ['lib/server.js'], { cwd: path.join(REPO, 'clarity-server'), env: srv.env })
-  await waitHttp('http://127.0.0.1:3002/health', 40000 * SLOW)
+  await waitHttp(`http://127.0.0.1:${lanePort(3002)}/health`, 40000 * SLOW)
   const restarted = { reach: await reach(), row: await waitUntil(async () => { const r = await serverRowLabel(page, NAME); return /, connected/.test(r || '') ? r : null }, 40000) }
   say(`  after a restart: ${JSON.stringify(restarted)}`)
   page.close()
@@ -6334,8 +6413,8 @@ async function clientLogCheck() {
   const NAME = 'dev-clientlog'
   const { key: KEY, record } = plantedKey('brett')
   const PROBE = 'clientlog-probe-' + randomBytes(6).toString('hex')
-  await lockedServer('server', 3002, { id: NAME, profile: path.join(ROOT, 'clientlog-profile'), extraEnv: { CLARITY_ROLE: 'dev' } }, { keys: [record] })
-  const ORIGIN = 'http://localhost:3002'
+  await lockedServer('server', lanePort(3002), { id: NAME, profile: path.join(ROOT, 'clientlog-profile'), extraEnv: { CLARITY_ROLE: 'dev' } }, { keys: [record] })
+  const ORIGIN = `http://localhost:${lanePort(3002)}`
   const notLocal = { 'X-Forwarded-For': '198.51.100.7' }
   const keylessRefused = (await fetch(`${ORIGIN}/api/projects`, { headers: notLocal })).status === 401
 
@@ -6371,14 +6450,14 @@ async function clientLogCheck() {
 async function pairLinkCheck() {
   buildApp()
   const NAME = 'dev-pairlink'
-  const srv = await scratchServer('server', 3002, { id: NAME, profile: path.join(ROOT, 'pairlink-profile'), envLines: ['CLARITY_ACCESS=locked'], files: { 'access-3002.json': FRESH_ACCESS } })
+  const srv = await scratchServer('server', lanePort(3002), { id: NAME, profile: path.join(ROOT, 'pairlink-profile'), envLines: ['CLARITY_ACCESS=locked'], files: { [`access-${lanePort(3002)}.json`]: FRESH_ACCESS } })
   const page = await startEdge()
   await page.send('Page.enable')
   await recordSpeech(page)
-  await page.send('Browser.grantPermissions', { permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'], origin: 'http://localhost:3002' }).catch(() => {})
+  await page.send('Browser.grantPermissions', { permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'], origin: `http://localhost:${lanePort(3002)}` }).catch(() => {})
   // A headless page is never the focused window, and the clipboard is refused to one that is not.
   await page.send('Emulation.setFocusEmulationEnabled', { enabled: true })
-  await pairOnLinkPage(page, linkIn(runTool('clarity-pair.mjs', ['--first', '--print', '--port', '3002'], srv.env).out))
+  await pairOnLinkPage(page, linkIn(runTool('clarity-pair.mjs', ['--first', '--print', '--port', String(lanePort(3002))], srv.env).out))
   await waitUntil(async () => /, connected/.test(await serverRowLabel(page, NAME) || ''), 30000)
   await openSettingsTab(page, 'Devices')
   const sections = await page.evaluate("[...document.querySelectorAll('[role=tabpanel] h2')].map(h => h.textContent.trim()).join(' | ')")
@@ -6387,21 +6466,21 @@ async function pairLinkCheck() {
   const madeText = await dialogText(page)
   let fromA = (await saidOn(page)).length
   await clickNamed(page, 'Copy link', { within: '[role=dialog]' })
-  await sleep(800)
+  await page.quiet()
   const copied = await heardTimes(page, 'Link copied.', fromA)
   say(`  Devices sections: ${sections}; the dialog: ${madeText}; copied said ${copied} time(s) (${JSON.stringify((await saidOn(page)).slice(fromA))})`)
 
   // Another device opens it: the link page, and nothing used.
-  const keysBefore = accessKeys(srv.configDir, 3002).length
+  const keysBefore = accessKeys(srv.configDir, lanePort(3002)).length
   const b = await otherDevicePage('Pixel 8')
   await b.send('Page.navigate', { url: link })
   const bHeading = await waitUntil(() => headingIs(b, `Pair this browser with ${NAME}?`), 30000)
   const bFocus = await waitUntil(async () => { const f = await focusedOn(b); return f === 'button: Pair' ? f : null }, 10000)
-  const usedByOpening = accessKeys(srv.configDir, 3002).length !== keysBefore
+  const usedByOpening = accessKeys(srv.configDir, lanePort(3002)).length !== keysBefore
   await clickNamed(b, 'Not now')
   // B is at localhost, on the server's own computer: its needs-pairing page asks "Use this browser?" (e3bf32c).
   const notNowPage = await waitUntil(() => headingIs(b, `This is ${NAME}'s own computer. Use this browser?`), 20000)
-  const notNow = { hash: await b.evaluate('location.hash'), used: accessKeys(srv.configDir, 3002).length !== keysBefore, page: notNowPage }
+  const notNow = { hash: await b.evaluate('location.hash'), used: accessKeys(srv.configDir, lanePort(3002)).length !== keysBefore, page: notNowPage }
   say(`  device B opened the link: "${bHeading}", focus ${bFocus}, used by opening: ${usedByOpening}; Not now: ${JSON.stringify(notNow)}`)
 
   fromA = (await saidOn(page)).length
@@ -6430,7 +6509,7 @@ async function pairLinkCheck() {
   const REMOVED = `Pixel 8 removed from ${NAME}.`
   await waitUntil(async () => (await heardTimes(page, REMOVED, fromA)) > 0)
   const afterRemove = await waitUntil(async () => { const f = await focusedOn(page); return f === 'button: Pair a new device' ? f : null }, 10000)
-  await sleep(1500)
+  await page.quiet()
   const removedHeard = await heardTimes(page, REMOVED, fromA)
   const bLocked = await waitUntil(() => headingIs(b, `This is ${NAME}'s own computer. Use this browser?`), 45000)
   say(`  Done: focus ${doneFocus}, dialogs left ${dialogsAfterDone}; table ${table}; confirm "${confirm}"; removed said ${removedHeard} time(s), focus ${afterRemove}; B needs pairing again: ${!!bLocked}`)
@@ -6477,22 +6556,22 @@ async function pairLinkCheck() {
 async function needsPairingCheck() {
   buildApp()
   const NAME = 'dev-needs', NAME_B = 'dev-needs-b', IP = '127.0.0.2'
-  const HOST = os.hostname().toLowerCase(), AT_NAME = `http://${HOST}:3002`
+  const HOST = os.hostname().toLowerCase(), AT_NAME = `http://${HOST}:${lanePort(3002)}`
   const ROOT_B = ROOT + '-b'
   fs.mkdirSync(path.join(ROOT_B, 'b-lab'), { recursive: true })
   fs.writeFileSync(path.join(ROOT_B, 'projects.json'), JSON.stringify({ version: '1.0', projects: [{ project_id: 'b-lab', name: 'B Lab', relative_path: './b-lab' }] }, null, 2))
   // B is in A's server list from the start (5.7): A's own list file. (Joining
   // servers is stage 5; a fresh locked server shares no list yet.)
-  const listed = { entries: [{ server_id: NAME_B, name: NAME_B, addresses: ['http://localhost:3003'], adds: ['a-b'] }] }
-  const srv = await scratchServer('server', 3002, { id: NAME, host: IP, profile: path.join(ROOT, 'needs-profile'), envLines: ['CLARITY_ACCESS=locked'],
-    files: { 'access-3002.json': FRESH_ACCESS, [`fleet-${NAME}.json`]: JSON.stringify(listed) } })
-  const srvB = await scratchServer('server-b', 3003, { id: NAME_B, profile: path.join(ROOT, 'needs-profile-b'), root: ROOT_B, envLines: ['CLARITY_ACCESS=locked'],
-    files: { 'access-3003.json': FRESH_ACCESS }, extraEnv: { CORS_ORIGINS: AT_NAME } })   // B answers A's page (they are not joined)
+  const listed = { entries: [{ server_id: NAME_B, name: NAME_B, addresses: [`http://localhost:${lanePort(3003)}`], adds: ['a-b'] }] }
+  const srv = await scratchServer('server', lanePort(3002), { id: NAME, host: IP, profile: path.join(ROOT, 'needs-profile'), envLines: ['CLARITY_ACCESS=locked'],
+    files: { [`access-${lanePort(3002)}.json`]: FRESH_ACCESS, [`fleet-${NAME}.json`]: JSON.stringify(listed) } })
+  const srvB = await scratchServer('server-b', lanePort(3003), { id: NAME_B, profile: path.join(ROOT, 'needs-profile-b'), root: ROOT_B, envLines: ['CLARITY_ACCESS=locked'],
+    files: { [`access-${lanePort(3003)}.json`]: FRESH_ACCESS }, extraEnv: { CORS_ORIGINS: AT_NAME } })   // B answers A's page (they are not joined)
   // A program's own key on A, from a link made on this computer (A listens on its own address).
-  const usedLink = await pairLinkAt(IP, 3002, AT_NAME)
-  const agentKey = (await (await fetch(`http://${IP}:3002/api/auth/pair/redeem`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+  const usedLink = await pairLinkAt(IP, lanePort(3002), AT_NAME)
+  const agentKey = (await (await fetch(`http://${IP}:${lanePort(3002)}/api/auth/pair/redeem`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ code: codeIn(usedLink), device_name: 'Admin agent' }) })).json()).key
-  const keys = () => accessKeys(srv.configDir, 3002).length
+  const keys = () => accessKeys(srv.configDir, lanePort(3002)).length
 
   const page = await startEdge([`--host-resolver-rules=MAP ${HOST} ${IP}`])
   await page.send('Page.enable')
@@ -6500,11 +6579,11 @@ async function needsPairingCheck() {
 
   // 1. The server's own computer: B at localhost. The first visit pairs by itself (rc20), never asked.
   const OWN_ASK = `This is ${NAME_B}'s own computer. Use this browser?`
-  const keysB = () => accessKeys(srvB.configDir, 3003).length
+  const keysB = () => accessKeys(srvB.configDir, lanePort(3003)).length
   const first = await otherDevicePage('First visit')
   await first.send('Page.addScriptToEvaluateOnNewDocument', { source: `new MutationObserver(() => { if ((document.body?.innerText || '').includes(${JSON.stringify(OWN_ASK)})) sessionStorage.setItem('__asked', '1') })
     .observe(document, { childList: true, subtree: true, characterData: true })` })
-  await first.send('Page.navigate', { url: 'http://localhost:3003/' })
+  await first.send('Page.navigate', { url: `http://localhost:${lanePort(3003)}/` })
   const firstRow = await waitUntil(async () => { const r = await serverRowLabel(first, NAME_B); return /, connected/.test(r || '') ? r : null }, 30000)
   await sleep(1000)
   const firstVisit = { row: firstRow, asked: (await first.evaluate("sessionStorage.getItem('__asked')")) === '1', said: await heardTimes(first, `This browser is now paired with ${NAME_B}.`), keys: keysB() }
@@ -6512,7 +6591,7 @@ async function needsPairingCheck() {
   first.close()
   // Not now to a link there: asked, only "Use this browser". Nothing is pressed.
   const own = await otherDevicePage('Said not now')
-  await own.send('Page.navigate', { url: linkIn(runTool('clarity-pair.mjs', ['--print', '--port', '3003'], srvB.env).out) })
+  await own.send('Page.navigate', { url: linkIn(runTool('clarity-pair.mjs', ['--print', '--port', String(lanePort(3003))], srvB.env).out) })
   await waitUntil(() => headingIs(own, `Pair this browser with ${NAME_B}?`), 30000)
   await clickNamed(own, 'Not now')
   const ownHeading = await waitUntil(() => headingIs(own, OWN_ASK), 30000)
@@ -6551,7 +6630,7 @@ async function needsPairingCheck() {
   const usedRefused = { heard: await heardTimes(page, DID_NOT_WORK, from), keys: keys() }
   say(`  Check again ${JSON.stringify(checkAgain)}; a key pasted ${JSON.stringify(keyRefused)}; a used link ${JSON.stringify(usedRefused)}`)
 
-  const fresh = (await (await fetch(`http://${IP}:3002/api/auth/pair`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${agentKey}` },
+  const fresh = (await (await fetch(`http://${IP}:${lanePort(3002)}/api/auth/pair`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${agentKey}` },
     body: JSON.stringify({ address: AT_NAME }) })).json()).link
   from = (await saidOn(page)).length
   await pasteAndPair(page, fresh)
@@ -6564,14 +6643,14 @@ async function needsPairingCheck() {
   // 5.7: the second locked server in the list, not paired.
   const bRow = await waitUntil(async () => { const r = await serverRowLabel(page, NAME_B); return /needs pairing/i.test(r || '') ? r : null }, 40000)
   await page.evaluate(`(() => { const r = [...document.querySelectorAll('[role=treeitem]')].find(e => /^Server ${NAME_B}[, ]/.test(e.getAttribute('aria-label') || '')); r.focus(); const b = r.getBoundingClientRect(); r.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 20, clientY: b.top + 5 })) })()`)
-  await sleep(800)
+  await page.quiet()
   const menu = await page.evaluate("[...document.querySelectorAll('[role=menuitem]')].map(i => i.textContent.trim()).join(' | ')")
   await clickNamed(page, 'Pair this browser', { sel: '[role=menuitem]' })   // its name, on a locked server (5.7)
   const dialog = await waitUntil(() => dialogText(page), 5000)
   from = (await saidOn(page)).length
-  await pasteAndPair(page, linkIn(runTool('clarity-pair.mjs', ['--print', '--port', '3003'], srvB.env).out), '[role=dialog]')
+  await pasteAndPair(page, linkIn(runTool('clarity-pair.mjs', ['--print', '--port', String(lanePort(3003))], srvB.env).out), '[role=dialog]')
   const back = await waitUntil(async () => { const f = await focusedOn(page); return new RegExp(`^treeitem: Server ${NAME_B}, connected`).test(f) ? f : null }, 40000)
-  await sleep(1000)
+  await page.quiet()
   const saidAfter = (await saidOn(page)).slice(from)
   say(`  B row: ${bRow}; menu: ${menu}; dialog: ${dialog}; focus back on ${back}; said ${JSON.stringify(saidAfter)}`)
   page.close()
@@ -6623,7 +6702,7 @@ async function needsPairingCheck() {
  */
 async function thisBrowserCheck() {
   buildApp()
-  const NAME = 'dev-thisbrowser', PORT = 3002, HERE = `http://localhost:${PORT}`
+  const NAME = 'dev-thisbrowser', PORT = lanePort(3002), HERE = `http://localhost:${PORT}`
   const HOST = os.hostname().toLowerCase(), AT_NAME = `http://${HOST}:${PORT}`
   const srv = await scratchServer('server', PORT, { id: NAME, profile: path.join(ROOT, 'thisbrowser-profile'), envLines: ['CLARITY_ACCESS=locked'],
     files: { [`access-${PORT}.json`]: FRESH_ACCESS } })
@@ -6656,7 +6735,7 @@ async function thisBrowserCheck() {
     await clickNamed(p, 'Pair a new device')
     const link = await waitUntil(() => p.evaluate("(() => { const e = document.activeElement; return e && e.tagName === 'INPUT' && /#pair=/.test(e.value) ? e.value : null })()"), 15000)
     await clickNamed(p, 'Done', { within: '[role=dialog]' })
-    await sleep(800)
+    await p.quiet()
     return link
   }
   const hostOf = (link) => { try { return new URL(link).host } catch { return null } }
@@ -6793,7 +6872,7 @@ const UNREACHABLE_WORDS = /can't be reached|cannot be reached|could not connect|
  */
 async function realOriginsCheck() {
   buildApp()
-  const PORT = 3002
+  const PORT = lanePort(3002)
   const machines = ['home-server', 'laptop', 'workstation'].map((id, i) => ({ id, host: `127.0.0.${i + 2}` }))
   for (const m of machines) m.base = `http://${m.id}:${PORT}`
   const [A, ...others] = machines
@@ -6811,7 +6890,7 @@ async function realOriginsCheck() {
   const rowA = await waitUntil(async () => { const r = await serverRowLabel(page, A.id); return /, connected/.test(r || '') ? r : null }, 30000)
   const NOT_PAIRED = /^Not paired with (laptop and workstation|workstation and laptop) yet\. Pair them, or join them to this group\.$/
   await waitUntil(async () => (await saidOn(page)).some(t => NOT_PAIRED.test(t)), 40000)
-  await sleep(8000)   // anything said after it (a second sentence, "can't be reached") is said by now: health checks run every few seconds
+  await page.later(30000)   // the next health checks, now: a second sentence, or "can't be reached", would follow them
   const said = await saidOn(page)
   const rows = {}
   for (const m of others) rows[m.id] = await serverRowLabel(page, m.id)
@@ -6892,8 +6971,8 @@ const socketHandshake = (page, url) => page.evaluate(`new Promise((r) => {
  */
 async function localhostPeersCheck() {
   buildApp()
-  const L = { id: 'laptop', host: '127.0.0.2', port: 3003 }, W = { id: 'workstation', host: '127.0.0.3', port: 3002 }
-  const W_PATH = 'http://127.0.0.5:3002', PAGE = `http://localhost:${L.port}`, OTHER_APP = 3011
+  const L = { id: 'laptop', host: '127.0.0.2', port: lanePort(3003) }, W = { id: 'workstation', host: '127.0.0.3', port: lanePort(3002) }
+  const W_PATH = `http://127.0.0.5:${lanePort(3002)}`, PAGE = `http://localhost:${L.port}`, OTHER_APP = lanePort(3011)
   const ROOT_W = ROOT + '-w'
   fs.mkdirSync(path.join(ROOT_W, 'w-lab'), { recursive: true })
   fs.writeFileSync(path.join(ROOT_W, 'projects.json'), JSON.stringify({ version: '1.0', projects: [{ project_id: 'w-lab', name: 'W Lab', relative_path: './w-lab' }] }, null, 2))
@@ -6940,14 +7019,14 @@ async function localhostPeersCheck() {
   await page.send('Page.reload', {})
   const refusedRow = await waitUntil(async () => { const r = await rowW(page); return /Refuses this page/.test(r || '') ? r : null }, 30000)
   say(`  [unlocked, from a machine in no list] W /api/fleet ${notListedFetch}; socket ${notListedSocket}; W row after reload: ${refusedRow || await rowW(page)}`)
-  checks.notListedRefused = notListedFetch === 403 && /^44.*Refused: a page at http:\/\/localhost:3003/.test(notListedSocket) && !!refusedRow
+  checks.notListedRefused = notListedFetch === 403 && new RegExp(`^44.*Refused: a page at http://localhost:${lanePort(3003)}`).test(notListedSocket) && !!refusedRow
 
   toW.setFrom(L.host)
   await page.send('Page.navigate', { url: `http://localhost:${OTHER_APP}/` })
   await waitUntil(() => page.evaluate("document.title === 'Another app'"), 10000)
   const otherFetch = await fetchW(page), otherSocket = await socketHandshake(page, SOCKET)
   say(`  [unlocked, another app on L's port ${OTHER_APP}] W /api/fleet ${otherFetch}; socket ${otherSocket}`)
-  checks.otherAppRefused = otherFetch === 403 && /^44.*Refused: a page at http:\/\/localhost:3011/.test(otherSocket)
+  checks.otherAppRefused = otherFetch === 403 && new RegExp(`^44.*Refused: a page at http://localhost:${lanePort(3011)}`).test(otherSocket)
 
   await page.send('Page.navigate', { url: PAGE + '/' })
   checks.backFromL = await connected(page, 'unlocked, back at L, no restart')
@@ -6988,7 +7067,7 @@ async function localhostPeersCheck() {
  */
 async function addressMovesCheck() {
   buildApp()
-  const PORT = 3002
+  const PORT = lanePort(3002)
   const A = { id: 'home-server', host: '127.0.0.2' }, B = { id: 'laptop', host: '127.0.0.6' }, C = { id: 'workstation', host: '127.0.0.4' }
   const PAGE = `http://${A.id}:${PORT}`
   const B_OLD = `http://${B.host}:${PORT}`, B_NEW_HOST = '127.0.0.7'
@@ -7061,7 +7140,12 @@ async function addressMovesCheck() {
   // At the new address itself: its own answer there, as the page holds it.
   const atNew = `http://${B_NEW_HOST}:${PORT}`
   const usesNew = () => page.evaluate(`(() => { const s = JSON.parse(localStorage.getItem('clarity_server_status') || '{}')[${JSON.stringify(atNew)}]; return !!s && s.status === 'connected' && s.server_id === 'laptop' })()`)
-  checks.bFoundAtNewAddress = !!(await waitUntil(async () => await usesNew() && /, connected/.test(await rowOf(B.id) || '') && await labsNamed('B Lab') === 1, 120000 * SLOW))
+  // The page looks again at its health checks (every 30 s), run now: within four of them.
+  const foundNew = async () => await usesNew() && /, connected/.test(await rowOf(B.id) || '') && await labsNamed('B Lab') === 1
+  let looks = 0
+  while (!(await foundNew()) && looks < 4) { looks++; await page.later(30000); await waitUntil(foundNew, 2000) }
+  say(`  found at its new address after ${looks} health check(s)`)
+  checks.bFoundAtNewAddress = await foundNew()
   say(`  B row ${await rowOf(B.id)}; A lists B at ${JSON.stringify(await listedByA())}; the page uses ${await page.evaluate("(JSON.parse(localStorage.getItem('clarity_fleet_address') || '{}')).laptop || '(first listed)'")}`)
   checks.cStillOnce = await rowsNamed(C.id) === 1 && await labsNamed('C Lab') === 1
   // What A lists for B and what the page holds for it (key names and addresses, never a key).
@@ -7111,7 +7195,7 @@ const keySlotsOn = (page) => page.evaluate(`(() => {
  * no reload every page reaches every member - and holds nothing of the old.
  */
 async function joinGapRun({ label, fresh, seeded = false, reinstalls = 0, newPages }) {
-  const PORT = 3002
+  const PORT = lanePort(3002)
   // id: the server's identity now; name: its machine's name, which a reinstall keeps (reinstalled).
   const B = { id: 'home-server', host: '127.0.0.2' }, L = { id: 'laptop', host: '127.0.0.3' }, J = { id: 'workstation', host: '127.0.0.4' }
   const all = [B, L, J]
@@ -7181,7 +7265,7 @@ dns.lookup = function (host, opts, cb) {
     if (!joined) say(`  ${label}: ${joiner.id}'s page, key store changes in 3 s: ${await tab.evaluate("new Promise(r => { const seen = new Set(); const t = setInterval(() => seen.add(localStorage.getItem('clarity_server_keys')), 50); setTimeout(() => { clearInterval(t); r(seen.size) }, 3000) })")}`)
     if (!joined) say(`  ${label}: ${joiner.id}'s join of ${target.id} not seen on its page: focus ${await focusedOn(tab)}; dialogs ${await dialogText(tab)}; page ${await tab.evaluate("location.href + ' h1: ' + ((document.querySelector('h1') || {}).textContent || '-') + ' main: ' + (document.body.innerText || '').slice(0, 300).replace(/\s+/g, ' ')")}`)
     await clickNamed(tab, 'Done', { within: '[role=dialog]' })
-    await sleep(500)
+    await tab.quiet()
     await press(tab, 'Escape', 'Escape', 27)
     say(`  ${label}: ${joiner.id} joins ${target.id}: code ${code}; asked on ${approver.id}'s page ${!!asked}; ${joined}`)
     return !!(code && asked && joined)
@@ -7224,13 +7308,13 @@ dns.lookup = function (host, opts, cb) {
       clarity_server_keys: {
         [o1.id]: { addresses: [], refused: ['1x2y3z'] },                     // a refusal mark kept for good
         [o2.base]: { key_name: 'from an older build', key: stale },          // an old key for a member, under another of its addresses
-        'server-4': { key_name: 'gone', key: stale, addresses: ['http://server-4:3002'] },
-        'http://server-5:3002': { key_name: 'gone', key: stale }
+        'server-4': { key_name: 'gone', key: stale, addresses: [`http://server-4:${lanePort(3002)}`] },
+        [`http://server-5:${lanePort(3002)}`]: { key_name: 'gone', key: stale }
       },
-      clarity_fleet_address: { 'server-6': 'http://server-6:3002' },
+      clarity_fleet_address: { 'server-6': `http://server-6:${lanePort(3002)}` },
       clarity_fleet_hidden: ['server-7'],
       'clarity_server_cache_server-8': { projects: [] },
-      clarity_server_status: { 'http://server-8:3002': { status: 'offline', server_id: 'server-8' } },
+      clarity_server_status: { [`http://server-8:${lanePort(3002)}`]: { status: 'offline', server_id: 'server-8' } },
       clarity_record_copies: { [o1.id]: 1 }
     }
     await tab.evaluate(`(() => { const old = ${JSON.stringify(old)}; localStorage.removeItem('clarity_storage_version'); for (const [k, v] of Object.entries(old)) localStorage.setItem(k, JSON.stringify(v)) })()`)
@@ -7247,8 +7331,8 @@ dns.lookup = function (host, opts, cb) {
   const seededRun = async (tabs) => {
     for (const [i, s] of all.entries()) await seedOldProfile(tabs[i], s)
     await pairAll(tabs, 'long-lived profile:')
-    await sleep(3000)
-    const joined = (await join(tabs[0], B, J, tabs[2], J, tabs[2])) && (await sleep(3000), await join(tabs[1], L, J, tabs[0], B, tabs[2]))
+    await allQuiet(tabs)
+    const joined = (await join(tabs[0], B, J, tabs[2], J, tabs[2])) && (await allQuiet(tabs), await join(tabs[1], L, J, tabs[0], B, tabs[2]))
     const after = await everyPage(tabs, 60000)
     await holds(tabs, 'after the joins')
     for (const [k, r] of Object.entries(after.results)) say(`  ${label}: ${k}: ${JSON.stringify(r)}`)
@@ -7272,16 +7356,16 @@ dns.lookup = function (host, opts, cb) {
    */
   const reinstalledRun = async (tabs) => {
     await pairAll(tabs, 'reinstalled:')
-    await sleep(3000)
+    await allQuiet(tabs)
     let joined = true
     for (let k = 1; ; k++) {
-      joined = (await join(tabs[0], B, J, tabs[2], J, tabs[2])) && (await sleep(3000), await join(tabs[1], L, J, tabs[0], B, tabs[2])) && joined
+      joined = (await join(tabs[0], B, J, tabs[2], J, tabs[2])) && (await allQuiet(tabs), await join(tabs[1], L, J, tabs[0], B, tabs[2])) && joined
       await holds(tabs, `install ${k} joined (${all.map(s => s.id).join(', ')})`)
       if (k > reinstalls) break
       await stopOwned(procs())
       for (const s of all) { s.id = `${s.name}-${k + 1}`; await install(s) }
       await pairAll(tabs, `install ${k + 1}:`)
-      await sleep(3000)
+      await allQuiet(tabs)
     }
     const after = await everyPage(tabs, 90000)
     await holds(tabs, 'after the last joins')
@@ -7299,15 +7383,15 @@ dns.lookup = function (host, opts, cb) {
   if (seeded) return seededRun(lived)
   if (reinstalls) return reinstalledRun(lived)
   await pairAll(lived, 'lived:')
-  await sleep(3000)
-  const first = (await join(lived[0], B, J, lived[2], J, lived[2])) && (await sleep(3000), await join(lived[1], L, J, lived[0], B, lived[2]))
+  await allQuiet(lived)
+  const first = (await join(lived[0], B, J, lived[2], J, lived[2])) && (await allQuiet(lived), await join(lived[1], L, J, lived[0], B, lived[2]))
   const firstReach = await everyPage(lived, 45000)
   say(`  ${label}: the first joins: every page reaches every server: ${firstReach.ok}`)
   await leave(lived[1], L)
-  await sleep(3000)
+  await allQuiet(lived)
   await leave(lived[0], B)
-  // Every page asks every server at its next health check (30 s): what a leave does to what it holds.
-  await sleep(35000)
+  // Every page asks every server at its next health check (30 s), run now: what a leave does to what it holds.
+  await Promise.all(lived.map(t => t.later(30000)))
   await holds(lived, 'after the leaves')
 
   // THE JOINS AGAIN, by the pages that lived it - or by a new profile's, paired now.
@@ -7316,9 +7400,9 @@ dns.lookup = function (host, opts, cb) {
     for (const t of lived) t.close()
     tabs = await newPages.fresh()
     await pairAll(tabs, 'new profile:')
-    await sleep(3000)
+    await allQuiet(tabs)
   }
-  const again = (await join(tabs[0], B, J, tabs[2], J, tabs[2])) && (await sleep(3000), await join(tabs[1], L, J, tabs[0], B, tabs[2]))
+  const again = (await join(tabs[0], B, J, tabs[2], J, tabs[2])) && (await allQuiet(tabs), await join(tabs[1], L, J, tabs[0], B, tabs[2]))
   const after = await everyPage(tabs, 60000)
   await holds(tabs, 'after the joins again')
   for (const [k, r] of Object.entries(after.results)) say(`  ${label}: ${k}: ${JSON.stringify(r)}`)
@@ -7385,7 +7469,7 @@ async function joinGapCheck() {
  */
 async function wornBrowserCheck() {
   buildApp()
-  const NAME = 'dev-worn', PORT = 3002, IP = '127.0.0.2'
+  const NAME = 'dev-worn', PORT = lanePort(3002), IP = '127.0.0.2'
   const HOST = os.hostname().toLowerCase(), AT_NAME = `http://${HOST}:${PORT}`
   let n = 0
   const install = () => scratchServer(`server-${++n}`, PORT, { id: NAME, host: IP, profile: path.join(ROOT, 'wornbrowser-server-profile'), envLines: ['CLARITY_ACCESS=locked'],
@@ -7472,7 +7556,7 @@ async function wornBrowserCheck() {
  */
 async function updateInUseCheck() {
   buildApp()
-  const NAME = 'dev-inuse', PORT = 3002, HERE = `http://localhost:${PORT}`
+  const NAME = 'dev-inuse', PORT = lanePort(3002), HERE = `http://localhost:${PORT}`
   const swFile = path.join(REPO, 'frontend', 'dist', 'sw.js')
   const swA = fs.readFileSync(swFile, 'utf8')
   const verA = (/const VERSION = '([^']+)'/.exec(swA) || [])[1], verB = `${verA}-B`
@@ -7566,15 +7650,15 @@ async function pairAskCheck() {
   buildApp()
   const shim = fakeClaude()
   const NAME = 'dev-pairask'
-  const srv = await scratchServer('server', 3002, { id: NAME, profile: path.join(ROOT, 'pairask-profile'), envLines: ['CLARITY_ACCESS=locked'],
-    files: { 'access-3002.json': FRESH_ACCESS }, extraEnv: { CLAUDE_CMD_PATH: shim } })
+  const srv = await scratchServer('server', lanePort(3002), { id: NAME, profile: path.join(ROOT, 'pairask-profile'), envLines: ['CLARITY_ACCESS=locked'],
+    files: { [`access-${lanePort(3002)}.json`]: FRESH_ACCESS }, extraEnv: { CLAUDE_CMD_PATH: shim }, timers: true })
   const ip = machineIPv4()
   if (!ip) throw new Error('this machine has no network address for a second device')
-  const { key: agentKey } = await programKey(srv.env, 3002)
+  const { key: agentKey } = await programKey(srv.env, lanePort(3002))
   const auth = { Authorization: `Bearer ${agentKey}` }
-  const keys = () => accessKeys(srv.configDir, 3002).length
+  const keys = () => accessKeys(srv.configDir, lanePort(3002)).length
   // A second device's address: the machine's own, once the server lets other devices reach it.
-  const opened = await fetch('http://127.0.0.1:3002/api/security/listen', { method: 'PUT', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ listen: 'network' }) })
+  const opened = await fetch(`http://127.0.0.1:${lanePort(3002)}/api/security/listen`, { method: 'PUT', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ listen: 'network' }) })
 
   // A session for the editor (the fake CLI), started by a program with its own key.
   const agent = await socketClient({ auth: { token: agentKey } })
@@ -7589,16 +7673,16 @@ async function pairAskCheck() {
   const page = await startEdge()
   await page.send('Page.enable')
   await recordSpeech(page)
-  await pairOnLinkPage(page, linkIn(runTool('clarity-pair.mjs', ['--print', '--port', '3002'], srv.env).out))
+  await pairOnLinkPage(page, linkIn(runTool('clarity-pair.mjs', ['--print', '--port', String(lanePort(3002))], srv.env).out))
   await waitUntil(async () => /, connected/.test(await serverRowLabel(page, NAME) || ''), 30000)
-  await sleep(1500)
+  await page.ready()
   await page.evaluate(`(() => { const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && e.innerText && e.innerText.trim() === 'Crash Lab'); if (el) el.click() })()`)
   const EDITOR = "((document.querySelector('.project-view.session-visible') || document).querySelector('[contenteditable=true]'))"
   await waitUntil(() => page.evaluate(`!!${EDITOR}`), 15000)
   await page.evaluate(`${EDITOR}.focus()`)
   const TYPED = 'half a sentence'
   await page.send('Input.insertText', { text: TYPED })
-  await sleep(500)
+  await page.quiet()
   const editorState = (p) => p.evaluate(`JSON.stringify({ focused: document.activeElement === ${EDITOR}, text: (${EDITOR} || {}).innerText || '' })`).then(JSON.parse)
   const typedFirst = await editorState(page)
   const dialogName = (p) => p.evaluate("(() => { const d = [...document.querySelectorAll('[role=dialog]')].pop(); if (!d) return null; const t = (id) => (document.getElementById(id) || {}).textContent || ''; return JSON.stringify({ name: (d.getAttribute('aria-labelledby') || '').split(' ').map(t).join(' ').trim(), text: (d.getAttribute('aria-describedby') || '').split(' ').map(t).join(' ').trim() }) })()").then(v => v ? JSON.parse(v) : null)
@@ -7610,7 +7694,7 @@ async function pairAskCheck() {
   // 1. B asks; A approves.
   const b = await otherDevicePage('Pixel 8')
   const NEEDS = 'This server needs pairing'
-  const OTHER_DEVICE = 'http://127.0.0.2:3002/'   // not localhost: no pairing by itself, no "Use this browser"
+  const OTHER_DEVICE = `http://127.0.0.2:${lanePort(3002)}/`   // not localhost: no pairing by itself, no "Use this browser"
   await b.send('Page.navigate', { url: OTHER_DEVICE })
   await waitUntil(() => headingIs(b, NEEDS), 30000)
   const bStart = await waitUntil(async () => { const f = await focusedOn(b); return f === 'button: Ask to pair' ? f : null }, 10000) || await focusedOn(b)
@@ -7622,46 +7706,50 @@ async function pairAskCheck() {
   const aFocus = await waitUntil(async () => { const f = await focusedOn(page); return /^button: Deny$/.test(f) ? f : null }, 5000) || await focusedOn(page)
   const aEditorWhileOpen = await page.evaluate(`(${EDITOR} || {}).innerText || ''`)
   const saidOnOpen = (await saidOn(page)).slice(fromA)
-  const waiting = (await (await fetch('http://127.0.0.1:3002/api/auth/pair-requests', { headers: auth })).json()).requests || []
+  const waiting = (await (await fetch(`http://127.0.0.1:${lanePort(3002)}/api/auth/pair-requests`, { headers: auth })).json()).requests || []
   const selfApprove = await b.evaluate(`fetch('/api/auth/pair-requests/${waiting[0]?.request_id}/approve', { method: 'POST' }).then(r => r.status)`)
   const keysBefore = keys()
   await clickNamed(page, 'Approve', { within: '[role=dialog]' })
   const APPROVED = 'Approved Pixel 8.'
   await waitUntil(async () => (await heardTimes(page, APPROVED, fromA)) > 0, 10000)
   const bRow = await waitUntil(async () => { const r = await serverRowLabel(b, NAME); return /, connected/.test(r || '') ? r : null }, 30000)
-  await sleep(1500)
+  await allQuiet([page, b])
   const approved = { dialogs: await page.evaluate("document.querySelectorAll('[role=dialog]').length"), editor: await editorState(page), said: (await saidOn(page)).slice(fromA),
     bHeard: await heardTimes(b, `Paired with ${NAME}.`), keysAdded: keys() - keysBefore }
   say(`  1. B start focus ${bStart}; code "${bCode}" (${bCodeWords}); A dialog ${JSON.stringify(aDialog)}, focus ${aFocus}, editor while open "${aEditorWhileOpen}", said on open ${JSON.stringify(saidOnOpen)}; B approving itself: ${selfApprove}; approved ${JSON.stringify(approved)}; B row ${bRow}`)
 
-  // 2. D, at the machine's own address, asks and waits out the 5 minutes.
+  // 2. D, at the machine's own address, asks, and nobody answers for 5 minutes: the server's
+  // own timer is run now, once just before its time and once at it.
   const d = await otherDevicePage('Desk PC')
   await d.send('Page.navigate', { url: OTHER_DEVICE })
   await waitUntil(() => headingIs(d, NEEDS), 30000)
   await waitUntil(async () => (await focusedOn(d)) === 'button: Ask to pair', 10000)
   await clickNamed(d, 'Ask to pair')
   const dCode = await waitUntil(async () => ((await focusedOn(d)) === 'input: Your code' ? codeOn(d) : null), 10000)
-  const dAsked = Date.now()
   const aDialogD = await waitUntil(() => dialogName(page), 10000)
-  say(`  2. D asked, code "${dCode}"; A dialog ${JSON.stringify(aDialogD)}; waiting out 5 minutes`)
-  const aExpired = await waitUntil(async () => ((await focusedOn(page)) === 'button: Close' ? describedBy(page) : null), 6 * 60 * 1000)
-  const expiredAfter = Math.round((Date.now() - dAsked) / 1000)
+  say(`  2. D asked, code "${dCode}"; A dialog ${JSON.stringify(aDialogD)}`)
+  const dAsk = ((await (await fetch(`http://127.0.0.1:${lanePort(3002)}/api/auth/pair-requests`, { headers: auth })).json()).requests || [])[0]
+  const lasts = (Date.parse(dAsk?.expires_at) - Date.parse(dAsk?.asked_at)) / 1000
+  await serverLater(srv.proc, 280000)
+  const stillAsked = !!(await dialogName(page)) && (await focusedOn(page)) !== 'button: Close'
+  await serverLater(srv.proc, 300000)
+  const aExpired = await waitUntil(async () => ((await focusedOn(page)) === 'button: Close' ? describedBy(page) : null), 10000)
   const dExpired = await waitUntil(async () => ((await focusedOn(d)) === 'button: Ask to pair' ? describedBy(d) : null), 10000)
   await clickNamed(page, 'Close', { within: '[role=dialog]' })
   await waitUntil(async () => { if (await dialogName(b)) await clickNamed(b, 'Close', { within: '[role=dialog]' }); return !(await dialogName(b)) }, 10000)
   const afterClose = await editorState(page)
-  say(`  2. expired after ${expiredAfter}s: A "${aExpired}"; D "${dExpired}"; A's editor after Close ${JSON.stringify(afterClose)}`)
+  say(`  2. lasts ${lasts}s, still asked shortly before: ${stillAsked}; expired: A "${aExpired}"; D "${dExpired}"; A's editor after Close ${JSON.stringify(afterClose)}`)
 
   // 3. Two at once: D again, and C - another device, from this machine's network address.
   const cAsk = async () => {
-    const r = await fetch(`http://${ip}:3002/api/auth/pair-requests`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    const r = await fetch(`http://${ip}:${lanePort(3002)}/api/auth/pair-requests`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ device_id: 'spare-laptop-edge', device_name: 'Spare laptop' }) })
     return { status: r.status, body: await r.json().catch(() => null) }
   }
   await clickNamed(d, 'Ask to pair')
   await waitUntil(() => dialogName(page), 10000)
   const cAsked = await cAsk()
-  const cSocket = cAsked.body?.request_id ? io(`http://${ip}:3002/pair-request`, { transports: ['websocket'], forceNew: true, auth: { request_id: cAsked.body.request_id, request_secret: cAsked.body.request_secret } }) : null
+  const cSocket = cAsked.body?.request_id ? io(`http://${ip}:${lanePort(3002)}/pair-request`, { transports: ['websocket'], forceNew: true, auth: { request_id: cAsked.body.request_id, request_secret: cAsked.body.request_secret } }) : null
   const cDecided = cSocket ? new Promise(r => cSocket.on('pair-request-decided', r)) : Promise.resolve(null)
   const two = await waitUntil(async () => { const n = await dialogName(page); return /1 of 2/.test(n?.name || '') ? n : null }, 10000)
   const twoOnB = await waitUntil(async () => { const n = await dialogName(b); return /1 of 2/.test(n?.name || '') ? n : null }, 10000)
@@ -7673,7 +7761,7 @@ async function pairAskCheck() {
   await press(page, 'Escape', 'Escape', 27)
   const DENIED = 'Denied Spare laptop.'
   await waitUntil(async () => (await heardTimes(page, DENIED, fromA)) > 0, 10000)
-  await sleep(1500)
+  await allQuiet([page, b])
   const denied = { dialogs: await page.evaluate("document.querySelectorAll('[role=dialog]').length"), editor: await editorState(page), said: (await saidOn(page)).slice(fromA) }
   const cDenied = await Promise.race([cDecided, sleep(10000).then(() => null)])
   cSocket?.close()
@@ -7702,7 +7790,7 @@ async function pairAskCheck() {
     approvePairs: approved.dialogs === 0 && approved.keysAdded === 1 && approved.editor.focused && approved.editor.text.includes(TYPED),
     approvedSaidOnce: approved.said.length === 1 && approved.said[0] === APPROVED,
     requesterPaired: approved.bHeard === 1 && !!bRow,
-    expiry: aExpired === 'This request expired.' && dExpired === 'Your last request expired after 5 minutes.' && expiredAfter >= 295 && expiredAfter <= 330,
+    expiry: aExpired === 'This request expired.' && dExpired === 'Your last request expired after 5 minutes.' && lasts === 300 && stillAsked,
     oneOfTwo: two?.name === `Pairing request 1 of 2, for ${NAME}` && /^Desk PC, from /.test(two?.text || '') && !!twoOnB,
     nextOnDeny: second?.name === `Pairing request 2 of 2, for ${NAME}` && (second?.text || '').startsWith(`Spare laptop, from ${ip}, wants to pair.`) && /^button: Deny$/.test(secondFocus),
     decidedElsewhere: /^Desk PC was denied on .+\.$/.test(bElsewhere || ''),
@@ -7744,7 +7832,7 @@ async function c2cCheck() {
   const at = new Date().toISOString()
   const record = { key_id: 'k-c2charness', key_name: 'Harness', key_hash: 'sha256:' + createHash('sha256').update(`clarity-device-key:${KEY}`, 'utf8').digest('base64url'),
     key_kind: 'program', paired_how: 'command', paired_by: 'command', state: 'active', expires_at: null, created_at: at, removed_at: null }
-  const servers = { a: { id: 'c2c-a', port: 3002, projects: [['gardenapp', 'GardenApp'], ['photosorter', 'PhotoSorter']] }, b: { id: 'c2c-b', port: 3003, projects: [['recipebook', 'RecipeBook']] } }
+  const servers = { a: { id: 'c2c-a', port: lanePort(3002), projects: [['gardenapp', 'GardenApp'], ['photosorter', 'PhotoSorter']] }, b: { id: 'c2c-b', port: lanePort(3003), projects: [['recipebook', 'RecipeBook']] } }
   const shim = fakeClaude()
   const control = `"${path.join(REPO, 'bin', 'clarity-control.cmd')}"`
   // One group of the two, made as joins make it (identity step 2; setAccessFiles), each at 127.0.0.1.
@@ -7949,7 +8037,7 @@ async function c2cCheck() {
  */
 async function joinAskCheck() {
   buildApp()
-  const PORT = 3002
+  const PORT = lanePort(3002)
   const A = { id: 'ja-a', host: '127.0.0.2' }, D = { id: 'ja-d', host: '127.0.0.3' }, L = { id: 'ja-l', host: '127.0.0.4' }
   for (const s of [A, D, L]) { s.port = PORT; s.base = `http://${s.host}:${PORT}`; s.root = path.join(ROOT, `joinask-root-${s.id}`) }
   for (const s of [A, D, L]) { fs.rmSync(s.root, { recursive: true, force: true }); fs.mkdirSync(s.root, { recursive: true }); fs.writeFileSync(path.join(s.root, 'projects.json'), JSON.stringify({ version: '1.0', projects: [] })) }
@@ -8009,7 +8097,7 @@ async function joinAskCheck() {
   // 3. D's page: joined, focus on the sentence; its key works on A and on D.
   const JOINED = `Joined ${A.id}. The members are ${A.id} and ${D.id}, and this browser is paired with them.`
   const dJoined = await waitUntil(async () => { const f = await focusedOn(d); return f.includes('Joined') ? f : null }, 20000) || await focusedOn(d)
-  await sleep(2000)
+  await page.quiet()
   const whoOn = (p, s) => p.evaluate(`fetch('${s.base}/api/auth/whoami').then(r => r.json()).then(j => JSON.stringify(j)).catch(e => String(e))`).then(v => { try { return JSON.parse(v) } catch { return v } })
   const dOnA = await whoOn(d, A)
   const dOnD = await waitUntil(async () => { const w = await whoOn(d, D); return w?.ok ? w : null }, 20000) || await whoOn(d, D)
@@ -8086,7 +8174,7 @@ async function joinAskCheck() {
  */
 async function unlockedLinkCheck() {
   buildApp()
-  const PORT = 3002
+  const PORT = lanePort(3002)
   const A = { id: 'ul-a', host: '127.0.0.2' }, B = { id: 'ul-b', host: '127.0.0.3' }
   for (const s of [A, B]) {
     s.base = `http://${s.host}:${PORT}`; s.root = path.join(ROOT, `unlockedlink-root-${s.id}`)
@@ -8200,21 +8288,40 @@ async function installFresh({ name, port, extraEnv = {}, prepare = null, serverN
   return runInstaller({ base, install, profile, programData, stage, zip, name, port, extraEnv, serverName })
 }
 
+/**
+ * The server's packages, production only, as release.yml ships them: installed once
+ * for a lock file, then copied into every package made from it.
+ */
+function productionModules() {
+  const server = path.join(REPO, 'clarity-server')
+  const lock = createHash('sha256').update(process.version).update(fs.readFileSync(path.join(server, 'package.json'))).update(fs.readFileSync(path.join(server, 'package-lock.json'))).digest('hex').slice(0, 16)
+  const kept = path.join(BASE, 'production-modules', lock)
+  if (fs.existsSync(kept)) return path.join(kept, 'node_modules')
+  // Made beside its place and moved there whole, so a run that was stopped leaves no half of one.
+  const making = `${kept}-${process.pid}`
+  fs.mkdirSync(making, { recursive: true })
+  for (const f of ['package.json', 'package-lock.json']) fs.copyFileSync(path.join(server, f), path.join(making, f))
+  execFileSync(process.execPath, [path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js'), 'ci', '--omit=dev', '--no-audit', '--no-fund', '--prefer-offline', '--loglevel=error'], { cwd: making, windowsHide: true, stdio: 'ignore' })
+  fs.rmSync(path.join(making, 'node_modules', '.bin'), { recursive: true, force: true })
+  fs.renameSync(making, kept)
+  return path.join(kept, 'node_modules')
+}
+function copyFolder(from, to, ...options) {
+  try { execFileSync('robocopy', [from, to, '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/R:2', '/W:1', ...options], { windowsHide: true, stdio: 'ignore' }) }
+  catch (e) { if ((e.status ?? 16) >= 8) throw new Error(`robocopy ${from} failed (${e.status})`) }
+}
+
 /** This checkout as the release packages it (release.yml), built frontend included, zipped to `zip`. */
 function packageOfCheckout(stage, zip, { version = null } = {}) {
   fs.rmSync(stage, { recursive: true, force: true }); fs.rmSync(zip, { force: true })
-  for (const dir of ['clarity-server', 'frontend', 'shared', 'bin']) {
-    try { execFileSync('robocopy', [path.join(REPO, dir), path.join(stage, dir), '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/XD', 'node_modules', 'coverage', '.v0821-scratch', '.jest-cache', 'tests', 'dist-server', 'dist-pages'], { windowsHide: true, stdio: 'ignore' }) }
-    catch (e) { if ((e.status ?? 16) >= 8) throw new Error(`robocopy ${dir} failed (${e.status})`) }
-  }
+  for (const dir of ['clarity-server', 'frontend', 'shared', 'bin']) copyFolder(path.join(REPO, dir), path.join(stage, dir), '/XD', 'node_modules', 'coverage', '.v0821-scratch', '.jest-cache', 'tests', 'dist-server', 'dist-pages')
   fs.mkdirSync(path.join(stage, 'scripts'), { recursive: true })
   for (const f of ['install.ps1', 'start-servers.bat', 'setup-service.bat', 'package.json', 'package-lock.json', '.env.example', 'LICENSE', 'scripts/update-swap.ps1', 'scripts/update-agents.ps1', 'scripts/preflight-ports.ps1', 'scripts/setup-service.ps1', 'scripts/server-ports.ps1']) {
     if (fs.existsSync(path.join(REPO, f))) fs.copyFileSync(path.join(REPO, f), path.join(stage, f))
   }
   if (!fs.existsSync(path.join(stage, 'frontend', 'dist', 'index.html'))) throw new Error('the package has no frontend/dist')
-  // The server's own packages, production only, as release.yml ships them (an install runs no npm).
-  execFileSync(process.execPath, [path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js'), 'ci', '--omit=dev', '--no-audit', '--no-fund', '--prefer-offline', '--loglevel=error'], { cwd: path.join(stage, 'clarity-server'), windowsHide: true, stdio: 'pipe' })
-  fs.rmSync(path.join(stage, 'clarity-server', 'node_modules', '.bin'), { recursive: true, force: true })
+  // The server's own packages come with it: an install runs no npm.
+  copyFolder(productionModules(), path.join(stage, 'clarity-server', 'node_modules'), '/MT:8')
   if (version) {
     const pj = path.join(stage, 'clarity-server', 'package.json')
     fs.writeFileSync(pj, fs.readFileSync(pj, 'utf8').replace(/"version": "[^"]*"/, `"version": "${version}"`))
@@ -8256,16 +8363,16 @@ async function runInstaller({ base, install, profile, programData, stage, zip, n
 
 async function installFirstCheck() {
   buildApp()
-  const { out, pid, link, install, profile } = await installFresh({ name: 'install-first', port: 3002 })
+  const { out, pid, link, install, profile } = await installFresh({ name: 'install-first', port: lanePort(3002) })
 
   const envText = fs.existsSync(path.join(install, '.env')) ? fs.readFileSync(path.join(install, '.env'), 'utf8') : ''
-  const accessFile = path.join(profile, '.clarity-server', 'access-3002.json')
+  const accessFile = path.join(profile, '.clarity-server', `access-${lanePort(3002)}.json`)
   const accessBefore = fs.existsSync(accessFile) ? JSON.parse(fs.readFileSync(accessFile, 'utf8')) : null
-  const health = await fetch('http://127.0.0.1:3002/health').then(r => r.json()).catch(() => null)
-  const keyless = await fetch('http://127.0.0.1:3002/api/projects').then(r => r.status).catch(() => 0)
-  const listening = execFileSync('powershell.exe', ['-NoProfile', '-Command', "(Get-NetTCPConnection -LocalPort 3002 -State Listen -ErrorAction SilentlyContinue | ForEach-Object { $_.LocalAddress }) -join ','"], { encoding: 'utf8', windowsHide: true }).trim()
+  const health = await fetch(`http://127.0.0.1:${lanePort(3002)}/health`).then(r => r.json()).catch(() => null)
+  const keyless = await fetch(`http://127.0.0.1:${lanePort(3002)}/api/projects`).then(r => r.status).catch(() => 0)
+  const listening = execFileSync('powershell.exe', ['-NoProfile', '-Command', `(Get-NetTCPConnection -LocalPort ${lanePort(3002)} -State Listen -ErrorAction SilentlyContinue | ForEach-Object { $_.LocalAddress }) -join ','`], { encoding: 'utf8', windowsHide: true }).trim()
   const ip = machineIPv4()
-  const fromNetwork = ip ? await fetch(`http://${ip}:3002/health`, { signal: AbortSignal.timeout(3000) }).then(r => r.status).catch(() => 0) : 0
+  const fromNetwork = ip ? await fetch(`http://${ip}:${lanePort(3002)}/health`, { signal: AbortSignal.timeout(3000) }).then(r => r.status).catch(() => 0) : 0
   say(`  .env: ${JSON.stringify(envText.trim().split(/\r?\n/))}; access file: ${JSON.stringify(accessBefore && { keys: savedDevices(accessBefore).length, listen: accessBefore.listen })}; /health ${JSON.stringify(health)}; keyless /api/projects ${keyless}; listening on ${listening}; from ${ip}: ${fromNetwork}`)
 
   // The page opens on the printed link, already paired.
@@ -8294,8 +8401,8 @@ async function installFirstCheck() {
   const quietMissing = Object.keys(quietParts).filter(k => !quietParts[k])
   if (quietMissing.length) say(`  quiet run: missing or wrong: ${quietMissing.join(', ')}`)
   const checks = {
-    installedAndRunning: !!pid && health?.service === 'clarity-server' && out.includes('Clarity is installed and running at http://localhost:3002, open in your browser.'),
-    printsTheLink: /^Pairing link for http:\/\/localhost:3002, works once until .+: http:\/\/localhost:3002#pair=/m.test(out),
+    installedAndRunning: !!pid && health?.service === 'clarity-server' && out.includes(`Clarity is installed and running at http://localhost:${lanePort(3002)}, open in your browser.`),
+    printsTheLink: new RegExp(`^Pairing link for http://localhost:${lanePort(3002)}, works once until .+: http://localhost:${lanePort(3002)}#pair=`, 'm').test(out),
     locked: /^CLARITY_ACCESS=locked$/m.test(envText) && health?.locked === true && Object.keys(health || {}).sort().join() === LOCKED_HEALTH_KEYS && keyless === 401
       && accessBefore?.listen === 'this-computer',
     thisComputerOnly: listening.length > 0 && listening.split(',').every(a => a === '127.0.0.1') && fromNetwork === 0,
@@ -8342,7 +8449,7 @@ const VOICE_WATCH = `(() => {
 
 async function voiceFirstCheck() {
   buildApp()
-  const PORT = 3012
+  const PORT = lanePort(3012)
   const REPLY = 'The voice is ready.'
   const shim = fakeClaude()
 
@@ -8436,7 +8543,7 @@ async function voiceFirstCheck() {
   const sendAt = (await voice()).events.length
   if (editor) {
     await page.send('Input.insertText', { text: 'Say something.' })
-    await sleep(500)
+    await page.quiet()
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, modifiers: 2, text: '\r' })
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, modifiers: 2 })
   }
@@ -8490,24 +8597,22 @@ async function voiceTabCheck() {
   a.close()
   const page = await startEdge()
   await page.send('Page.enable')
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(2500)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   await page.evaluate("Object.keys(localStorage).filter(k => k.startsWith('voiceSettings-')).forEach(k => localStorage.removeItem(k))")
-  await page.send('Page.reload', {})
-  await sleep(10000)
+  await page.reload()
   await page.evaluate("(() => { const el = [...document.querySelectorAll('[role=treeitem]')].find(e => /(^|, )Crash Lab/.test(e.getAttribute('aria-label') || '')); if (el) el.click() })()")
-  await sleep(2500)
+  await page.ready()
   await page.evaluate("(() => { const b = [...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Open settings' || (b.innerText || '').trim() === 'Settings'); if (b) b.click() })()")
-  await sleep(2000)
+  await page.quiet()
   await page.evaluate("(() => { const t = [...document.querySelectorAll('[role=tab]')].find(t => /Voice/.test(t.textContent)); if (t) t.click() })()")
-  await sleep(1500)
+  await page.quiet()
   const state = () => page.evaluate("(() => { const s = document.querySelector('[aria-labelledby=voice-session-label]'); const m = document.querySelector('[aria-label=\"Voice output mode\"]'); return { session: s ? (s.value || s.textContent || '').trim() : null, mode: m ? (m.value || m.textContent || '').trim() : null } })()")
   const first = await state()
   say(`  rail on Crash Lab -> Voice tab: ${JSON.stringify(first)}`)
   // A screenshot of every tab, to compare their alignment (logs/voicetab/*.png).
   for (const t of ['Voice', 'Appearance', 'Projects', 'Devices', 'Servers', 'Security', 'About', 'Voice']) {
     await page.evaluate(`(() => { const x = [...document.querySelectorAll('[role=tab]')].find(e => e.textContent.includes(${JSON.stringify(t)})); if (x) x.click() })()`)
-    await sleep(1000)
+    await page.quiet()
     const shot = await page.send('Page.captureScreenshot', { format: 'png' })
     fs.writeFileSync(path.join(LOGS, `tab-${t.toLowerCase()}.png`), Buffer.from(shot.result.data, 'base64'))
   }
@@ -8516,17 +8621,17 @@ async function voiceTabCheck() {
   const optionsOf = (comboExpr) => page.evaluate(`(() => { const c = ${comboExpr}; const lb = c && document.getElementById(c.getAttribute('aria-controls')); return lb ? [...lb.querySelectorAll('[role=option]')].map(o => o.textContent.trim()) : [] })()`)
   const pickOption = async (comboExpr, text) => {
     await page.evaluate(`(() => { const c = ${comboExpr}; c.click() })()`)
-    await sleep(700)
+    await page.quiet()
     const picked = await page.evaluate(`(() => { const c = ${comboExpr}; const lb = c && document.getElementById(c.getAttribute('aria-controls')); const o = lb && [...lb.querySelectorAll('[role=option]')].find(o => o.textContent.trim() === ${JSON.stringify(text)}); if (o) { o.click(); return true } return false })()`)
-    await sleep(900)
+    await page.quiet()
     return picked
   }
   const MODE = "document.querySelector('[aria-label=\"Voice output mode\"]')"
   await page.evaluate(`(() => { const c = ${MODE}; c.click() })()`)
-  await sleep(700)
+  await page.quiet()
   const modeOptions = await optionsOf(MODE)
   await page.evaluate(`(() => { const c = ${MODE}; c.click() })()`)
-  await sleep(500)
+  await page.quiet()
   const silent = modeOptions.find(o => /silent|off|no voice/i.test(o)) || modeOptions[0]
   const changed = await pickOption(MODE, silent)
   const afterChange = await state()
@@ -8580,15 +8685,15 @@ async function modelSwitchCheck() {
   const { ok } = await startStack()
   const require2 = createRequire(path.join(REPO, 'frontend', 'package.json'))
   const { io } = require2('socket.io-client')
-  const u = io('http://localhost:3002/unified', { transports: ['websocket'] })
+  const u = io(`http://localhost:${lanePort(3002)}/unified`, { transports: ['websocket'] })
   const startedEvents = new Map()
   u.on('unified:session-started', e => startedEvents.set(e.session_id, e))
   await new Promise(r => u.on('connect', r))
   const uack = (ev, data, ms = 90000) => Promise.race([new Promise(r => u.emit(ev, data, r)), sleep(ms).then(() => ({ timeout: true }))])
-  const patch = (id, body) => fetch(`http://127.0.0.1:3002/api/projects/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json()).catch(e => ({ success: false, message: e.message }))
+  const patch = (id, body) => fetch(`http://127.0.0.1:${lanePort(3002)}/api/projects/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json()).catch(e => ({ success: false, message: e.message }))
   const plain = (m) => typeof m === 'string' ? m.replace(/\[[^\]]*\]$/, '') : m
 
-  const catalog = await fetch('http://127.0.0.1:3002/api/models').then(r => r.json()).catch(() => ({}))
+  const catalog = await fetch(`http://127.0.0.1:${lanePort(3002)}/api/models`).then(r => r.json()).catch(() => ({}))
   const summary = []
   let failed = 0, tested = 0
   for (const [type, id] of AGENTS) {
@@ -8649,7 +8754,7 @@ async function projectsTreeCheck() {
   if (!list.some(p => p.project_id === 'delete-lab')) list.push({ project_id: 'delete-lab', name: 'Delete Lab', relative_path: './delete-lab', bridge: 'direct' })
   fs.writeFileSync(projectsFile, JSON.stringify(cfg, null, 2))
   const { ok } = await startStack({ env: { CLAUDE_CMD_PATH: shim } })
-  const put = (id, lead) => fetch(`http://127.0.0.1:3002/api/projects/${id}/group`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ group_with: lead }) }).then(r => r.json())
+  const put = (id, lead) => fetch(`http://127.0.0.1:${lanePort(3002)}/api/projects/${id}/group`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ group_with: lead }) }).then(r => r.json())
   let pass = ok
   try {
     await put('locked-lab', 'crash-lab')
@@ -8662,18 +8767,17 @@ async function projectsTreeCheck() {
     await page.send('Page.enable')
     await page.send('Emulation.setFocusEmulationEnabled', { enabled: true })
     await page.send('Page.addScriptToEvaluateOnNewDocument', { source: "window.__said = []; new MutationObserver(ms => { for (const m of ms) { const t = m.target && (m.target.closest ? m.target : m.target.parentElement); const live = t && t.closest && t.closest('[aria-live]'); if (live && live.textContent.trim()) window.__said.push(live.textContent.trim().slice(-200)) } }).observe(document, { subtree: true, childList: true, characterData: true })" })
-    await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-    await sleep(10000)
+    await page.open(`http://localhost:${lanePort(5174)}/`)
     await page.evaluate("(() => { const b = [...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Open settings' || (b.innerText || '').trim() === 'Settings'); if (b) b.click() })()")
-    await sleep(2000)
+    await page.quiet()
     await page.evaluate("(() => { const t = [...document.querySelectorAll('[role=tab]')].find(t => /Projects/.test(t.textContent)); if (t) t.click() })()")
-    await sleep(2000)
+    await page.quiet()
     const rows = () => page.evaluate("JSON.stringify([...document.querySelectorAll('[role=treegrid] [role=row]')].map(r => ({ level: r.getAttribute('aria-level'), expanded: r.getAttribute('aria-expanded'), label: (r.getAttribute('aria-label') || '').slice(0, 150) })))")
     const where = () => page.evaluate("(() => { const a = document.activeElement; if (!a) return 'none'; const row = a.closest('[role=row]'); return (a.getAttribute('role') || a.tagName) + (a.getAttribute('aria-expanded') ? ' [' + (a.getAttribute('aria-expanded') === 'true' ? 'open' : 'closed') + ']' : '') + ': ' + ((a.getAttribute('aria-label') || a.textContent || '').trim().slice(0, 60)) + (row && row !== a ? ' [in row level ' + row.getAttribute('aria-level') + ']' : '') })()")
     const key = async (k, code, vk, mods = 0) => {
       await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, windowsVirtualKeyCode: vk, modifiers: mods, ...(k === 'Enter' ? { text: '\r' } : {}) })
       await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk, modifiers: mods })
-      await sleep(350)
+      await page.quiet()
     }
     const top = JSON.parse(await rows())
     say(`  tree rows (closed): ${top.length}`)
@@ -8694,17 +8798,17 @@ async function projectsTreeCheck() {
     fs.writeFileSync(path.join(LOGS, 'projects-tree.png'), Buffer.from(shot2.result.data, 'base64'))
     // Delete Delete Lab through the tree and the confirm dialog.
     await page.evaluate("(() => { const b = [...document.querySelectorAll('[role=treegrid] button')].find(b => b.getAttribute('aria-label') === 'Delete Delete Lab'); if (b) b.click() })()")
-    await sleep(1500)
+    await page.quiet()
     const dialog = await page.evaluate("(() => { const d = document.querySelector('[role=dialog], [role=alertdialog]'); return d ? d.innerText.replace(/\\s+/g, ' ').slice(0, 160) : null })()")
     say(`  Delete on Delete Lab -> dialog: ${JSON.stringify(dialog)}`)
     await page.evaluate("(() => { const i = document.querySelector('[role=dialog] input, [role=alertdialog] input'); if (i) i.focus() })()")
     await page.send('Input.insertText', { text: 'delete' })
-    await sleep(400)
+    await page.quiet()
     await page.evaluate("(() => { const d = document.querySelector('[role=dialog], [role=alertdialog]'); const b = d && [...d.querySelectorAll('button')].find(b => /^Delete$/.test(b.textContent.trim())); if (b) b.click() })()")
-    await sleep(5000)
+    await page.quiet()
     const said = JSON.parse(await page.evaluate('JSON.stringify(window.__said)')).filter(t => /Delete Lab|deleted/i.test(t)).slice(-2)
     await page.evaluate("(() => { const d = document.querySelector('[role=dialog], [role=alertdialog]'); const b = d && [...d.querySelectorAll('button')].find(b => /Close/.test(b.textContent)); if (b) b.click() })()")
-    await sleep(2500)
+    await page.quiet()
     const after = JSON.parse(await rows())
     const goneFromTree = !after.some(r => /^Delete Lab/.test(r.label))
     const goneFromDisk = !fs.existsSync(path.join(ROOT, 'delete-lab'))
@@ -8741,8 +8845,7 @@ async function shotsCheck() {
   const page = await startEdge()
   await page.send('Page.enable')
   await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(10000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   const shot = async (name) => {
     await sleep(900)
     const s = await page.send('Page.captureScreenshot', { format: 'png' })
@@ -8750,26 +8853,26 @@ async function shotsCheck() {
   }
   const click = (expr) => page.evaluate(`(() => { const e = ${expr}; if (e) { e.click(); return true } return false })()`)
   await click("[...document.querySelectorAll('[role=treeitem]')].find(e => /(^|, )Crash Lab/.test(e.getAttribute('aria-label') || ''))")
-  await sleep(2500)
+  await page.quiet()
   await shot('session')
   // The voice settings panel, from the session's menu.
   await page.evaluate("(() => { const r = [...document.querySelectorAll('[role=treeitem]')].find(e => /(^|, )Crash Lab/.test(e.getAttribute('aria-label') || '')); r.focus(); const b = r.getBoundingClientRect(); r.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 20, clientY: b.top + 5 })) })()")
-  await sleep(800)
+  await page.quiet()
   if (await click("[...document.querySelectorAll('[role=menuitem]')].find(i => /Voice settings/i.test(i.textContent))")) await shot('voice-panel')
   await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
   await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
-  await sleep(1000)
+  await page.quiet()
   // The delete dialog (Cancel), from the session's menu.
   await page.evaluate("(() => { const r = [...document.querySelectorAll('[role=treeitem]')].find(e => /(^|, )Locked Bad/.test(e.getAttribute('aria-label') || '')); r.focus(); const b = r.getBoundingClientRect(); r.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 20, clientY: b.top + 5 })) })()")
-  await sleep(800)
+  await page.quiet()
   if (await click("[...document.querySelectorAll('[role=menuitem]')].find(i => /^Delete/i.test(i.textContent.trim()))")) {
     await shot('delete-dialog')
     await click("[...document.querySelectorAll('[role=dialog] button, [role=alertdialog] button')].find(b => /Cancel/.test(b.textContent))")
-    await sleep(800)
+    await page.quiet()
   }
   // Each Settings tab.
   await click("[...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Open settings' || (b.innerText || '').trim() === 'Settings')")
-  await sleep(2000)
+  await page.quiet()
   for (const t of ['Appearance', 'Projects', 'Devices', 'Servers', 'Security', 'Voice', 'About']) {
     await click(`[...document.querySelectorAll('[role=tab]')].find(e => e.textContent.includes(${JSON.stringify(t)}))`)
     await shot(`settings-${t.toLowerCase()}`)
@@ -8814,8 +8917,7 @@ async function readmeShotsCheck() {
   const page = await startEdge()
   await page.send('Page.enable')
   await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(8000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   const shots = []
   const shot = async (name) => {
     await sleep(1200)
@@ -8830,11 +8932,11 @@ async function readmeShotsCheck() {
     await sleep(7000)
     // This checkout's version is behind the published one, so an update is offered: not part of the picture.
     await click("document.querySelector('button[aria-label=\"Dismiss update notification\"]')")
-    await sleep(500)
+    await page.quiet()
   }
   const openChat = async () => {
     await click("[...document.querySelectorAll('[role=treeitem]')].find(e => /(^|, )Recipe Site/.test(e.getAttribute('aria-label') || ''))")
-    await sleep(2500)
+    await page.quiet()
   }
   await appearance({ theme: 'clarity', mode: 'dark', font: 'segoe', size: '100', reading: '100' })
   await openChat()
@@ -8850,7 +8952,7 @@ async function readmeShotsCheck() {
   await shot('ember-large-text')
   await appearance({ theme: 'clarity', mode: 'dark', font: 'segoe', size: '100', reading: '100' })
   await click("[...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Open settings' || (b.innerText || '').trim() === 'Settings')")
-  await sleep(2000)
+  await page.quiet()
   await click("[...document.querySelectorAll('[role=tab]')].find(e => e.textContent.includes('Appearance'))")
   await shot('settings-appearance')
   page.close()
@@ -8899,8 +9001,7 @@ async function readmeZoomCheck() {
     await page.send('Emulation.setDeviceMetricsOverride', { width: Math.round(W / z), height: Math.round(H / z), deviceScaleFactor: z, mobile: false })
   }
   await zoom(1)
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(8000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   await page.evaluate(`(() => { localStorage.setItem('clarity_appearance', JSON.stringify({ theme: 'clarity', mode: 'dark', font: 'segoe', size: '100', reading: '100' })); return true })()`)
   await page.send('Page.reload')
   await sleep(7000)
@@ -8908,11 +9009,11 @@ async function readmeZoomCheck() {
   // This checkout's version is behind the published one, so an update is offered: not part of the picture.
   await click("document.querySelector('button[aria-label=\"Dismiss update notification\"]')")
   await click("[...document.querySelectorAll('[role=treeitem]')].find(e => /(^|, )Recipe Site/.test(e.getAttribute('aria-label') || ''))")
-  await sleep(2500)
+  await page.quiet()
   const key = async (k, code, vk) => {
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, windowsVirtualKeyCode: vk })
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk })
-    await sleep(900)
+    await page.quiet()
   }
   const dir = path.join(LOGS, 'readme-zoom-frames')
   fs.rmSync(dir, { recursive: true, force: true })
@@ -8987,50 +9088,49 @@ async function railSearchMenuCheck() {
   const page = await startEdge()
   await page.send('Page.enable')
   await page.send('Emulation.setFocusEmulationEnabled', { enabled: true })
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(10000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   const key = async (k, code, vk, mods = 0, text) => {
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, windowsVirtualKeyCode: vk, modifiers: mods, ...(text ? { text } : {}) })
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk, modifiers: mods })
-    await sleep(400)
+    await page.quiet()
   }
   const menu = () => page.evaluate("(() => { const m = document.querySelector('[role=menu]'); return m ? [...m.querySelectorAll('[role=menuitem]')].map(i => i.textContent.trim()).slice(0, 4).join(' | ') : null })()")
   const active = () => page.evaluate("(() => { const a = document.activeElement; return a ? (a.getAttribute('aria-label') || a.getAttribute('role') || a.tagName).slice(0, 60) : 'none' })()")
   // Into the rail, then type to filter.
   await page.evaluate("(() => { const r = [...document.querySelectorAll('[role=treeitem]')].find(e => /(^|, )Codex Lab/.test(e.getAttribute('aria-label') || '')); r.focus() })()")
-  await sleep(300)
+  await page.quiet()
   await key('l', 'KeyL', 76, 0, 'l')
   await key('a', 'KeyA', 65, 0, 'a')
   await key('b', 'KeyB', 66, 0, 'b')
-  await sleep(400)
+  await page.quiet()
   const filtered = await page.evaluate("[...document.querySelectorAll('[role=treeitem]')].map(e => (e.getAttribute('aria-label') || '').replace(/^(Error: [^.]*[.] )?((Ready|Working|Unread|Compacting|Offline|Error|Connecting, getting messages|Connecting|Disconnected, session running), )?/, '').split(',')[0]).join(' | ')")
   await key('ArrowDown', 'ArrowDown', 40)
   await key('ArrowDown', 'ArrowDown', 40)
   const highlighted = await page.evaluate("(() => { const i = document.querySelector('[role=combobox]'); const id = i && i.getAttribute('aria-activedescendant'); const e = id && document.getElementById(id); return e ? (e.getAttribute('aria-label') || '').replace(/^(Error: [^.]*[.] )?((Ready|Working|Unread|Compacting|Offline|Error|Connecting, getting messages|Connecting|Disconnected, session running), )?/, '').split(',')[0] : null })()")
   say(`  filter "lab": ${filtered}; highlighted after Down Down: ${highlighted}; focus on ${await active()}`)
   await key('F10', 'F10', 121, 8)
-  await sleep(800)
+  await page.quiet()
   const kbMenu = await menu()
   const kbTarget = await page.evaluate("(() => { const m = document.querySelector('[role=menu]'); return m ? (m.getAttribute('aria-label') || '') : null })()")
   say(`  Shift+F10 -> menu: ${JSON.stringify(kbMenu)} (labelled ${JSON.stringify(kbTarget)}); focus on ${await active()}`)
   const kbFilterOpen = await page.evaluate("(() => { const i = document.querySelector('[role=combobox]'); return i ? i.value : null })()")
   await key('Escape', 'Escape', 27)
-  await sleep(800)
+  await page.quiet()
   const kbBack = await active()
   const kbFilterAfter = await page.evaluate("(() => { const i = document.querySelector('[role=combobox]'); return i ? i.value : null })()")
   say(`  while open the filter is ${JSON.stringify(kbFilterOpen)}; Escape -> menu: ${JSON.stringify(await menu())}; focus on ${kbBack}; filter ${JSON.stringify(kbFilterAfter)}`)
   // Mouse: filter again, right-click a filtered item, Escape, watch for 2.5 s.
   await page.evaluate("(() => { const r = [...document.querySelectorAll('[role=treeitem]')].find(e => /(^|, )Codex Lab/.test(e.getAttribute('aria-label') || '')); r && r.focus() })()")
-  await sleep(300)
+  await page.quiet()
   if (!(await page.evaluate("!!document.querySelector('[role=combobox]')"))) { await key('l', 'KeyL', 76, 0, 'l'); await key('a', 'KeyA', 65, 0, 'a'); await key('b', 'KeyB', 66, 0, 'b') }
-  await sleep(400)
+  await page.quiet()
   const box = await page.evaluate("(() => { const r = [...document.querySelectorAll('[role=treeitem]')].find(e => /(^|, )Grok Lab/.test(e.getAttribute('aria-label') || '')); if (!r) return null; const b = r.getBoundingClientRect(); return { x: b.left + 30, y: b.top + 10 } })()")
   let mouseMenu = null, reopened = 0, mouseFor = null, filterAfter = null, mouseBack = null
   if (box) {
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x, y: box.y })
     await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: box.x, y: box.y, button: 'right', clickCount: 1 })
     await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: box.x, y: box.y, button: 'right', clickCount: 1 })
-    await sleep(900)
+    await page.quiet()
     mouseMenu = await menu()
     mouseFor = await page.evaluate("(() => { const m = document.querySelector('[role=menu]'); return m ? m.getAttribute('aria-label') : null })()")
     filterAfter = await page.evaluate("(() => { const i = document.querySelector('[role=combobox]'); return i ? 'still filtered (' + i.value + ')' : 'filter gone' })()")
@@ -9064,20 +9164,20 @@ async function railSearchMenuCheck() {
     const filter = state !== 'plain'
     if (filter && !(await filterOn())) {
       await page.evaluate("(() => { const r = [...document.querySelectorAll('[role=treeitem]')].find(e => /(^|, )Codex Lab/.test(e.getAttribute('aria-label') || '')); r && r.focus() })()")
-      await sleep(300)
+      await page.quiet()
       await key('l', 'KeyL', 76, 0, 'l'); await key('a', 'KeyA', 65, 0, 'a'); await key('b', 'KeyB', 66, 0, 'b')
     }
     if (state === 'filtered, focus in the list') await key('Tab', 'Tab', 9)
     if (!filter && await filterOn()) await key('Escape', 'Escape', 27)
-    await sleep(400)
+    await page.quiet()
     const stateNow = `filter ${await filterOn() ? 'on' : 'off'}, focus on ${await active()}`
     let p = await rowAt('/(^|, )Grok Lab/')
     if (!p) { variants.push(`${state}: no Grok Lab row`); continue }
-    await rclick(p.x, p.y); await sleep(900)
+    await rclick(p.x, p.y); await page.quiet()
     const opened1 = await menu()
     await lclick(900, 450); const afterAway = await watch()
     p = await rowAt('/(^|, )Grok Lab/')
-    if (p) { await rclick(p.x, p.y); await sleep(700); await rclick(p.x, p.y); await sleep(700) }
+    if (p) { await rclick(p.x, p.y); await page.quiet(); await rclick(p.x, p.y); await page.quiet() }
     const menusNow = await page.evaluate("document.querySelectorAll('[role=menu]').length")
     const focusNow = await active()
     const inMenu = await page.evaluate("!!(document.activeElement && document.activeElement.closest('[role=menu]'))")
@@ -9117,7 +9217,7 @@ async function msgMouseProbe() {
   await page.send('Log.enable')
   await page.send('Emulation.setFocusEmulationEnabled', { enabled: true })
   await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
-  try { await page.send('Browser.grantPermissions', { origin: 'http://localhost:5174', permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] }) } catch { /* the copy steps will say so */ }
+  try { await page.send('Browser.grantPermissions', { origin: `http://localhost:${lanePort(5174)}`, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] }) } catch { /* the copy steps will say so */ }
   // What the browser says about focus inside a hidden block - the reason `inert` existed.
   const consoleNotes = []
   page.listen((m) => { if (m.method === 'Log.entryAdded') consoleNotes.push(m.params.entry.text || ''); if (m.method === 'Runtime.consoleAPICalled') consoleNotes.push((m.params.args || []).map(x => x.value || '').join(' ')) })
@@ -9126,11 +9226,10 @@ async function msgMouseProbe() {
     document.addEventListener('contextmenu', e => window.__ctx.push({ prevented: e.defaultPrevented, target: (e.target.tagName || '?') + (e.target.closest && e.target.closest('a') ? '(link)' : '') }), false);
     for (const t of ['click', 'contextmenu']) document.addEventListener(t, e => { const el = e.target; window.__ev.push({ t, target: (el.tagName || '?') + (el.closest && el.closest('a') ? '(in link)' : '') + (el.closest && el.closest('[role=option]') ? ' in option' : ''), prevented: e.defaultPrevented }) }, true);
   ` })
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(10000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   await page.evaluate("(() => { const el = [...document.querySelectorAll('[role=treeitem]')].find(e => /(^|, )Crash Lab/.test(e.getAttribute('aria-label') || '')); if (el) el.click() })()")
-  await sleep(3500)
-  const targetsNow = async () => (await (await fetch('http://127.0.0.1:9333/json/list')).json()).filter(t => t.type === 'page').map(t => t.url)
+  await page.ready()
+  const targetsNow = async () => (await (await fetch(`http://127.0.0.1:${lanePort(9333)}/json/list`)).json()).filter(t => t.type === 'page').map(t => t.url)
   const info = await page.evaluate(`(() => {
     const v = document.querySelector('.project-view.session-visible')
     const link = v.querySelector('.markdown-content a')
@@ -9161,7 +9260,7 @@ async function msgMouseProbe() {
   // Focusing the list compacts the prompt box (existing behaviour), which moves the
   // rows: settle that first, then measure where the text and the link are.
   await page.evaluate("document.querySelector('.project-view.session-visible [role=listbox]').focus()")
-  await sleep(1500)
+  await page.quiet()
   { const m = await page.evaluate(`(() => { const v = document.querySelector('.project-view.session-visible'); const link = v.querySelector('.markdown-content a'); const lr = link.getBoundingClientRect(); const row = link.closest('[role=option]'); const tx = row.querySelector('.markdown-content p'); const tr = tx.getBoundingClientRect(); return { link: { x: lr.left + lr.width / 2, y: lr.top + lr.height / 2 }, text: { x1: tr.left + 4, x2: tr.right - 4, y: tr.top + tr.height - 8 } } })()`)
     info.link = m.link; info.text = m.text }
   // 2. A drag selects text, and Ctrl+C copies exactly the selection.
@@ -9175,7 +9274,7 @@ async function msgMouseProbe() {
   await page.evaluate("navigator.clipboard.writeText('(before)')")
   await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'c', code: 'KeyC', windowsVirtualKeyCode: 67, modifiers: 2, commands: ['copy'] })
   await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'c', code: 'KeyC', windowsVirtualKeyCode: 67, modifiers: 2 })
-  await sleep(500)
+  await page.quiet()
   const copiedSelection = String(await page.evaluate("navigator.clipboard.readText().catch(e => 'read failed')"))
   say(`  drag across the text -> selected ${JSON.stringify(afterDrag.selection.slice(0, 50))}; Ctrl+C copied ${JSON.stringify(copiedSelection.slice(0, 50))}`)
 
@@ -9186,17 +9285,17 @@ async function msgMouseProbe() {
   const opened = (await targetsNow()).filter(u => !before.includes(u))
   const afterLink = await state()
   say(`  click on the link -> opened ${JSON.stringify(opened)}; ${JSON.stringify(afterLink)}`)
-  for (const u of await (await fetch('http://127.0.0.1:9333/json/list')).json()) if (/example\.com/.test(u.url)) await fetch(`http://127.0.0.1:9333/json/close/${u.id}`).catch(() => {})
+  for (const u of await (await fetch(`http://127.0.0.1:${lanePort(9333)}/json/list`)).json()) if (/example\.com/.test(u.url)) await fetch(`http://127.0.0.1:${lanePort(9333)}/json/close/${u.id}`).catch(() => {})
   // The page behind is still the app's.
   await page.send('Page.bringToFront').catch(() => {})
 
   // 3. With nothing selected, Ctrl+C still copies the whole active message.
   await page.evaluate("window.getSelection().removeAllRanges(); document.querySelector('.project-view.session-visible [role=listbox]').focus()")
-  await sleep(300)
+  await page.quiet()
   await page.evaluate("navigator.clipboard.writeText('(before)')")
   await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'c', code: 'KeyC', windowsVirtualKeyCode: 67, modifiers: 2 })
   await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'c', code: 'KeyC', windowsVirtualKeyCode: 67, modifiers: 2 })
-  await sleep(500)
+  await page.quiet()
   const copiedMessage = String(await page.evaluate("navigator.clipboard.readText().catch(e => 'read failed')"))
   say(`  Ctrl+C with nothing selected -> ${JSON.stringify(copiedMessage.slice(0, 60))}`)
 
@@ -9224,13 +9323,13 @@ async function msgMouseProbe() {
   const key = async (k, code, vk, mods = 0, text) => {
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, windowsVirtualKeyCode: vk, modifiers: mods, ...(text ? { text } : {}) })
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk, modifiers: mods })
-    await sleep(500)
+    await page.quiet()
   }
   const measure = () => page.evaluate(`(() => { const v = document.querySelector('.project-view.session-visible'); const link = v.querySelector('.markdown-content a'); const lr = link.getBoundingClientRect(); const row = link.closest('[role=option]'); const p = row.querySelector('.markdown-content p'); const pr = p.getBoundingClientRect(); return { link: { x: lr.left + lr.width / 2, y: lr.top + lr.height / 2 }, plain: { x: pr.right - 30, y: pr.top + 8 }, selectAt: { x1: pr.left + 30, y: pr.top + pr.height - 8 }, rowId: row.id } })()`)
   const rclick = async (x, y) => { await mouse('mouseMoved', x, y); await mouse('mousePressed', x, y, 'right'); await mouse('mouseReleased', x, y, 'right'); await sleep(700) }
   const closeMenu = async () => { await key('Escape', 'Escape', 27) }
   await page.evaluate("window.getSelection().removeAllRanges(); window.__ctx = []; document.querySelector('.project-view.session-visible [role=listbox]').focus()")
-  await sleep(1200)
+  await page.quiet()
   let m = await measure()
   // a. On a link: the browser's menu - not ours.
   await rclick(m.link.x, m.link.y)
@@ -9264,29 +9363,29 @@ async function msgMouseProbe() {
   // f. Copy message: the message text is on the clipboard, focus is back on the list.
   await page.evaluate("navigator.clipboard.writeText('(before)')")
   await page.evaluate("[...document.querySelectorAll('[role=menuitem]')].find(i => /Copy message/.test(i.textContent)).click()")
-  await sleep(700)
+  await page.quiet()
   const copied = String(await page.evaluate("navigator.clipboard.readText().catch(e => 'read failed')"))
   const afterCopy = { app: await menuInfo(), state: await listState() }
   say(`  Copy message -> clipboard ${JSON.stringify(copied.slice(0, 40))}; ${JSON.stringify(afterCopy)}`)
   // g. Paste into the prompt box: the text arrives, focus is in the prompt box.
   await key('F10', 'F10', 121, 8)
   await page.evaluate("[...document.querySelectorAll('[role=menuitem]')].find(i => /Paste into the prompt box/.test(i.textContent)).click()")
-  await sleep(900)
+  await page.quiet()
   const afterPaste = await listState()
   say(`  Paste into the prompt box -> ${JSON.stringify(afterPaste)}`)
   // h. Expand on an expandable row; i. Read in document mode.
   await page.evaluate("document.querySelector('.project-view.session-visible [role=listbox]').focus()")
-  await sleep(600)
+  await page.quiet()
   const row2 = await page.evaluate("(() => { const v = document.querySelector('.project-view.session-visible'); const r = [...v.querySelectorAll('[role=option]')].find(o => (o.getAttribute('aria-label') || '').includes('Default (Claude Code')); r.scrollIntoView({ block: 'center' }); const b = r.getBoundingClientRect(); return { id: r.id, x: b.left + 160, y: b.top + 14 } })()")
   await rclick(row2.x, row2.y)
   const expandMenu = await menuInfo()
   await page.evaluate("[...document.querySelectorAll('[role=menuitem]')].find(i => /^Expand$/.test(i.textContent.trim())).click()")
-  await sleep(700)
+  await page.quiet()
   const expandedNow = await page.evaluate(`document.getElementById(${JSON.stringify(row2.id)}).getAttribute('aria-expanded')`)
   say(`  Expand (on an expandable row) -> menu items ${JSON.stringify(expandMenu && expandMenu.items)}; aria-expanded ${expandedNow}`)
   await key('F10', 'F10', 121, 8)
   await page.evaluate("[...document.querySelectorAll('[role=menuitem]')].find(i => /Read in document mode/.test(i.textContent)).click()")
-  await sleep(900)
+  await page.quiet()
   const inDoc = await listState()
   await key('Escape', 'Escape', 27)
   const outDoc = await listState()
@@ -9300,24 +9399,24 @@ async function msgMouseProbe() {
   for (const how of ['Enter', 'Ctrl+Enter']) {
     await listFocus(); await sleep(1200)
     await key('Home', 'Home', 36)
-    await sleep(500)
+    await page.quiet()
     if (how === 'Enter') await key('Enter', 'Enter', 13)
-    else { await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, modifiers: 2 }); await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, modifiers: 2 }); await sleep(700) }
+    else { await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, modifiers: 2 }); await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, modifiers: 2 }); await page.quiet() }
     docs[how] = await docState()
     await key('Escape', 'Escape', 27)
   }
   say(`  inside a message: Enter -> ${JSON.stringify(docs['Enter'])}; Ctrl+Enter -> ${JSON.stringify(docs['Ctrl+Enter'])}`)
   // Go inside once more and use the mouse there.
   await listFocus(); await sleep(1200)
-  await key('Home', 'Home', 36); await sleep(500)
-  await key('Enter', 'Enter', 13); await sleep(700)
+  await key('Home', 'Home', 36); await page.quiet()
+  await key('Enter', 'Enter', 13); await page.quiet()
   const g = await docGeometry()
   const dBefore = await page.evaluate("Object.keys(window).length && !!document.querySelector('[role=document]')")
   const targetsBefore = await targetsNow()
   if (g && g.link) { await mouse('mouseMoved', g.link.x, g.link.y); await mouse('mousePressed', g.link.x, g.link.y); await mouse('mouseReleased', g.link.x, g.link.y) }
   await sleep(1500)
   const docOpened = (await targetsNow()).filter(u => !targetsBefore.includes(u))
-  for (const u of await (await fetch('http://127.0.0.1:9333/json/list')).json()) if (/example\.com/.test(u.url)) await fetch(`http://127.0.0.1:9333/json/close/${u.id}`).catch(() => {})
+  for (const u of await (await fetch(`http://127.0.0.1:${lanePort(9333)}/json/list`)).json()) if (/example\.com/.test(u.url)) await fetch(`http://127.0.0.1:${lanePort(9333)}/json/close/${u.id}`).catch(() => {})
   await page.send('Page.bringToFront').catch(() => {})
   const docAfterLink = await docState()
   say(`  inside: click on the link -> opened ${JSON.stringify(docOpened)}; ${JSON.stringify(docAfterLink)}`)
@@ -9333,7 +9432,7 @@ async function msgMouseProbe() {
     await page.evaluate("navigator.clipboard.writeText('(before)')")
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'c', code: 'KeyC', windowsVirtualKeyCode: 67, modifiers: 2, commands: ['copy'] })
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'c', code: 'KeyC', windowsVirtualKeyCode: 67, modifiers: 2 })
-    await sleep(500)
+    await page.quiet()
     docCopied = String(await page.evaluate("navigator.clipboard.readText().catch(e => 'read failed')"))
   }
   // KNOWN GAP (2026-11-07): a CDP drag inside the open message leaves the selection empty (selectstart fires, the selection stays collapsed). Reported, not a check, until a real-browser look says whether it is the harness or the page.
@@ -9442,15 +9541,14 @@ async function msgKeysCheck() {
   const page = await startEdge()
   await page.send('Page.enable')
   await page.send('Emulation.setFocusEmulationEnabled', { enabled: true })
-  try { await page.send('Browser.grantPermissions', { origin: 'http://localhost:5174', permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] }) } catch { /* the clipboard steps will say so */ }
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(10000)
+  try { await page.send('Browser.grantPermissions', { origin: `http://localhost:${lanePort(5174)}`, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] }) } catch { /* the clipboard steps will say so */ }
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   await page.evaluate("(() => { const el = [...document.querySelectorAll('[role=treeitem]')].find(e => /(^|, )Crash Lab/.test(e.getAttribute('aria-label') || '')); if (el) el.click() })()")
-  await sleep(3500)
+  await page.ready()
   const key = async (k, code, vk, mods = 0, text) => {
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, windowsVirtualKeyCode: vk, modifiers: mods, ...(text ? { text } : {}) })
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk, modifiers: mods })
-    await sleep(500)
+    await page.quiet()
   }
   const snap = () => page.evaluate(`(() => {
     const v = document.querySelector('.project-view.session-visible')
@@ -9466,7 +9564,7 @@ async function msgKeysCheck() {
   const trail = []
   const step = async (label, fn) => { await fn(); trail.push(`${label}: ${await snap()}`) }
   // Into the list: focusing it lands on the newest row.
-  await step('focus the list', async () => { await page.evaluate("document.querySelector('.project-view.session-visible [role=listbox]').focus()"); await sleep(1200) })
+  await step('focus the list', async () => { await page.evaluate("document.querySelector('.project-view.session-visible [role=listbox]').focus()"); await page.quiet() })
   await step('Up', () => key('ArrowUp', 'ArrowUp', 38))
   await step('Up', () => key('ArrowUp', 'ArrowUp', 38))
   await step('Up', () => key('ArrowUp', 'ArrowUp', 38))
@@ -9490,7 +9588,7 @@ async function msgKeysCheck() {
   trail.push('  clipboard now: ' + JSON.stringify(String(await page.evaluate("navigator.clipboard.readText().catch(e => 'read failed')")).replace(/\s+/g, ' ').slice(0, 40)))
   await step('Ctrl+V', () => key('v', 'KeyV', 86, 2))
   // Document reading mode: Ctrl+Enter in, Escape out.
-  await step('focus the list', async () => { await page.evaluate("document.querySelector('.project-view.session-visible [role=listbox]').focus()"); await sleep(1200) })
+  await step('focus the list', async () => { await page.evaluate("document.querySelector('.project-view.session-visible [role=listbox]').focus()"); await page.quiet() })
   await step('End', () => key('End', 'End', 35))
   await step('Ctrl+Enter', () => key('Enter', 'Enter', 13, 2, '\r'))
   await step('Escape', () => key('Escape', 'Escape', 27))
@@ -9522,10 +9620,9 @@ async function listFlashProbe() {
   await page.send('Page.enable')
   await page.send('Emulation.setFocusEmulationEnabled', { enabled: true })
   await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 700, deviceScaleFactor: 1, mobile: false })
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(10000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   await page.evaluate("(() => { const el = [...document.querySelectorAll('[role=treeitem]')].find(e => /(^|, )Crash Lab/.test(e.getAttribute('aria-label') || '')); if (el) el.click() })()")
-  await sleep(3500)
+  await page.ready()
   const key = async (k, code, vk) => {
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, windowsVirtualKeyCode: vk })
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk })
@@ -9533,7 +9630,7 @@ async function listFlashProbe() {
   for (const round of [1, 2]) {
     // Leave the session: focus the rail row, so the list is not focused while new messages arrive.
     await page.evaluate("(() => { const el = [...document.querySelectorAll('[role=treeitem]')].find(e => /(^|, )Crash Lab/.test(e.getAttribute('aria-label') || '')); if (el) el.focus() })()")
-    await sleep(500)
+    await page.quiet()
     const n0 = replies()
     for (let t = 0; t < 3; t++) {
       await sendInput(a, S, `Round ${round} turn ${t}`)
@@ -9542,11 +9639,11 @@ async function listFlashProbe() {
     await sleep(1500)
     // Enter on the rail goes to the prompt box.
     await key('Enter', 'Enter', 13)
-    await sleep(1500)
+    await page.quiet()
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: 2, commands: ['selectAll'] })
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: 2 })
     await key('Backspace', 'Backspace', 8)
-    await sleep(600)
+    await page.quiet()
     const where = await page.evaluate("(() => { const a = document.activeElement; return (a.id || a.getAttribute('role') || a.tagName) + ' text=' + JSON.stringify((a.innerText || '').slice(0, 20)) })()")
     // Record every frame from now.
     await page.evaluate(`(() => {
@@ -9563,7 +9660,7 @@ async function listFlashProbe() {
     })()`)
     await sleep(300)
     await key('ArrowUp', 'ArrowUp', 38)
-    await sleep(1500)
+    await page.quiet()
     const frames = await page.evaluate("(() => { window.__rec = false; return window.__frames })()")
     // Collapse identical consecutive frames, keep the changes.
     const changes = []
@@ -9573,7 +9670,7 @@ async function listFlashProbe() {
     for (const c of changes) say(`    t=${c.t}ms top=${c.top} height=${c.h} rows=${c.rows} focus=${c.focus} active=${c.active} visible=${c.seen.split(',').length}`)
     // Back to the prompt box for the next round.
     await key('ArrowDown', 'ArrowDown', 40)
-    await sleep(800)
+    await page.quiet()
   }
   page.close()
   say('UPFLASH RESULT: recorded (read the states above)')
@@ -9598,7 +9695,7 @@ async function railNarrowCheck() {
 async function railNarrowRun() {
   const shim = fakeClaude()
   const { ok } = await startStack({ env: { CLAUDE_CMD_PATH: shim } })
-  const put = (id, lead) => fetch(`http://127.0.0.1:3002/api/projects/${id}/group`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ group_with: lead }) }).then(r => r.json()).catch(() => null)
+  const put = (id, lead) => fetch(`http://127.0.0.1:${lanePort(3002)}/api/projects/${id}/group`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ group_with: lead }) }).then(r => r.json()).catch(() => null)
   let pass = ok
   try {
     await put('codex-lab', 'crash-lab'); await put('locked-lab', 'crash-lab')
@@ -9609,16 +9706,14 @@ async function railNarrowRun() {
     const page = await startEdge()
     await page.send('Page.enable')
     await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 700, deviceScaleFactor: Number(process.env.RAIL_SCALE || 1.5), mobile: false })
-    await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-    await sleep(2500)
+    await page.open(`http://localhost:${lanePort(5174)}/`)
     await page.evaluate("localStorage.removeItem('treeview-open-groups'); localStorage.setItem('claudeforge-sidebar-width', '200')")
-    await page.send('Page.reload', {})
-    await sleep(10000)
+    await page.reload()
     const lead = "[...document.querySelectorAll('[role=treeitem]')].find(e => /(^|, )Crash Lab group/.test(e.getAttribute('aria-label') || ''))"
     const key = async (k, code, vk) => {
       await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, windowsVirtualKeyCode: vk })
       await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk })
-      await sleep(700)
+      await page.quiet()
     }
     // Every ancestor of the tree that scrolls, with how far it is scrolled sideways and how much wider its content is.
     const scrollers = () => page.evaluate(`JSON.stringify((() => {
@@ -9633,7 +9728,7 @@ async function railNarrowRun() {
     // Content wider than the rail - a long row, a tooltip, anything - must never scroll the rail sideways.
     await page.evaluate("(() => { const t = document.querySelector('.tree-view'); const w = document.createElement('div'); w.id = 'railnarrow-wide'; w.style.cssText = 'width:520px;height:1px'; t.appendChild(w) })()")
     await page.evaluate(`${lead}.focus()`)
-    await sleep(600)
+    await page.quiet()
     const start = await scrollers()
     await key('ArrowRight', 'ArrowRight', 39)
     const opened = await scrollers()
@@ -9644,7 +9739,7 @@ async function railNarrowRun() {
     await key('ArrowLeft', 'ArrowLeft', 37)
     // A row deep in the list taking focus, as Tab or a click would do.
     await page.evaluate("(() => { const r = [...document.querySelectorAll('[role=treeitem]')]; const last = r[r.length - 1]; if (last) last.focus() })()")
-    await sleep(700)
+    await page.quiet()
     const closed = await scrollers()
     // THE REAL TRIGGER (Brett, 2026-11-07): the server goes offline. No forced content now.
     await page.evaluate("document.getElementById('railnarrow-wide') && document.getElementById('railnarrow-wide').remove()")
@@ -9707,10 +9802,9 @@ async function subAgentsCheck() {
   await waitEvent(a, () => a.events.some(x => isTurnEnd(x)), 20000, 'the first result')
   const page = await startEdge()
   await page.send('Page.enable')
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(10000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   await page.evaluate("(() => { const el = [...document.querySelectorAll('[role=treeitem]')].find(e => /(^|, )Crash Lab/.test(e.getAttribute('aria-label') || '')); if (el) el.click() })()")
-  await sleep(3000)
+  await page.ready()
   const look = () => page.evaluate(`JSON.stringify((() => {
     const row = [...document.querySelectorAll('[role=treeitem]')].find(e => /(^|, )Crash Lab/.test(e.getAttribute('aria-label') || ''))
     const bar = document.querySelector('.project-view.session-visible [data-testid=session-status] .sr-only')
@@ -9754,7 +9848,7 @@ async function bgVoiceCheck() {
     { const query = document.querySelector.bind(document); document.querySelector = (q) => (q === 'meta[name="clarity-speech-trace"]' ? { getAttribute: () => 'on' } : query(q))
       const post = window.fetch.bind(window); window.fetch = (u, o) => { if (!String(u).endsWith('/api/client-log')) return post(u, o); const { tag, data } = JSON.parse(o.body); window.__lines.push([tag, data.text]); return Promise.resolve(new Response('{}')) }
       const resume = AudioContext.prototype.resume; AudioContext.prototype.resume = function () { window.__sound = this; return resume.call(this) } }` })
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
+  await page.send('Page.navigate', { url: `http://localhost:${lanePort(5174)}/` })
   await until(() => page.evaluate(`(() => { const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && e.innerText && e.innerText.trim() === 'Crash Lab'); if (el) el.click(); return !!document.querySelector('.project-view.session-visible') })()`), 30000, 'Crash Lab open')
   const lines = async (tag) => JSON.parse(await page.evaluate('JSON.stringify(window.__lines)')).filter(l => l[0] === tag).map(l => l[1])
   const ends = async (from) => (await lines('speech:voice')).slice(from).filter(t => /(Completed|still running)$/.test(t))
@@ -9811,8 +9905,9 @@ async function defaultEffortCheck() {
   await page.send('Page.enable')
   // In use, as by a person: a reply is then said by the screen reader, not the background voice.
   await page.send('Emulation.setFocusEmulationEnabled', { enabled: true })
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
+  await page.send('Page.navigate', { url: `http://localhost:${lanePort(5174)}/` })
   await until(() => page.evaluate(`(() => { const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && e.innerText && e.innerText.trim() === 'Crash Lab'); if (el) el.click(); return !!document.querySelector('.project-view.session-visible [data-testid=session-status]') })()`), 30000, 'Crash Lab on screen')
+  await page.ready()
   // All that is said, from before the turn: how each of its two ends is said (#167).
   const heard = () => page.evaluate("JSON.stringify(window.__heard)").then(JSON.parse)
   await page.evaluate("(() => { window.__heard = []; new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => window.__heard.push(n.textContent)))).observe(document.querySelector('#sr-announcements'), { childList: true, subtree: true }) })()")
@@ -9822,7 +9917,8 @@ async function defaultEffortCheck() {
   // empty page that land together are taken for history, and silent.
   await startSession(c, 'crash-lab', { prompt: 'Hello' })
   await waitEvent(c, isTurnEnd, 20000, 'the first turn')
-  await until(async () => (await heard()).includes('Crash Lab ready'), 20000, 'the page in the session')
+  await until(() => page.evaluate("/Session status: Ready/.test(document.querySelector('.project-view.session-visible [data-testid=session-status]').textContent)"), 20000, 'the page in the session')
+  await page.ready()
   await page.evaluate('window.__heard.length = 0')
   await sendInput(c, c.session_id, 'Start the BG_COMMAND turn')
   const list = () => page.evaluate("document.querySelector('.project-view.session-visible [role=listbox]').innerText")
@@ -9875,8 +9971,7 @@ async function menuDialogsCheck() {
   await page.send('Page.enable')
   await page.send('Emulation.setFocusEmulationEnabled', { enabled: true })
   await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(10000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   const key = async (k, code, vk, mods = 0) => {
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, windowsVirtualKeyCode: vk, modifiers: mods })
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk, modifiers: mods })
@@ -9896,24 +9991,24 @@ async function menuDialogsCheck() {
   const results = []
   for (const c of cases) {
     const focused = await page.evaluate(`(() => { const r = [...document.querySelectorAll('[role=treeitem]')].find(e => ${c.menuOn}.test(e.getAttribute('aria-label') || '')); if (!r) return null; r.focus(); return (r.getAttribute('aria-label') || '').slice(0, 60) })()`)
-    await sleep(400)
+    await page.quiet()
     // Shift+F10 / the Menu key: the browser fires contextmenu on the focused
     // element (from the OS key, which a CDP key event does not make) - so the
     // same event, on the focused row at its middle.
     await page.evaluate("(() => { const a = document.activeElement; const b = a.getBoundingClientRect(); a.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + b.width / 2, clientY: b.top + b.height / 2 })) })()")
-    await sleep(800)
+    await page.quiet()
     const items = await page.evaluate("(() => { const m = document.querySelector('[role=menu]'); return m ? [...m.querySelectorAll('[role=menuitem]')].map(i => i.textContent.trim()) : [] })()")
     let reached = false
     for (let i = 0; i < 20 && !reached; i++) {
       reached = await page.evaluate(`(() => { const a = document.activeElement; return !!a && a.getAttribute('role') === 'menuitem' && a.textContent.trim() === ${JSON.stringify(c.item)} })()`)
       if (!reached) { await key('ArrowDown', 'ArrowDown', 40); await sleep(150) }
     }
-    if (!reached) { const at = await where(); results.push({ item: c.item, row: focused, items, error: 'item not reached by arrows' }); say(`  ${c.item}: not reached by arrows from ${JSON.stringify(focused)}; menu ${JSON.stringify(items)}; focus on ${at.on}`); await key('Escape', 'Escape', 27); await sleep(600); continue }
+    if (!reached) { const at = await where(); results.push({ item: c.item, row: focused, items, error: 'item not reached by arrows' }); say(`  ${c.item}: not reached by arrows from ${JSON.stringify(focused)}; menu ${JSON.stringify(items)}; focus on ${at.on}`); await key('Escape', 'Escape', 27); await page.quiet(); continue }
     await key('Enter', 'Enter', 13)
     const samples = []
     for (const t of [100, 300, 600, 1000, 1500]) { await sleep(t - (samples.length ? [100, 300, 600, 1000, 1500][samples.length - 1] : 0)); samples.push({ t, ...(await where()) }) }
     await key('Escape', 'Escape', 27)
-    await sleep(1200)
+    await page.quiet()
     const back = await where()
     const backOnRow = await page.evaluate(`(() => { const a = document.activeElement; return !!a && a.getAttribute('role') === 'treeitem' && ${c.menuOn}.test(a.getAttribute('aria-label') || '') })()`)
     const r = { item: c.item, row: focused, opened: samples.some(s => s.dialogOpen), focusInDialogThroughout: samples.every(s => s.inDialog), samples: samples.map(s => `${s.t}ms ${s.inDialog ? 'IN' : 'OUT'} ${s.on}`), closedBackOnRow: !back.dialogOpen && backOnRow, after: back.on }
@@ -9930,13 +10025,12 @@ async function addProjectCheck() {
   const shim = fakeClaude()
   const { ok } = await startStack({ env: { CLAUDE_CMD_PATH: shim } })
   const NAME = 'Chat From Test'
-  const api = (method, route) => fetch(`http://127.0.0.1:3002${route}`, { method }).then(r => r.json()).catch(() => null)
+  const api = (method, route) => fetch(`http://127.0.0.1:${lanePort(3002)}${route}`, { method }).then(r => r.json()).catch(() => null)
   try {
     const page = await startEdge()
     await page.send('Page.enable')
     await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
-    await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-    await sleep(10000)
+    await page.open(`http://localhost:${lanePort(5174)}/`)
     const key = async (k, code, vk, text) => {
       await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, windowsVirtualKeyCode: vk, ...(text ? { text } : {}) })
       await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk })
@@ -9959,7 +10053,7 @@ async function addProjectCheck() {
 
     // 2. Click it: the dialog, name focused, Claude Code's default shown, one server so no server field.
     await page.evaluate("document.querySelector('[role=toolbar][aria-label=\"Sidebar actions\"] button[aria-label=\"Add project\"]').click()")
-    await sleep(1500)
+    await page.quiet()
     const opened = await dialog()
     const shotAdd = await page.send('Page.captureScreenshot', { format: 'png' })
     fs.writeFileSync(path.join(LOGS, 'addproject-dialog.png'), Buffer.from(shotAdd.result.data, 'base64'))
@@ -9976,7 +10070,7 @@ async function addProjectCheck() {
     })())`))
     say(`  Create confirms: ${JSON.stringify(confirm)}`)
     await key('Enter', 'Enter', 13, '\r')
-    await sleep(4000)
+    await page.quiet()
     const after = JSON.parse(await page.evaluate(`JSON.stringify((() => {
       const a = document.activeElement
       return { dialogOpen: !!document.querySelector('[role=dialog]'), focus: a ? (a.getAttribute('aria-label') || a.tagName) : null, row: !!([...document.querySelectorAll('[role=treeitem]')].find(e => /(^|, )Chat From Test/.test(e.getAttribute('aria-label') || ''))) }
@@ -9987,24 +10081,24 @@ async function addProjectCheck() {
 
     // 4. The same name again: the server says why and the dialog stays.
     await page.evaluate("document.querySelector('[role=toolbar][aria-label=\"Sidebar actions\"] button[aria-label=\"Add project\"]').click()")
-    await sleep(1200)
+    await page.quiet()
     await type(NAME)
     await key('Enter', 'Enter', 13, '\r')
-    await sleep(2500)
+    await page.quiet()
     const dup = await dialog()
     say(`  same name again: ${JSON.stringify(dup && { error: dup.error })}`)
     await key('Escape', 'Escape', 27)
-    await sleep(800)
+    await page.quiet()
     const escClosed = !(await dialog())
 
     // 5. A server's right-click menu has it too.
     const rc = JSON.parse(await page.evaluate(`JSON.stringify((() => { const r = [...document.querySelectorAll('[role=treeitem]')].find(e => /^Server /.test(e.getAttribute('aria-label') || '')); if (!r) return null; const b = r.getBoundingClientRect(); return { x: b.left + 60, y: b.top + 14 } })())`))
     const mouse = (type, x, y, button = 'right') => page.send('Input.dispatchMouseEvent', { type, x, y, button, clickCount: 1, buttons: button === 'right' ? 2 : 1 })
     if (rc) { await mouse('mouseMoved', rc.x, rc.y); await mouse('mousePressed', rc.x, rc.y); await mouse('mouseReleased', rc.x, rc.y) }
-    await sleep(900)
+    await page.quiet()
     const menuItems = JSON.parse(await page.evaluate("JSON.stringify([...document.querySelectorAll('[role=menu] [role=menuitem]')].map(i => i.textContent.trim()))"))
     await page.evaluate("(() => { const i = [...document.querySelectorAll('[role=menu] [role=menuitem]')].find(i => /^Add project$/.test(i.textContent.trim())); if (i) i.click() })()")
-    await sleep(1200)
+    await page.quiet()
     const fromMenu = await dialog()
     say(`  server menu: ${JSON.stringify(menuItems)}; opens the dialog: ${!!fromMenu}`)
     await key('Escape', 'Escape', 27)
@@ -10032,7 +10126,7 @@ async function addProjectCheck() {
     // The project made here is removed again, folder and all (the scratch root is shared).
     const list = await api('GET', '/api/projects')
     const mineNow = (list?.projects || list || []).find?.(p => p.name === NAME)
-    if (mineNow) await fetch(`http://127.0.0.1:3002/api/projects/${mineNow.project_id}?deleteFiles=true`, { method: 'DELETE' }).catch(() => {})
+    if (mineNow) await fetch(`http://127.0.0.1:${lanePort(3002)}/api/projects/${mineNow.project_id}?deleteFiles=true`, { method: 'DELETE' }).catch(() => {})
   }
 }
 
@@ -10045,27 +10139,26 @@ async function focusTraceCheck() {
   const page = await startEdge()
   await page.send('Page.enable')
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__said = []; new MutationObserver(ms => { for (const m of ms) { const t = m.target && (m.target.closest ? m.target : m.target.parentElement); const live = t && t.closest && t.closest('[aria-live]'); if (live && live.textContent.trim()) window.__said.push(live.textContent.trim().slice(-160)) } }).observe(document, { subtree: true, childList: true, characterData: true })` })
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(10000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   await page.evaluate("(() => { const b = [...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Open settings' || (b.innerText || '').trim() === 'Settings'); if (b) b.click() })()")
-  await sleep(2500)
+  await page.quiet()
   await page.evaluate("(() => { const d = document.getElementById('appearance-mode'); d.scrollIntoView({ block: 'center' }); d.focus() })()")
-  await sleep(500)
+  await page.quiet()
   const key = async (k, code, vk, modifiers = 0) => {
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, windowsVirtualKeyCode: vk, modifiers })
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk, modifiers })
   }
   await key('F', 'KeyF', 70, 1 | 2 | 8)   // Alt=1 Ctrl=2 Shift=8
-  await sleep(600)
+  await page.quiet()
   // Recording: a few Tabs, then a focus() from code, then stop with the same keys.
   for (let i = 0; i < 3; i++) { await key('Tab', 'Tab', 9); await sleep(400) }
   await page.evaluate("document.getElementById('appearance-mode').focus()")
-  await sleep(300)
+  await page.quiet()
   await key('F', 'KeyF', 70, 1 | 2 | 8)
 
   await sleep(1500)
   const said = JSON.parse(await page.evaluate('JSON.stringify(window.__said)')).filter(t => /Focus recording/.test(t))
-  await page.send('Browser.grantPermissions', { permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'], origin: 'http://localhost:5174' }).catch(() => {})
+  await page.send('Browser.grantPermissions', { permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'], origin: `http://localhost:${lanePort(5174)}` }).catch(() => {})
   const fromDialog = await page.evaluate("(() => { const t = document.querySelector('textarea[aria-label^=\"Focus recording\"]'); return t ? t.value : null })()")
   const text = fromDialog || await page.evaluate('navigator.clipboard.readText().catch(e => null)')
   page.close()
@@ -10087,8 +10180,7 @@ async function tipCssCheck() {
   const { ok } = await startStack()
   const page = await startEdge()
   await page.send('Page.enable')
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(10000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   const r = JSON.parse(await page.evaluate(`JSON.stringify((() => {
     const d = document.createElement('div'); d.className = 'fui-Tooltip__content'; d.textContent = 'x'; document.body.appendChild(d)
     const v = () => getComputedStyle(d).visibility
@@ -10106,7 +10198,7 @@ async function tipCssCheck() {
   await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
   await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: 8 })
   await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: 8 })
-  await sleep(1200)
+  await page.quiet()
   const real = JSON.parse(await page.evaluate(`JSON.stringify([...document.querySelectorAll('.fui-Tooltip__content')].map(t => ({ text: (t.innerText || '').slice(0, 30), vis: getComputedStyle(t).visibility, placed: t.getAttribute('data-popper-placement'), top: Math.round(t.getBoundingClientRect().top) })))`))
   const focused = await page.evaluate("(document.activeElement && (document.activeElement.getAttribute('aria-label') || document.activeElement.tagName))")
   page.close()
@@ -10149,7 +10241,7 @@ async function railLoadCheck() {
     }
     setInterval(snap, 100)
   ` })
-  await page.send('Page.navigate', { url: watch || 'http://localhost:5174/' })
+  await page.send('Page.navigate', { url: watch || `http://localhost:${lanePort(5174)}/` })
   await sleep(watch ? 25000 : 15000)
   // --reload: the SECOND load is the one recorded - the first saved last
   // time's top list (2026-10-30), as a returning browser has it.
@@ -10192,35 +10284,32 @@ async function railSettleCheck() {
   for (const ff of fleetFiles) fs.rmSync(ff, { force: true })
   const serverEnv = (port, httpsPort, root, id, extra = {}) => {
     const e = { ...process.env, SERVER_PORT: port, HTTPS_PORT: httpsPort, PROJECTS_ROOT: root, SERVER_ID: id, SERVER_NAME: id,
-      CORS_ORIGINS: 'http://localhost:5174', CLARITY_ENV_FILE: path.join(root, `settle-${id}.env`), ...extra }
+      CORS_ORIGINS: `http://localhost:${lanePort(5174)}`, CLARITY_ENV_FILE: path.join(root, `settle-${id}.env`), ...extra }
     for (const k of ['CLAUDECODE', 'CLARITY_AUTH_KEYS', 'CLARITY_AUTH_MODE', 'CLARITY_ACCESS', 'CLARITY_SERVER_ID']) delete e[k]
     fs.writeFileSync(e.CLARITY_ENV_FILE, '# scratch env for the headless railsettle check\n')
     return e
   }
   const DELAY = 2500
-  launch('server', process.execPath, ['lib/server.js'], { cwd: path.join(REPO, 'clarity-server'), env: serverEnv('3002', '3402', ROOT_A, 'settle-main') })
+  launch('server', process.execPath, ['lib/server.js'], { cwd: path.join(REPO, 'clarity-server'), env: serverEnv(String(lanePort(3002)), String(lanePort(3402)), ROOT_A, 'settle-main') })
   launch('server-b', process.execPath, ['lib/server.js'], { cwd: path.join(REPO, 'clarity-server'),
-    env: serverEnv('3003', '3403', ROOT_B, 'settle-early', { CLARITY_TEST_PROJECTS_DELAY_MS: String(DELAY) }) })
-  say('server A up: ' + await waitHttp('http://127.0.0.1:3002/health', 40000 * SLOW) + '; slow server B up: ' + await waitHttp('http://127.0.0.1:3003/health', 40000 * SLOW))
+    env: serverEnv(String(lanePort(3003)), String(lanePort(3403)), ROOT_B, 'settle-early', { CLARITY_TEST_PROJECTS_DELAY_MS: String(DELAY) }) })
+  say('server A up: ' + await waitHttp(`http://127.0.0.1:${lanePort(3002)}/health`, 40000 * SLOW) + '; slow server B up: ' + await waitHttp(`http://127.0.0.1:${lanePort(3003)}/health`, 40000 * SLOW))
   const t0 = Date.now()
-  await fetch('http://127.0.0.1:3003/api/projects')
+  await fetch(`http://127.0.0.1:${lanePort(3003)}/api/projects`)
   const slowMs = Date.now() - t0
   say(`  B answers its project list in ${slowMs}ms (asked for ${DELAY}ms)`)
-  // NO VITE_SERVER_PORT: it forces single-server mode.
-  launch('frontend', process.execPath,
-    [path.join(REPO, 'frontend', 'node_modules', 'vite', 'bin', 'vite.js'), '--port', '5174', '--strictPort'],
-    { cwd: path.join(REPO, 'frontend'), env: { ...process.env, BROWSER: 'none' } })
-  say('frontend up: ' + await waitHttp('http://localhost:5174/', 60000 * SLOW))
+  // No server named: the page's own list of servers decides.
+  await startPage()
 
   const page = await startEdge()
   await page.send('Page.enable')
   await page.send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 520, deviceScaleFactor: 1, mobile: false })
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
-    localStorage.setItem('serverConfig', JSON.stringify({ serverUrl: 'http://localhost:3002' }));
+    localStorage.setItem('serverConfig', JSON.stringify({ serverUrl: 'http://localhost:${lanePort(3002)}' }));
     if (!localStorage.getItem('__seeded')) {
       localStorage.setItem('__seeded', '1');
       localStorage.setItem('clarity_servers', JSON.stringify({ servers: [
-        { url: 'http://localhost:3002', enabled: true }, { url: 'http://localhost:3003', enabled: true } ] }));
+        { url: 'http://localhost:${lanePort(3002)}', enabled: true }, { url: 'http://localhost:${lanePort(3003)}', enabled: true } ] }));
     }
     window.__said = []
     const add = Node.prototype.appendChild
@@ -10243,10 +10332,10 @@ async function railSettleCheck() {
   const rail = () => page.evaluate("(() => { const t = document.querySelector('.tree-view-container'); return JSON.stringify({ scrollTop: t.scrollTop, scrolls: t.scrollHeight > t.clientHeight }) })()").then(JSON.parse)
 
   say('STEP 1 - load: both servers listed, every group open')
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
+  await page.send('Page.navigate', { url: `http://localhost:${lanePort(5174)}/` })
   await until(async () => (await count('Main ')) === 30 && (await count('Early ')) === 1, 40000, 'both servers\' rows')
   await page.evaluate("document.querySelectorAll('[role=treeitem][aria-expanded=false]').forEach(e => e.click())")
-  await sleep(4000)   // the git information refresh that follows a load
+  await page.ready()   // the git information refresh that follows a load
   say(`  rows: Main x${await count('Main ')}, Early x${await count('Early ')}; rail ${JSON.stringify(await rail())}`)
 
   // One row's on-screen top, every frame, from watch() until the arrival is over.
@@ -10260,7 +10349,7 @@ async function railSettleCheck() {
     const saidBefore = await page.evaluate('window.__said.length'), focusBefore = await focusId()
     writeProjects(ROOT_B, 'early', 'Early', n)
     await until(async () => (await count('Early ')) === n, 30000, `server B's ${n} rows`)
-    await sleep(1500)   // anything that would follow the rows - a scroll, a focus move
+    await page.quiet()   // anything that would follow the rows - a scroll, a focus move
     const tops = JSON.parse(await page.evaluate('(() => { window.__watching = false; return JSON.stringify(window.__tops) })()'))
     const seen = tops.filter(t => t !== null)
     const moved = seen.length ? Math.max(...seen) - Math.min(...seen) : Infinity
@@ -10276,7 +10365,7 @@ async function railSettleCheck() {
   for (let i = 0; i < 17; i++) await key('ArrowDown', 40)
   const chosen = await focusName()
   await key('Enter', 13)
-  await sleep(1500)
+  await page.quiet()
   const scrolled = await rail()
   say(`  chose ${chosen}; rail ${JSON.stringify(scrolled)}; focus on ${await focusId()}`)
   await watch(chosen)
@@ -10334,55 +10423,52 @@ async function wireVersionCheck() {
   for (const ff of fleetFiles) fs.rmSync(ff, { force: true })
   const serverEnv = (port, httpsPort, root, id, extra = {}) => {
     const e = { ...process.env, SERVER_PORT: port, HTTPS_PORT: httpsPort, PROJECTS_ROOT: root, SERVER_ID: id, SERVER_NAME: id,
-      CORS_ORIGINS: 'http://localhost:5174', CLARITY_ENV_FILE: path.join(root, `wire-${id}.env`) }
+      CORS_ORIGINS: `http://localhost:${lanePort(5174)}`, CLARITY_ENV_FILE: path.join(root, `wire-${id}.env`) }
     for (const k of ['CLAUDECODE', 'CLARITY_AUTH_KEYS', 'CLARITY_AUTH_MODE', 'CLARITY_ACCESS', 'CLARITY_SERVER_ID', 'CLARITY_TEST_WIRE_VERSION', 'CLARITY_TEST_REFUSE_CORS']) delete e[k]
     Object.assign(e, extra)
     fs.writeFileSync(e.CLARITY_ENV_FILE, '# scratch env for the headless wireversion check\n')
     return e
   }
-  launch('server', process.execPath, ['lib/server.js'], { cwd: path.join(REPO, 'clarity-server'), env: serverEnv('3002', '3402', ROOT_A, 'wire-same') })
+  launch('server', process.execPath, ['lib/server.js'], { cwd: path.join(REPO, 'clarity-server'), env: serverEnv(String(lanePort(3002)), String(lanePort(3402)), ROOT_A, 'wire-same') })
   launch('server-b', process.execPath, ['lib/server.js'], { cwd: path.join(REPO, 'clarity-server'),
-    env: serverEnv('3003', '3403', ROOT_B, 'wire-other', { CLARITY_TEST_WIRE_VERSION: '1', CLARITY_TEST_REFUSE_CORS: '1' }) })
-  say('server A up: ' + await waitHttp('http://127.0.0.1:3002/health', 40000 * SLOW) + '; server B (other wire) up: ' + await waitHttp('http://127.0.0.1:3003/health', 40000 * SLOW))
-  const wireA = (await (await fetch('http://127.0.0.1:3002/health')).json()).wire_version
-  const wireB = (await (await fetch('http://127.0.0.1:3003/health')).json()).wire_version
+    env: serverEnv(String(lanePort(3003)), String(lanePort(3403)), ROOT_B, 'wire-other', { CLARITY_TEST_WIRE_VERSION: '1', CLARITY_TEST_REFUSE_CORS: '1' }) })
+  say('server A up: ' + await waitHttp(`http://127.0.0.1:${lanePort(3002)}/health`, 40000 * SLOW) + '; server B (other wire) up: ' + await waitHttp(`http://127.0.0.1:${lanePort(3003)}/health`, 40000 * SLOW))
+  const wireA = (await (await fetch(`http://127.0.0.1:${lanePort(3002)}/health`)).json()).wire_version
+  const wireB = (await (await fetch(`http://127.0.0.1:${lanePort(3003)}/health`)).json()).wire_version
   say(`  /health wire_version: A ${wireA}, B ${wireB}`)
-  const corsFor = async (port) => (await fetch(`http://127.0.0.1:${port}/health`, { headers: { Origin: 'http://localhost:5174' } })).headers.get('access-control-allow-origin')
-  const corsA = await corsFor(3002), corsB = await corsFor(3003)
+  const corsFor = async (port) => (await fetch(`http://127.0.0.1:${port}/health`, { headers: { Origin: `http://localhost:${lanePort(5174)}` } })).headers.get('access-control-allow-origin')
+  const corsA = await corsFor(lanePort(3002)), corsB = await corsFor(lanePort(3003))
   say(`  Access-Control-Allow-Origin for the page: A ${corsA}, B ${corsB}`)
-  // NO VITE_SERVER_PORT: it forces single-server mode.
-  launch('frontend', process.execPath,
-    [path.join(REPO, 'frontend', 'node_modules', 'vite', 'bin', 'vite.js'), '--port', '5174', '--strictPort'],
-    { cwd: path.join(REPO, 'frontend'), env: { ...process.env, BROWSER: 'none' } })
-  say('frontend up: ' + await waitHttp('http://localhost:5174/', 60000 * SLOW))
+  // No server named: the page's own list of servers decides.
+  await startPage()
 
   const page = await startEdge()
   await page.send('Page.enable')
   await page.send('Emulation.setFocusEmulationEnabled', { enabled: true })   // focus events, as a focused window has them
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
-    localStorage.setItem('serverConfig', JSON.stringify({ serverUrl: 'http://localhost:3002' }));
+    localStorage.setItem('serverConfig', JSON.stringify({ serverUrl: 'http://localhost:${lanePort(3002)}' }));
     if (!localStorage.getItem('__seeded')) {
       localStorage.setItem('__seeded', '1');
       localStorage.setItem('clarity_servers', JSON.stringify({ servers: [
-        { url: 'http://localhost:3002', enabled: true }, { url: 'http://localhost:3003', enabled: true } ] }));
+        { url: 'http://localhost:${lanePort(3002)}', enabled: true }, { url: 'http://localhost:${lanePort(3003)}', enabled: true } ] }));
     }
     // Every request to B, and every socket to it - by WebSocket or by polling.
     window.__toB = []
-    const toB = (u) => String(u).includes(':3003/')
+    const toB = (u) => String(u).includes(':${lanePort(3003)}/')
     const realFetch = window.fetch
     window.fetch = function (resource) {
       const url = String(resource && resource.url || resource)
-      if (toB(url)) window.__toB.push('fetch ' + url.split(':3003')[1])
+      if (toB(url)) window.__toB.push('fetch ' + url.split(':${lanePort(3003)}')[1])
       return realFetch.apply(this, arguments)
     }
     const realOpen = XMLHttpRequest.prototype.open
     XMLHttpRequest.prototype.open = function (method, url) {
-      if (toB(url)) window.__toB.push('xhr ' + String(url).split(':3003')[1])
+      if (toB(url)) window.__toB.push('xhr ' + String(url).split(':${lanePort(3003)}')[1])
       return realOpen.apply(this, arguments)
     }
     const RealSocket = window.WebSocket
     window.WebSocket = function (url, protocols) {
-      if (toB(url)) window.__toB.push('websocket ' + String(url).split(':3003')[1])
+      if (toB(url)) window.__toB.push('websocket ' + String(url).split(':${lanePort(3003)}')[1])
       return new RealSocket(url, protocols)
     }
     Object.assign(window.WebSocket, RealSocket)
@@ -10392,7 +10478,7 @@ async function wireVersionCheck() {
   const labels = () => page.evaluate(`JSON.stringify(${ROWS}.map(r => r.getAttribute('aria-label') || ''))`).then(JSON.parse)
 
   say("STEP 1 - load: A's projects and both server rows")
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
+  await page.send('Page.navigate', { url: `http://localhost:${lanePort(5174)}/` })
   await until(async () => { const l = await labels(); return l.some(x => x.startsWith('Server wire-same, connected')) && l.some(x => x.startsWith('Server wire-other, needs update')) }, 40000, 'both server rows settled')
   await page.evaluate("document.querySelectorAll('[role=treeitem][aria-expanded=false]').forEach(e => e.click())")
   await sleep(8000)   // long enough for any socket, retry or second load to have been tried
@@ -10408,7 +10494,7 @@ async function wireVersionCheck() {
 
   say("STEP 2 - B's tooltip, by keyboard focus")
   await page.evaluate(`(() => { ${ROWS}.find(r => (r.getAttribute('aria-label') || '').startsWith('Server wire-other')).focus(); return true })()`)
-  await sleep(800)
+  await page.quiet()
   const tip = await page.evaluate("[...document.querySelectorAll('[role=tooltip]')].map(t => t.textContent).join(' | ')")
   say(`  tooltip: ${tip}`)
   const toB = JSON.parse(await page.evaluate('JSON.stringify(window.__toB)'))
@@ -10419,10 +10505,10 @@ async function wireVersionCheck() {
 
   const checks = {
     'B reports an older wire': wireB === 1 && Number.isInteger(wireA) && wireA > wireB,
-    "B sends no CORS header for the page; A does": !corsB && corsA === 'http://localhost:5174',
+    "B sends no CORS header for the page; A does": !corsB && corsA === `http://localhost:${lanePort(5174)}`,
     'B row says needs update': rowB.startsWith('Server wire-other, needs update, 0 sessions'),
     'B row shows no retry icon': retryIconB === false,
-    'B tooltip says where its own page is': tip.includes('Runs an older Clarity; open its own page at http://localhost:3003, or update it'),
+    'B tooltip says where its own page is': tip.includes(`Runs an older Clarity; open its own page at http://localhost:${lanePort(3003)}, or update it`),
     "none of B's projects shown": otherRows === 0,
     'no socket to B': sockets.length === 0,
     'A connected with its projects': rowA.startsWith('Server wire-same, connected') && sameRows === 2
@@ -10441,8 +10527,7 @@ async function settingsEscCheck() {
   const { ok } = await startStack()
   const page = await startEdge()
   await page.send('Page.enable')
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
-  await sleep(10000)
+  await page.open(`http://localhost:${lanePort(5174)}/`)
   const key = async (k, code, vk) => {
     // Enter with its character, as a real key - without it the button is never pressed
     // and this check passed while Settings never opened (found 2026-11-01).
@@ -10453,10 +10538,10 @@ async function settingsEscCheck() {
   const found = await page.evaluate("(() => { const b = [...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Settings' || b.getAttribute('aria-label') === 'Open settings' || (b.innerText || '').trim() === 'Settings'); if (b) b.focus(); return b ? b.getAttribute('aria-label') : null })()")
   say('  focused: ' + found + ' -> ' + await where())
   await key('Enter', 'Enter', 13)
-  await sleep(2000)
+  await page.quiet()
   const inSettings = await where()
   await key('Escape', 'Escape', 27)
-  await sleep(300)
+  await page.quiet()
   const soon = await where()
   await sleep(1200)
   const later = await where()
@@ -10484,14 +10569,14 @@ async function firstRunCheck() {
   await page.send('Page.enable')
   // The session list's defaults: no Active sessions heading (startEdge turns it on for other modes).
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source: "localStorage.setItem('clarity_rail', JSON.stringify({ show_active: false, active_sort: 'newest' }))" })
-  await page.send('Page.navigate', { url: 'http://localhost:5174/' })
+  await page.send('Page.navigate', { url: `http://localhost:${lanePort(5174)}/` })
   await sleep(12000 * SLOW)
   const rows = await page.evaluate("[...document.querySelectorAll('[role=treeitem]')].map(e => (e.getAttribute('aria-label') || e.textContent).trim().slice(0, 80)).join(' | ')")
   const where = () => page.evaluate("(() => { const e = document.activeElement; if (!e || e === document.body) return 'nothing'; if (e.isContentEditable) return 'prompt box'; return (e.getAttribute('role') || e.tagName) + ': ' + (e.getAttribute('aria-label') || e.textContent || '').trim().slice(0, 80) })()")
   const key = async (k, code, vk, shift) => {
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, windowsVirtualKeyCode: vk, modifiers: shift ? 8 : 0 })
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk, modifiers: shift ? 8 : 0 })
-    await sleep(800)
+    await page.quiet()
   }
   say(`  session list rows: ${rows || 'none'}`)
   say(`  Settings tabs shown: ${await page.evaluate("document.querySelectorAll('[role=tab]').length")}; prompt box shown: ${await page.evaluate("!!document.querySelector('[contenteditable=true]')")}`)
@@ -10536,7 +10621,7 @@ async function until(fn, ms, what) {
  * One page on a project (ACP Lab unless named), recording every line it adds to
  * the one live region (#sr-announcements), in order, from its first load.
  */
-async function acpViewer(page, label, { url = 'http://localhost:5174/', project = 'ACP Lab' } = {}) {
+async function acpViewer(page, label, { url = `http://localhost:${lanePort(5174)}/`, project = 'ACP Lab' } = {}) {
   await page.send('Page.enable')
   await page.send('Emulation.setFocusEmulationEnabled', { enabled: true })
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
@@ -10554,6 +10639,7 @@ async function acpViewer(page, label, { url = 'http://localhost:5174/', project 
   const inView = (body) => page.evaluate(`(() => { const view = document.querySelector('.project-view.session-visible') || document; ${body} })()`)
   const v = {
     label,
+    page,
     inView,
     said: async () => JSON.parse(await page.evaluate('JSON.stringify(window.__said || [])')),
     saidAt: async () => JSON.parse(await page.evaluate('JSON.stringify(window.__saidAt || [])')),
@@ -10588,15 +10674,19 @@ async function acpViewer(page, label, { url = 'http://localhost:5174/', project 
   return v
 }
 
-// Until no page has said or shown anything new for `quietMs`: a turn's trailing lines are in.
-async function settle(viewers, quietMs = 1500, ms = 30000) {
+// Until every page has done all it had to do and that changed nothing it says or shows:
+// a turn's trailing lines are in. The server says nothing on a timer of its own.
+async function settle(viewers, ms = 30000) {
   const snap = async () => JSON.stringify(await Promise.all(viewers.map(async v => [(await v.said()).length, await v.rows()])))
-  let last = await snap(), since = Date.now()
+  let last = null, same = 0
   for (const t = Date.now(); Date.now() - t < ms;) {
-    await sleep(250)
+    await allQuiet(viewers.map(v => v.page))
     const now = await snap()
-    if (now !== last) { last = now; since = Date.now() } else if (Date.now() - since >= quietMs) return
+    same = now === last ? same + 1 : 0
+    if (same === 2) return
+    last = now
   }
+  throw new Error(`still changing after ${ms} ms`)
 }
 
 // One scripted turn, sent from `sender`, recorded on every viewer. It is over when
@@ -10705,8 +10795,7 @@ async function acpStreamCheck() {
 
   // RELOAD: the history is whole messages, and a reload says none of it.
   say('RELOAD')
-  await page.send('Page.reload', {})
-  await sleep(1500)
+  await page.reload()
   await a.open('ACP Lab')
   await settle([a])
   const afterEnd = (await a.rows()).filter(r => r.includes('after the end.'))
@@ -10745,7 +10834,7 @@ async function finalizeFocusCheck() {
   const key = async (k, code, vk, modifiers = 0) => {
     await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: k, code, windowsVirtualKeyCode: vk, modifiers })
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk, modifiers })
-    await sleep(350)
+    await page.quiet()
   }
   const up = () => key('ArrowUp', 'ArrowUp', 38)
   const down = () => key('ArrowDown', 'ArrowDown', 40)
@@ -10764,7 +10853,7 @@ async function finalizeFocusCheck() {
   const intoList = async (how) => {
     // Up leaves the prompt box as the user chose it to (one press, or two): press until the list has focus.
     for (let i = 0; i < 6 && (await where()).focus !== 'list'; i++) await (how === 'up' ? up() : key('Tab', 'Tab', 9, 8))
-    await sleep(300)
+    await page.quiet()
   }
   // From the row above the one sat on, Down row by row; true when it reached the
   // prompt box exactly one press after the last row.
@@ -10838,7 +10927,7 @@ async function finalizeFocusCheck() {
   await page.evaluate(`(() => { const r = [...document.querySelectorAll('[role=treeitem]')].find(e => /(^|, )ACP Lab(,|$)/.test(e.getAttribute('aria-label') || '')); r.focus(); const b = r.querySelector('.fui-TreeItemLayout').getBoundingClientRect(); r.querySelector('.fui-TreeItemLayout').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 20, clientY: b.top + 5 })) })()`)
   await until(() => page.evaluate(`!![...document.querySelectorAll('[role=menuitem]')].find(i => i.getAttribute('aria-label') === 'Stop current session')`), 10000, 'the Stop current session item')
   await page.evaluate(`[...document.querySelectorAll('[role=menuitem]')].find(i => i.getAttribute('aria-label') === 'Stop current session').click()`)
-  await sleep(4000)
+  await page.quiet()
   const stopped = JSON.parse(await page.evaluate(rowSection))
   record('Stop from the rail menu', stopped.row === 'ACP Lab' && /^server-/.test(stopped.section || ''), `focus on ${JSON.stringify(stopped)}`)
 
@@ -10891,10 +10980,9 @@ async function songSketchCheck() {
   const saidOnOpen = (await a.said()).slice(beforeOpen)
   say(`  box after opening: ${count(opened)} cop${count(opened) === 1 ? 'y' : 'ies'} of the final reply`)
   for (const l of saidOnOpen) say(`  said (on open): ${l}`)
-  await sleep(2000)                               // past the typing debounce: no help needed, but no excuse either
+  await page.quiet()                            // past the typing debounce: no help needed, but no excuse either
 
-  await page.send('Page.reload', {})
-  await sleep(1500)
+  await page.reload()
   await a.open('ACP Lab')
   await settle([a])
   const reloaded = await box()
@@ -10937,7 +11025,7 @@ async function idleStopCheck() {
   if (!ok) throw new Error('stack did not come up')
   const page = await startEdge()
   const a = await acpViewer(page, 'A')
-  const listed = async () => ((await fetch('http://127.0.0.1:3002/api/projects').then(r => r.json()).catch(() => ({}))).projects || []).find(p => p.project_id === PROJECT) || {}
+  const listed = async () => ((await fetch(`http://127.0.0.1:${lanePort(3002)}/api/projects`).then(r => r.json()).catch(() => ({}))).projects || []).find(p => p.project_id === PROJECT) || {}
   const row = () => page.evaluate(`(() => { const r = [...document.querySelectorAll('[role=treeitem]')].find(e => /ACP Lab/.test(e.getAttribute('aria-label') || '')); return r ? r.getAttribute('aria-label') : null })()`)
 
   say('STEP 1 - one turn')
@@ -10947,7 +11035,7 @@ async function idleStopCheck() {
   say('STEP 2 - nothing sent: wait for the server to stop it')
   let stoppedNow = {}
   await until(async () => { stoppedNow = await listed(); return stoppedNow.running === false }, 60000, 'the session to stop').catch(e => say('  ' + e.message))
-  await sleep(1500)
+  await page.quiet()
   const stoppedRow = await row()
   const stoppedAfterMs = Date.now() - t0
   const saidWhileStopping = (await a.said()).slice(saidBefore)
@@ -11003,7 +11091,7 @@ async function picturesCheck() {
   const page = await startEdge()
   const a = await acpViewer(page, 'A')
   const { io } = createRequire(path.join(REPO, 'frontend', 'package.json'))('socket.io-client')
-  const u = io('http://127.0.0.1:3002/unified', { transports: ['websocket'] })
+  const u = io(`http://127.0.0.1:${lanePort(3002)}/unified`, { transports: ['websocket'] })
   const heard = []
   u.on('unified:message', m => heard.push(m))
   await new Promise(r => u.on('connect', r))
@@ -11031,7 +11119,7 @@ async function picturesCheck() {
   say(`  live: ${JSON.stringify(live)}; focus "${focusBefore}" -> "${focusAfter}"`)
 
   const given = heard.filter(m => m.images?.length).map(m => m.images[0])
-  const fetched = await Promise.all(given.map(i => fetch('http://127.0.0.1:3002' + i.url).then(async r => ({ type: r.headers.get('content-type'), bytes: Buffer.from(await r.arrayBuffer()) }))))
+  const fetched = await Promise.all(given.map(i => fetch(`http://127.0.0.1:${lanePort(3002)}` + i.url).then(async r => ({ type: r.headers.get('content-type'), bytes: Buffer.from(await r.arrayBuffer()) }))))
   say(`  the program got: ${JSON.stringify(given.map((i, n) => [i.name, fetched[n].type, fetched[n].bytes.length]))}`)
 
   const rowMenu = `(() => { const o = [...document.querySelectorAll('.project-view.session-visible [role=option]')].find(e => /Image: sketch/.test(e.getAttribute('aria-label') || ''));
@@ -11123,7 +11211,7 @@ async function pictureWordsCheck() {
   const page = await startEdge()
   const a = await acpViewer(page, 'A')
   const { io } = createRequire(path.join(REPO, 'frontend', 'package.json'))('socket.io-client')
-  const u = io('http://127.0.0.1:3002/unified', { transports: ['websocket'] })
+  const u = io(`http://127.0.0.1:${lanePort(3002)}/unified`, { transports: ['websocket'] })
   const told = []
   u.on('unified:picture', p => told.push(p))
   await new Promise(r => u.on('connect', r))
@@ -11184,7 +11272,7 @@ async function pictureWordsRealCheck() {
   const { io } = createRequire(path.join(REPO, 'frontend', 'package.json'))('socket.io-client')
   const page = await startEdge()
   const results = await Promise.all(AGENTS.map(async ({ type, id }) => {
-    const u = io('http://127.0.0.1:3002/unified', { transports: ['websocket'], forceNew: true })
+    const u = io(`http://127.0.0.1:${lanePort(3002)}/unified`, { transports: ['websocket'], forceNew: true })
     const got = {}
     u.on('unified:picture', p => { got.alt = p.alt; got.at = Date.now() })
     u.on('unified:message', m => { if (m.secondary_type === 'assistant_text' && !m.metadata?.is_delta) got.reply = String(m.content).slice(0, 60) })
@@ -11238,7 +11326,7 @@ async function archiveCheck() {
   await page.send('Page.enable')
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('clarity_accessibility', JSON.stringify({ program_actions: true }))` })
   const a = await acpViewer(page, 'A')
-  const api = (method, route, body) => fetch(`http://127.0.0.1:3002${route}`, { method, ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) })
+  const api = (method, route, body) => fetch(`http://127.0.0.1:${lanePort(3002)}${route}`, { method, ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) })
     .then(async r => ({ status: r.status, body: await r.json().catch(() => null) }))
   // Whether the page has said that a program did this to the project of this name.
   const named = async (words) => {
@@ -11346,8 +11434,7 @@ async function acpViewersCheck() {
 /** The production build. The browser suite has made it already, once for all its checks. */
 function buildApp() {
   if (process.env.CLARITY_APP_BUILT) return say('the app is built already, for the whole suite')
-  say('building the app (npm run build) - as the release does')
-  buildTheApp(REPO)
+  say(buildTheApp(REPO) ? 'built the app, as the release does' : 'the app is built already, from these files')
 }
 
 /** Stop the processes this run started under these names (by PID, with their children). */
@@ -11386,7 +11473,7 @@ const CLAUDE_REPLY = 'The fake reply is here.'
  * servers; envB: settings for server B only (slowlink). restartB() starts B
  * again with the same settings (outage).
  */
-async function fleetOfTwo({ auth, label, projects = null, warm = [[3002, 'crash-lab'], [3003, 'echo-b']], cliEnv = {}, envB = {} }) {
+async function fleetOfTwo({ auth, label, projects = null, warm = [[lanePort(3002), 'crash-lab'], [lanePort(3003), 'echo-b']], cliEnv = {}, envB = {} }) {
   const writeRoot = (root, list) => {
     // A run that was killed leaves its claims on these scratch folders (#199).
     fs.rmSync(path.join(root, '.clarity', 'sessions'), { recursive: true, force: true })
@@ -11408,17 +11495,17 @@ async function fleetOfTwo({ auth, label, projects = null, warm = [[3002, 'crash-
   const extraEnv = { ...ACP_ENV, CLAUDE_CMD_PATH: shim, FAKE_CLI_REPLY: CLAUDE_REPLY, ...cliEnv }
   // A fresh scratch profile each: nothing to resume, no list left by an earlier run.
   // Locked: one group of the two, made as joins make it (identity step 2; setAccessFiles).
-  const group = locked ? setAccessFiles([{ id: 'home-server', port: 3002 }, { id: 'laptop', port: 3003 }], harness.record) : null
+  const group = locked ? setAccessFiles([{ id: 'home-server', port: lanePort(3002) }, { id: 'laptop', port: lanePort(3003) }], harness.record) : null
   const start = (name, port, id, root, other, more = {}) => {
     const opts = { id, profile: path.join(ROOT, `${label}-profile-${id}`), root, extraEnv: { ...extraEnv, ...more } }
     return locked ? lockedServer(name, port, { ...opts, files: group[id] }) : scratchServer(name, port, opts)
   }
-  const a = await start('server', 3002, 'home-server', ROOT_A, { id: 'laptop', port: 3003 })
-  const b = await start('server-b', 3003, 'laptop', ROOT_B, { id: 'home-server', port: 3002 }, { ...(locked ? {} : { CORS_ORIGINS: 'http://localhost:3002' }), ...envB })
+  const a = await start('server', lanePort(3002), 'home-server', ROOT_A, { id: 'laptop', port: lanePort(3003) })
+  const b = await start('server-b', lanePort(3003), 'laptop', ROOT_B, { id: 'home-server', port: lanePort(3002) }, { ...(locked ? {} : { CORS_ORIGINS: `http://localhost:${lanePort(3002)}` }), ...envB })
   const keyed = { 'Content-Type': 'application/json', ...(KEY ? { Authorization: `Bearer ${KEY}` } : {}) }
-  await fetch('http://127.0.0.1:3002/api/fleet/servers', { method: 'POST', headers: keyed, body: JSON.stringify({ address: 'http://localhost:3003' }) })
+  await fetch(`http://127.0.0.1:${lanePort(3002)}/api/fleet/servers`, { method: 'POST', headers: keyed, body: JSON.stringify({ address: `http://localhost:${lanePort(3003)}` }) })
   // Unlocked servers do not share the list (lib/fleet.js), so only locked B is told of A.
-  if (locked) await fetch('http://127.0.0.1:3003/api/fleet/servers', { method: 'POST', headers: keyed, body: JSON.stringify({ address: 'http://localhost:3002' }) })
+  if (locked) await fetch(`http://127.0.0.1:${lanePort(3003)}/api/fleet/servers`, { method: 'POST', headers: keyed, body: JSON.stringify({ address: `http://localhost:${lanePort(3002)}` }) })
 
   // A Claude session already running on each server, as in the rehearsal.
   const require = createRequire(path.join(REPO, 'frontend', 'package.json'))
@@ -11432,12 +11519,12 @@ async function fleetOfTwo({ auth, label, projects = null, warm = [[3002, 'crash-
     s.disconnect()
   }
 
-  const url = locked ? linkIn(runTool('clarity-pair.mjs', ['--print', '--port', '3002'], a.env).out) : 'http://localhost:3002/'
+  const url = locked ? linkIn(runTool('clarity-pair.mjs', ['--print', '--port', String(lanePort(3002))], a.env).out) : `http://localhost:${lanePort(3002)}/`
   const close = () => stopOwned(['server', 'server-b'])
   // B again, as it was (outage: after it was killed). Resumes what its record says ran.
   const restartB = async () => {
     launch('server-b', process.execPath, ['lib/server.js'], { cwd: path.join(REPO, 'clarity-server'), env: b.env })
-    return waitHttp('http://127.0.0.1:3003/health', 40000 * SLOW)
+    return waitHttp(`http://127.0.0.1:${lanePort(3003)}/health`, 40000 * SLOW)
   }
   return { url, close, key: KEY, restartB }
 }
@@ -11493,7 +11580,7 @@ async function pinsCheck() {
     }
     requestAnimationFrame(frame)
   })()` })
-  const v = await acpViewer(page, 'page', { url: 'http://localhost:3002/', project: 'Load A 1' })
+  const v = await acpViewer(page, 'page', { url: `http://localhost:${lanePort(3002)}/`, project: 'Load A 1' })
   const read = async (js) => JSON.parse(await page.evaluate(`JSON.stringify(${js})`))
   const rows = async () => (await read('window.__rows()')).join(' ')
   const focus = () => page.evaluate('window.__focus()')
@@ -11547,7 +11634,7 @@ async function pinsCheck() {
     const seen = await choose(id, ...names)
     const done = async () => (await rows()) === after && (await focus()) === id && (await v.said()).length > had
     await until(done, 10000, line).catch(() => {})
-    await settle([v], 1000)
+    await settle([v])
     const said = (await v.said()).slice(had), orders = [...new Set((await recorded('__trail')).map(t => t.join(' ')))]
     say(`  ${names.join(' > ')} on row ${id}: rows ${await rows()}; focus on ${await focus()}; said ${JSON.stringify(said)}`)
     check(line, (await rows()) === after && (await focus()) === id && said.length === 1 && said[0] === line && orders.every(o => o === before || o === after),
@@ -11562,7 +11649,7 @@ async function pinsCheck() {
   await until(async () => /\bReady\b/i.test(await v.status()), 30000, 'the open session ready')
   await reply('load-a-2')
   await listed('2 1 server 3 4 5 6 7', 10000, 'the one that replied last first')
-  await settle([v], 2000)
+  await settle([v])
   await v.inView(`view.querySelector('[contenteditable=true]').focus()`)
   await key('Escape', 27)
   await until(async () => (await focus()) === '1', 5000, 'Escape to the session list')
@@ -11591,11 +11678,11 @@ async function pinsCheck() {
   say('A NEW REPLY, AND A RELOAD')
   await act('2', ['Pin'], '4 3 2 1 server 5 6 7', 'Load A 2 pinned')
   await reply('load-a-1'); await reply('load-a-2')
-  await settle([v], 1000)
+  await settle([v])
   check('new replies moved nothing', (await rows()) === '4 3 2 1 server 5 6 7', await rows())
   await reload()
   await until(async () => (await rows()) === '4 3 2 1 server 5 6 7' && /\bReady\b/i.test(await v.status()), 60000, 'every row again')
-  await settle([v], 2000)
+  await settle([v])
   const orders = (await recorded('__trail')).filter(t => t.length), frames = (await recorded('__frames')).filter(t => t.rows.length), last = frames[frames.length - 1]
   say(`  the rows as they were drawn: ${orders.map(o => o.join(' ')).join(', then ')}`)
   check('the pinned rows were there from the first', orders[0].slice(0, 3).join(' ') === '4 3 2', orders[0])
@@ -11763,7 +11850,7 @@ async function comeBackCheck() {
   fs.writeFileSync(indexFile, index.replace('<head>', () => `<head><script>${recorders}</script>`))
   try {
     const page = await startEdge()
-    const v = await acpViewer(page, 'page', { url: 'http://localhost:3002/', project: 'Load A 1' })
+    const v = await acpViewer(page, 'page', { url: `http://localhost:${lanePort(3002)}/`, project: 'Load A 1' })
     v.said = async () => JSON.parse(await page.evaluate('JSON.stringify(window.__heard || [])'))
     const place = async () => JSON.parse(await page.evaluate('JSON.stringify(window.__place())'))
     const key = async (k, vk, modifiers = 0) => {
@@ -11785,7 +11872,7 @@ async function comeBackCheck() {
       const message = from === OLDER_PLACE ? OLDER : MIDDLE
       await reload()
       await upToDate('the start')
-      await settle([v], 1000)
+      await settle([v])
       await focusBox()
       await key('a', 65, 2)
       await key('Backspace', 8)
@@ -11802,7 +11889,7 @@ async function comeBackCheck() {
       await step('ArrowDown', 40)
       if (from === 'session list') await page.evaluate(`[...document.querySelectorAll('[role=treeitem]')].find(r => (r.getAttribute('data-fui-tree-item-value') || '').endsWith(':${ROW}')).focus()`)
       if (from === 'prompt box') await focusBox()
-      await settle([v], 1000)
+      await settle([v])
       const at = await place()
       const want = { 'message list': 'message list', [OLDER_PLACE]: 'message list', 'session list': `session list row ${ROW}`, 'prompt box': 'prompt box' }[from]
       if (at.focus !== want || !at.message.includes(message) || at.typed !== TYPED) throw new Error(`${from}: not at the start: ${JSON.stringify(at)}`)
@@ -11836,9 +11923,9 @@ async function comeBackCheck() {
     // on its own page for that, edge://discards. It never does so to a tab being debugged, so the harness
     // lets go of it, and takes hold of it again once the browser has loaded it.
     WAYS.discarded = async () => {
-      const tab = await (await fetch('http://127.0.0.1:9333/json/new?edge://discards', { method: 'PUT' })).json()
+      const tab = await (await fetch(`http://127.0.0.1:${lanePort(9333)}/json/new?edge://discards`, { method: 'PUT' })).json()
       const tabs = await cdpConnect(tab.webSocketDebuggerUrl)
-      const row = `[...document.querySelector('discards-main').shadowRoot.querySelector('discards-tab').shadowRoot.querySelectorAll('#tab-discards-info-table-body tr')].find(r => r.textContent.includes('localhost:3002'))`
+      const row = `[...document.querySelector('discards-main').shadowRoot.querySelector('discards-tab').shadowRoot.querySelectorAll('#tab-discards-info-table-body tr')].find(r => r.textContent.includes('localhost:${lanePort(3002)}'))`
       const state = async () => ((await tabs.evaluate(`(${row} || {}).innerText`)) || '').replace(/\s+/g, ' ')
       const press = (name) => tabs.evaluate(`[...${row}.querySelectorAll('.actions-cell div')].find(e => e.textContent.trim() === '[${name}]').click()`)
       await until(async () => / hidden loaded /.test(await state()), 10000, 'the tab in the list of tabs')
@@ -11850,12 +11937,12 @@ async function comeBackCheck() {
       await until(() => tabs.evaluate(`![...${row}.querySelectorAll('.actions-cell div')].find(e => e.textContent.trim() === '[Load]').hasAttribute('disabled')`), 10000, 'Load can be pressed')
       await press('Load')
       let again = null
-      await until(async () => (again = (await (await fetch('http://127.0.0.1:9333/json/list')).json()).find(t => t.type === 'page' && t.url.includes('localhost:3002'))), 15000, 'the tab loading again')
+      await until(async () => (again = (await (await fetch(`http://127.0.0.1:${lanePort(9333)}/json/list`)).json()).find(t => t.type === 'page' && t.url.includes(`localhost:${lanePort(3002)}`))), 15000, 'the tab loading again')
       Object.assign(page, await cdpConnect(again.webSocketDebuggerUrl))
       await page.send('Page.enable')
       await page.send('Emulation.setFocusEmulationEnabled', { enabled: true })
       tabs.close()
-      await fetch('http://127.0.0.1:9333/json/close/' + tab.id)
+      await fetch(`http://127.0.0.1:${lanePort(9333)}/json/close/` + tab.id)
       say('  the page can tell: ' + await page.evaluate(`'document.wasDiscarded is ' + document.wasDiscarded + ', navigation type is ' + performance.getEntriesByType('navigation')[0].type`))
     }
     const only = opt('only', '')
@@ -11868,7 +11955,7 @@ async function comeBackCheck() {
         await page.evaluate('window.__trail = []')
         await comeBack()
         await upToDate(`${way}, ${from}`)
-        await settle([v], 2000)
+        await settle([v])
         const after = await place()
         const all = await v.said()
         const said = (way === 'reloaded' || way === 'discarded' ? all : all.slice(saidBefore)).map(l => l.replace(/\d{1,2}:\d\d( [AP]M)?/g, '<time>'))
@@ -11903,9 +11990,9 @@ async function railStillCheck() {
   const list = (tag) => [1, 2, 3].map(i => ({ project_id: `load-${tag}-${i}`, name: `Load ${tag.toUpperCase()} ${i}`, relative_path: `./load-${tag}-${i}`, bridge: 'direct' }))
   // The scripted turn (SUBAGENT) lasts about 40 s: longer than the cut, the return and the reading of the row.
   const fleet = await fleetOfTwo({ auth: 'locked', label: 'railstill', projects: { a: list('a'), b: list('b') },
-    warm: [[3002, 'load-a-1'], [3002, 'load-a-2'], [3003, 'load-b-1'], [3003, 'load-b-2']],
+    warm: [[lanePort(3002), 'load-a-1'], [lanePort(3002), 'load-a-2'], [lanePort(3003), 'load-b-1'], [lanePort(3003), 'load-b-2']],
     cliEnv: { FAKE_CLI_SUBAGENT_TASKS: '7', FAKE_CLI_SUBAGENT_GAP_MS: '5000' } })
-  const PORT = { A: 3002, B: 3003 }
+  const PORT = { A: lanePort(3002), B: lanePort(3003) }
   const FOCUSED = 'laptop:load-b-2'
   const page = await startEdge()
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
@@ -11973,14 +12060,14 @@ async function railStillCheck() {
     blocked = blocked.filter(s => s !== server)
     await block()
     await page.evaluate(`window.dispatchEvent(new Event('online'))`)
-    await sleep(1500)
+    await page.quiet()
   }
   const round = async (what, run) => {
     say('ROUND - ' + what)
     await page.evaluate(`(document.querySelector('[role=treeitem][data-fui-tree-item-value="${FOCUSED}"]').focus(), window.__record())`)
     await run()
     await until(allBack, 40000, `${what}: every session back`)
-    await sleep(1000)
+    await page.quiet()
     const got = JSON.parse(await page.evaluate('window.__recorded()'))
     check(`${what}: focus never left its row`, got.focuses.length === 1 && got.focuses[0] === FOCUSED, JSON.stringify(got.focuses))
     return got.orders
@@ -11997,7 +12084,7 @@ async function railStillCheck() {
   await until(async () => (await v.rows()).some(r => r.includes('The second half ends it.')), 20000, 'the reply on Load B 2')
   await v.open('Load A 1')
   await until(async () => /^(1 active-sessions \| )?\d laptop:load-b-2/.test(await page.evaluate('window.__rows()')), 10000, 'Load B 2 first, by its reply')
-  await settle([v], 1500)   // the opened session's prompt box takes focus: before the row is given it
+  await settle([v])   // the opened session's prompt box takes focus: before the row is given it
   await page.evaluate(`document.querySelector('[role=treeitem][data-fui-tree-item-value="${FOCUSED}"]').focus()`)
   say('  rail: ' + await page.evaluate('window.__rows()'))
   check('focus is on the row of a session of B', await page.evaluate('window.__focus()') === FOCUSED)
@@ -12009,10 +12096,10 @@ async function railStillCheck() {
     const before = await page.evaluate('window.__sockets.length')
     await page.evaluate('(window.__setHidden(true), window.__sleep(600000), window.__setHidden(false))')
     await until(async () => (await page.evaluate('window.__sockets.length')) > before, 10000, 'the connections opened again')
-    await sleep(1000)
+    await page.quiet()
   }))
 
-  const s = await socketClient({ port: 3003, auth: { token: fleet.key } })
+  const s = await socketClient({ port: lanePort(3003), auth: { token: fleet.key } })
   await joinProject(s, 'load-b-1')
   await sendInput(s, s.session_id, 'SUBAGENT')
   await until(async () => /^Working/.test(await labelOf('laptop:load-b-1')), 15000, 'Load B 1 working')
@@ -12061,23 +12148,22 @@ async function addProjectTwoCheck() {
   const page = await startEdge()
   await page.send('Page.enable')
   await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
-  await page.send('Page.navigate', { url: fleet.url })
-  await sleep(12000)
+  await page.open(fleet.url)
   const click = (js) => page.evaluate(`(() => { const el = ${js}; if (el) { el.click(); return true } return false })()`)
   const inDialog = (sel) => `document.querySelector('[role=dialog]')?.querySelector(${JSON.stringify(sel)})`
   const items = (text) => `[...document.querySelectorAll('[role^=menuitem]')].find(i => i.textContent.trim() === ${JSON.stringify(text)})`
   const pickServer = async (name) => {
     await click(inDialog('[role=combobox]'))
-    await sleep(600)
+    await page.quiet()
     await click(`[...document.querySelectorAll('[role=option]')].find(o => o.textContent.trim() === ${JSON.stringify(name)})`)
-    await sleep(2500)
+    await page.quiet()
   }
   // The agents listed under Change agent, for the server picked now.
   const agentsListed = async () => {
     await click(inDialog('button[aria-label^="Select model"]'))
-    await sleep(800)
+    await page.quiet()
     await click(items('Change agent'))
-    await sleep(800)
+    await page.quiet()
     const list = JSON.parse(await page.evaluate(`JSON.stringify((() => {
       const menus = [...document.querySelectorAll('[role=menu]')]
       const sub = menus[menus.length - 1]
@@ -12088,7 +12174,7 @@ async function addProjectTwoCheck() {
   const closeMenus = async () => { for (let i = 0; i < 4 && await page.evaluate("!!document.querySelector('[role=menu]')"); i++) { await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); await sleep(200) } }
 
   await click(`document.querySelector('[role=toolbar][aria-label="Sidebar actions"] button[aria-label="Add project"]')`)
-  await sleep(1500)
+  await page.quiet()
   await pickServer('home-server')
   const onA = await agentsListed()
   say(`  home-server: Change agent lists ${JSON.stringify(onA)}`)
@@ -12099,27 +12185,27 @@ async function addProjectTwoCheck() {
   const onB = await agentsListed()
   say(`  laptop: Change agent lists ${JSON.stringify(onB)}`)
   await click(items('Test agent'))
-  await sleep(1500)
+  await page.quiet()
   await click(`[...document.querySelectorAll('[role^=menuitem]')].find(i => i.textContent.trim() === 'Test Model B')`)
-  await sleep(800)
+  await page.quiet()
   const chosen = await page.evaluate(`(${inDialog('button[aria-label^="Select model"]')} || {}).getAttribute?.('aria-label') || null`)
   say(`  after Test agent > Test Model B: the model button says "${chosen}"`)
   const nameBox = inDialog('input')
   await page.evaluate(`(() => { const i = ${nameBox}; i.focus() })()`)
   await page.send('Input.insertText', { text: NAME })
-  await sleep(300)
+  await page.quiet()
   const createLabel = await page.evaluate(`(() => { const b = [...document.querySelector('[role=dialog]').querySelectorAll('button')].find(b => /^Create/.test(b.getAttribute('aria-label') || b.textContent)); if (!b) return null; b.click(); return b.getAttribute('aria-label') })()`)
   say(`  clicked "${createLabel}"`)
-  await sleep(4000)
+  await page.quiet()
   const dialogOpen = await page.evaluate("!!document.querySelector('[role=dialog]')")
-  const onLaptop = await fetch('http://127.0.0.1:3003/api/projects').then(r => r.json()).catch(() => null)
+  const onLaptop = await fetch(`http://127.0.0.1:${lanePort(3003)}/api/projects`).then(r => r.json()).catch(() => null)
   const list = onLaptop?.projects || onLaptop || []
   const made = (Array.isArray(list) ? list : []).find(p => p.name === NAME)
-  const onHome = await fetch('http://127.0.0.1:3002/api/projects').then(r => r.json()).catch(() => null)
+  const onHome = await fetch(`http://127.0.0.1:${lanePort(3002)}/api/projects`).then(r => r.json()).catch(() => null)
   const homeList = onHome?.projects || onHome || []
   const leaked = (Array.isArray(homeList) ? homeList : []).some(p => p.name === NAME)
   say(`  laptop has it: ${JSON.stringify(made && { session_type: made.session_type, model: made.model })}; home-server has it: ${leaked}`)
-  if (made) await fetch(`http://127.0.0.1:3003/api/projects/${made.project_id}?deleteFiles=true`, { method: 'DELETE' }).catch(() => {})
+  if (made) await fetch(`http://127.0.0.1:${lanePort(3003)}/api/projects/${made.project_id}?deleteFiles=true`, { method: 'DELETE' }).catch(() => {})
   page.close()
   await fleet.close()
   const checks = {
@@ -12176,8 +12262,8 @@ async function agentMessageCheck() {
     FAKE_ACP_SCRIPT: script, FAKE_ACP_MEMORY: memory }
   let { server, ok } = await startDevServer({ graceful: true, env })
   if (!ok) throw new Error('the server did not come up')
-  const controlLog = () => fs.readFileSync(path.join(PROFILE_DIR, 'control-log-3002.jsonl'), 'utf8')
-  const logStart = fs.existsSync(path.join(PROFILE_DIR, 'control-log-3002.jsonl')) ? controlLog().length : 0
+  const controlLog = () => fs.readFileSync(path.join(PROFILE_DIR, `control-log-${lanePort(3002)}.jsonl`), 'utf8')
+  const logStart = fs.existsSync(path.join(PROFILE_DIR, `control-log-${lanePort(3002)}.jsonl`)) ? controlLog().length : 0
 
   let pass = true
   const check = (what, good, seen) => { pass = pass && !!good; say(`  ${good ? 'right' : 'WRONG'}: ${what}${good ? '' : ` - ${JSON.stringify(seen)}`}`) }
@@ -12230,7 +12316,7 @@ async function agentMessageCheck() {
     window.fetch = (u, o) => { if (String(u).endsWith('/api/client-log')) { const { tag, data } = JSON.parse(o.body); if (tag === 'speech:voice') window.__spoken.push(data.text) } return post(u, o) }
     SpeechSynthesis.prototype.speak = function (u) { setTimeout(() => u.dispatchEvent(new Event('end')), 5) }
   })()` })
-  const v = await acpViewer(page, 'page', { url: 'http://localhost:3002/', project: 'Photo Organizer' })
+  const v = await acpViewer(page, 'page', { url: `http://localhost:${lanePort(3002)}/`, project: 'Photo Organizer' })
   const read = async (js) => JSON.parse(await page.evaluate(`JSON.stringify(${js})`))
   const heard = async () => ({ said: await v.said(), spoken: await read('window.__spoken || []') })
   const since = async (was) => { const now = await heard(); return { said: now.said.slice(was.said.length), spoken: now.spoken.slice(was.spoken.length) } }
@@ -12295,16 +12381,16 @@ async function agentMessageCheck() {
   const rowsWith = (words) => v.inView(`return [...view.querySelectorAll('[aria-label="Messages"] [role=option]')].filter(o => (o.innerText || '').includes(${JSON.stringify(words)}))
     .map(o => ({ words: o.innerText.replace(/\\s+/g, ' ').trim().slice(0, 90), expanded: o.getAttribute('aria-expanded') ?? (o.querySelector('[aria-expanded]') || o).getAttribute('aria-expanded') }))`)
   const nothing = (h) => !h.said.length && !h.spoken.length
-  await settle([v], 1000)
+  await settle([v])
 
   say('THE PAGE ON ANOTHER SESSION')
   let was = await heard()
   await tell(AGENTS, 'Marked, away. Where is the kettle?', FROM)
-  await settle([v], 1200)
+  await settle([v])
   let h = await since(was)
   check('marked, all four agents: nothing said, no voice, none unread', nothing(h) && !(await unread()).length, { ...h, unread: await unread() })
   await tell(['codex', 'copilot', 'grok'], 'Marked, PERMISSION needed. Where is the kettle?', FROM)
-  await settle([v], 1200)
+  await settle([v])
   h = await since(was)
   check('marked, with a permission request: answered as ever, and the turn is silent', nothing(h) && !(await unread()).length, { ...h, unread: await unread() })
   await tell(AGENTS, 'Plain, away. Where is the kettle?')
@@ -12316,18 +12402,18 @@ async function agentMessageCheck() {
   say('ON THE SESSION ITSELF')
   for (const a of AGENTS) {
     await v.open(NAMES[a])
-    await settle([v], 800)
+    await settle([v])
     await clearBox()
     was = await heard()
     await tell([a], 'Plain, here. Where is the kettle?')
     await until(async () => (await since(was)).said.some(l => /Completed$/.test(l)) && (await box()).includes(REPLY), 10000, 'the plain turn told').catch(() => {})
-    await settle([v], 600)
+    await settle([v])
     h = await since(was)
     check(`${a}, unmarked: the answer said, then Completed, and it is in the prompt box`, h.said.join(' ').includes(REPLY) && h.said.some(l => /Completed$/.test(l)) && (await box()).includes(REPLY), { ...h, box: await box() })
     await clearBox()
     was = await heard()
     await tell([a], 'Marked, here. Where is the kettle?', FROM)
-    await settle([v], 1000)
+    await settle([v])
     h = await since(was)
     check(`${a}, marked: nothing said, no voice, the prompt box empty`, nothing(h) && !(await box()), { ...h, box: await box() })
     let seen = await listed()
@@ -12341,7 +12427,7 @@ async function agentMessageCheck() {
     await watch()
     was = await heard()
     await tell([a], 'Marked, below. Where is the kettle?', from('the one below'))
-    await settle([v], 600)
+    await settle([v])
     h = await since(was)
     const still = await active()
     check(`${a}: an exchange that comes while the person is on another row moves nothing under them`,
@@ -12356,7 +12442,7 @@ async function agentMessageCheck() {
     const on = await active()
     await watch()
     await slow
-    await settle([v], 600)
+    await settle([v])
     h = await since(was)
     check(`${a}: Down reaches the row, and nothing on it changes or is said while its answer is written`,
       on?.name === rowName(a, 'a slow one') && nothing(h) && !(await moves()).length && JSON.stringify(await active()) === JSON.stringify(on), { on, ...h, moves: await moves(), now: await active() })
@@ -12371,10 +12457,10 @@ async function agentMessageCheck() {
   for (const a of ['claude', 'codex']) {
     await v.open(NAMES[a])
     await tell([a], [{ type: 'text', text: 'Marked, with a picture. Where is the kettle?' }, picture], from('see the plan'))
-    await settle([v], 600)
+    await settle([v])
     for (const [width, height] of [[502, 360], [360, 502], [1200, 900]]) {
       await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
-      await settle([v], 600)
+      await settle([v])
       await toList()
       const fits = () => v.inView(`${LIST} const r = row.getBoundingClientRect(), l = list.getBoundingClientRect(), icon = row.querySelector('svg')
         return { inside: r.left >= l.left - 1 && r.right <= l.right + 1 && r.top < l.bottom && r.bottom > l.top, wide: list.scrollWidth - list.clientWidth, page: document.documentElement.scrollWidth - innerWidth, icon: icon?.getAttribute('aria-hidden'), pictures: row.querySelectorAll('img').length, name: row.getAttribute('aria-label') }`)
@@ -12395,16 +12481,16 @@ async function agentMessageCheck() {
   say('A TURN THAT FAILS')
   await v.open('Photo Organizer')
   await until(async () => !(await unread()).length, 5000, 'none unread')
-  await settle([v], 800)
+  await settle([v])
   const failure = async (sentBy) => {
     was = await heard()
     await tell(AGENTS, `${sentBy ? 'Marked' : 'Plain'}, this one FAILS.`, sentBy)
     await until(async () => (await unread()).length === 4, 8000, 'all four unread').catch(() => {})
-    await settle([v], 800)
+    await settle([v])
     const got = { ...(await since(was)), unread: (await unread()).sort() }
     for (const a of got.unread) await v.open(NAMES[a])
     await v.open('Photo Organizer')
-    await settle([v], 800)
+    await settle([v])
     return got
   }
   const marked = await failure(FROM), plain = await failure(null)
@@ -12415,7 +12501,7 @@ async function agentMessageCheck() {
   check('away: all four are unread, marked or not, and the same lines are said', marked.unread.length === 4 && told(marked) === told(plain), {})
   for (const a of AGENTS) {
     await v.open(NAMES[a])
-    await settle([v], 600)
+    await settle([v])
     was = await heard()
     await tell([a], 'Marked, here, this one FAILS.', FROM)
     await until(async () => (await since(was)).said.some(l => l.includes('failed on purpose')), 8000, 'the failure said').catch(() => {})
@@ -12431,7 +12517,7 @@ async function agentMessageCheck() {
     for (const a of AGENTS) {
       await v.open(NAMES[a])
       await until(async () => (await listed()).exchanges.some(r => r.name === rowName(a, 'the last one')), 20000, `${a}: its conversation after the ${how}`).catch(() => {})
-      await settle([v], 600)
+      await settle([v])
       const seen = await listed()
       const [typed] = await rowsWith('Plain, here.')
       const last = seen.exchanges.filter(r => r.name === rowName(a, 'the last one'))
@@ -12592,13 +12678,13 @@ async function orderedLoadCheck() {
   ]
   const projects = { a: list('a'), b: list('b') }
   const VIEWED = 'Ord B 1'
-  const fleet = await fleetOfTwo({ auth: 'locked', label: 'orderedload', projects, warm: [[3002, 'ord-a-1'], [3002, 'ord-a-2'], [3003, 'ord-b-1']],
+  const fleet = await fleetOfTwo({ auth: 'locked', label: 'orderedload', projects, warm: [[lanePort(3002), 'ord-a-1'], [lanePort(3002), 'ord-a-2'], [lanePort(3003), 'ord-b-1']],
     cliEnv: { CLARITY_TEST_PROJECTS_DELAY_MS: String(ORDEREDLOAD_LIST_MS) }, envB: { CLARITY_TEST_ACK_DELAY_MS: String(ORDEREDLOAD_ACK_MS) } })
   // One running ACP session, on A.
   {
     const require = createRequire(path.join(REPO, 'frontend', 'package.json'))
     const { io } = require('socket.io-client')
-    const s = io('http://localhost:3002/unified', { transports: ['websocket'], auth: { token: fleet.key } })
+    const s = io(`http://localhost:${lanePort(3002)}/unified`, { transports: ['websocket'], auth: { token: fleet.key } })
     await new Promise(r => s.on('connect', r))
     const started = await new Promise(r => s.emit('unified:start-session', { project_id: 'home-server:ord-a-acp' }, r))
     if (!started?.ok) throw new Error(`no ACP session: ${JSON.stringify(started)}`)
@@ -12671,7 +12757,7 @@ async function orderedLoadCheck() {
   await until(async () => settled(await railNow()) && joins.length >= 10 && joins.every(j => j.answered !== null), 120000, 'every session loaded after the reload')
     .catch(e => say(`  ${e.message}`))
   const loadMs = Date.now() - t0
-  await settle([v], 3000)
+  await settle([v])
   const rail = (await railNow()).filter(ordName)
   const names = JSON.parse(await page.evaluate('JSON.stringify(window.__names)'))
   // The release lookup asks GitHub (issue #93): whether an update is offered
@@ -12693,7 +12779,7 @@ async function orderedLoadCheck() {
     }
     requestAnimationFrame(() => { look(); requestAnimationFrame(() => { look(); done(JSON.stringify({ found: true, shown })) }) })
   })`))
-  await sleep(3000)   // anything the choice sends, on the throttled link
+  await page.quiet(60000)   // anything the choice sends, on the throttled link
   recording = false
   await page.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
   const visitAsks = asks.filter(a => a.endsWith(` ${ORDEREDLOAD_VISIT}`))
@@ -12826,7 +12912,7 @@ async function slowLoadCheck() {
   }
   const acpRun = async (port, project) => {
     const s = await connect(`http://localhost:${port}/unified`)
-    const started = await new Promise(r => s.emit('unified:start-session', { project_id: `${port === 3002 ? 'home-server' : 'laptop'}:${project}` }, r))
+    const started = await new Promise(r => s.emit('unified:start-session', { project_id: `${port === lanePort(3002) ? 'home-server' : 'laptop'}:${project}` }, r))
     if (!started?.ok) throw new Error(`no ACP session for ${project}: ${JSON.stringify(started)}`)
     for (let t = 1; t <= 3; t++) {
       const done = new Promise(r => { const on = (d) => { if (d.working === false) { s.off('unified:working', on); r() } }; s.on('unified:working', on) })
@@ -12836,12 +12922,12 @@ async function slowLoadCheck() {
     s.disconnect()
   }
   const jobs = []
-  for (const [port, tag] of [[3002, 'a'], [3003, 'b']]) {
+  for (const [port, tag] of [[lanePort(3002), 'a'], [lanePort(3003), 'b']]) {
     for (let i = 1; i <= 3; i++) { jobs.push(claudeRun(port, `load-${tag}-${i}`)); running.push(`Load ${tag.toUpperCase()} ${i}`) }
     jobs.push(acpRun(port, `load-${tag}-acp-1`)); running.push(`Load ${tag.toUpperCase()} ACP 1`)
   }
   await Promise.all(jobs)
-  for (const port of [3002, 3003]) {
+  for (const port of [lanePort(3002), lanePort(3003)]) {
     const p = await (await fetch(`http://127.0.0.1:${port}/api/projects`, { headers: { 'x-clarity-token': fleet.key } })).json()
     say(`  :${port} projects ${p.projects.length}, running ${p.projects.filter(x => x.running).map(x => x.project_id).join(' ')}`)
   }
@@ -13008,7 +13094,7 @@ async function slowLoadCheck() {
 const isLostLine = (l) => /^Lost .+, reconnecting\.$/.test(l) || l.startsWith('Connection lost to ')
 const TASKREREAD_ACK_MS = 800
 const TASKREREAD_LIST_MS = 1500
-const TASKREREAD_GAP_MS = 1500
+const TASKREREAD_GAP_MS = 900
 const TASKREREAD_TASKS = 50
 // The newest page (shared/config/historyPage.js, 50 events) no longer reaches the launch: 3 events a task.
 const TASKREREAD_PAST_PAGE = 19
@@ -13046,7 +13132,7 @@ async function showKeptCheck() {
   const startsAs = await buttons()
   await press('Hide thinking')
   await press('Show tool calls')
-  await sleep(500)
+  await page.quiet()
   const chosen = await buttons()
   await v.open('Crash Lab')
   await ready('Crash Lab on screen')
@@ -13170,7 +13256,7 @@ async function taskRereadCheck() {
   await run('reconnect', reconnect)
   await run('switch', async () => {
     await v.open('Crash Lab')
-    await sleep(2000)
+    await page.quiet()
     await v.open(PROJECT)
   })
   // A PAGE PAST ITS LAUNCH (2026-11-22). The newest page a join gets is
@@ -13186,7 +13272,7 @@ async function taskRereadCheck() {
 
   phase = 'finish'
   await until(async () => { await collect(); return heard.some(h => h.line.startsWith(`${AGENT} finished`)) }, TASKREREAD_TASKS * TASKREREAD_GAP_MS + 60000, 'the finish of the sub-agent said')
-  await settle([v], 3000)
+  await settle([v])
   await collect()
   await page.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
 
@@ -13202,7 +13288,7 @@ async function taskRereadCheck() {
     phase = name
     await v.send('Play the BGAGENTS turn.')
     await until(async () => { await collect(); return heard.slice(from).some(h => h.line.includes('Both background agents are done.')) }, 90000, `${name}: the end of the turn said`)
-    await settle([v], 2000)
+    await settle([v])
     await collect()
     const lines = heard.slice(from).map(h => h.line)
     const rows = await v.rows()
@@ -13219,7 +13305,7 @@ async function taskRereadCheck() {
     launchSaid: shownBg.lines.filter(l => l.startsWith('Clear prompt on send'))
   }
   const toggled = await v.inView(`const b = view.querySelector('[aria-label="Hide sub agent"]'); if (!b) return false; b.click(); return true`)
-  await sleep(1000)
+  await page.quiet()
   const hiddenBg = await background('background, sub-agents hidden')
   bg.toggled = toggled
   bg.hiddenSaid = hiddenBg.lines.filter(l => SUB_WORDS.test(l))
@@ -13283,16 +13369,16 @@ async function slowLinkCheck() {
     const realFetch = window.fetch
     window.fetch = function (resource, init) {
       const url = String(resource && resource.url || resource)
-      if (!url.includes(':3003')) return realFetch.apply(this, arguments)
-      const entry = [Date.now(), url.split(':3003')[1], null]
+      if (!url.includes(':${lanePort(3003)}')) return realFetch.apply(this, arguments)
+      const entry = [Date.now(), url.split(':${lanePort(3003)}')[1], null]
       window.__rail.fetches.push(entry)
       return realFetch.apply(this, arguments).finally(() => { entry[2] = Date.now() })
     }
     const RealSocket = window.WebSocket
     window.WebSocket = function (url, protocols) {
       const ws = new RealSocket(url, protocols)
-      if (String(url).includes(':3003')) {
-        const entry = [Date.now(), 'websocket ' + String(url).split(':3003')[1].split('?')[0] + ' opened', null]
+      if (String(url).includes(':${lanePort(3003)}')) {
+        const entry = [Date.now(), 'websocket ' + String(url).split(':${lanePort(3003)}')[1].split('?')[0] + ' opened', null]
         window.__rail.fetches.push(entry)
         ws.addEventListener('open', () => { entry[2] = Date.now() })
         // Every socket.io request to B ("42/ns,<id>[event") and when its answer ("43/ns,<id>") came.
@@ -13353,8 +13439,8 @@ async function slowLinkCheck() {
     const t = Date.now()
     let ok = true
     try { await act(); await until(done, ms, name) } catch (e) { ok = false; say(`  ${name}: ${e.message}`) }
-    // Let a late answer land, so a second "Still waiting" would be heard here.
-    await sleep(SLOWLINK_ACK_MS + 4000)
+    // Every answer has landed, the late ones too, so a second "Still waiting" would be heard here.
+    await page.quiet(60000)
     const lines = (await v.said()).slice(before)
     const waiting = lines.filter(l => /^Still waiting for /.test(l)).length
     say(`  [${name}] ${ok ? 'completed' : 'DID NOT COMPLETE'} in ${Date.now() - t} ms; "Still waiting" ${waiting} time(s); said ${JSON.stringify(lines.map(l => l.slice(0, 70)))}`)
@@ -13483,7 +13569,7 @@ async function disconnectJamCheck() {
   if (!stack.ok) throw new Error('stack did not come up')
   let server = stack.server
   const running = async (project_id) => {
-    try { return !!(await (await fetch('http://127.0.0.1:3002/api/projects')).json()).projects.find(p => p.project_id === project_id)?.running }
+    try { return !!(await (await fetch(`http://127.0.0.1:${lanePort(3002)}/api/projects`)).json()).projects.find(p => p.project_id === project_id)?.running }
     catch { return null }
   }
 
@@ -13505,7 +13591,7 @@ async function disconnectJamCheck() {
   const settled = async (v, what) => {
     try { await until(async () => { const st = await v.status(); return !!st && !/connecting|reconnecting|offline|not connected/i.test(st) }, 30000, `${what}: connected`) }
     finally { say(`  ${what}: status "${await v.status()}"`) }
-    await settle([v], 1500)
+    await settle([v])
   }
   await settled(starter, 'the starter page')
   await starter.send('Warm up')
@@ -13519,7 +13605,7 @@ async function disconnectJamCheck() {
   say(`  started from a second page: Crash Lab running ${await running('crash-lab')}, ACP Lab running ${await running('acp-lab')}`)
 
   const v = await acpViewer(page, 'page', { project: 'Crash Lab' })
-  await settle([v], 2000)
+  await settle([v])
   const saved = await page.evaluate(`JSON.stringify(Object.keys(sessionStorage).filter(k => k.startsWith('claudeSessionId_')))`)
   say(`  the page under test has saved session ids: ${saved}`)
 
@@ -13535,8 +13621,8 @@ async function disconnectJamCheck() {
     }
     return items
   }
-  // The server's sockets only: Vite's own (to :5174) reloads the page when it closes.
-  const serverSockets = `window.__sockets.filter(ws => ws.url.includes(':3002'))`
+  // The server's sockets only.
+  const serverSockets = `window.__sockets.filter(ws => ws.url.includes(':${lanePort(3002)}'))`
   const openSockets = () => page.evaluate(`${serverSockets}.filter(ws => ws.readyState === 1).length`)
 
   const results = []
@@ -13546,7 +13632,7 @@ async function disconnectJamCheck() {
     await act()
     let label = null
     try { await until(async () => row.test(label = await rowLabel(name)), ms, `${what}: the row`) } catch { /* judged below */ }
-    await settle([v], 1500)
+    await settle([v])
     const lines = (await v.said()).slice(before)
     const isRunning = await running(name === 'Crash Lab' ? 'crash-lab' : 'acp-lab')
     const falseStop = lines.includes('Session stopped') && isRunning === true
@@ -13563,7 +13649,7 @@ async function disconnectJamCheck() {
   // Brett's sequence on one project. away: what happens while it is Disconnected.
   const sequence = async (pass, { name, reply, prompt, away, stopWhileAway = false }) => {
     await v.open(name)
-    await settle([v], 1500)
+    await settle([v])
     const ready = new RegExp(`^${name}, (Ready|Unread)`)
     const idle = new RegExp(`^${name}$`)
     const disc = new RegExp(`^${name}, Disconnected, session running`)
@@ -13583,13 +13669,13 @@ async function disconnectJamCheck() {
     const beforeResume = await replies()
     await step(pass, 'Resume', () => pick(name, 'Resume'), { name, row: ready, server: true, ms: 45000 })
     try { await until(async () => (await replies()) > beforeResume, 30000, `${pass}: the reply to the resume`) } catch (e) { say(`  [${pass}] ${e.message}`) }
-    await settle([v], 1500)
+    await settle([v])
     const beforeSend = await replies()
     const saidBefore = (await v.said()).length
     await v.send(prompt)
     let shown = false
     try { await until(async () => (await replies()) > beforeSend, 30000, `${pass}: the reply to "${prompt}"`); shown = true } catch (e) { say(`  [${pass}] ${e.message}`) }
-    await settle([v], 2000)
+    await settle([v])
     const saidReply = (await v.said()).slice(saidBefore).filter(l => l.includes(reply)).length
     say(`  [${pass}] "${prompt}": reply shown ${shown}; reply said ${saidReply} time(s); row "${await rowLabel(name)}"`)
     results.push({ pass, what: 'the reply to the send', ok: shown && saidReply === 1 })
@@ -13715,14 +13801,14 @@ async function outageCheck() {
   const turn = async (what, name, prompt, reply) => {
     await v.open(name)
     try { await until(async () => !/connecting|reconnecting|offline|not connected|disconnected/i.test(await v.status()), 30000, `${what}: ${name} connected`) } catch (e) { say('  ' + e.message) }
-    await settle([v], 1500)
+    await settle([v])
     // The list draws only its newest rows, so the reply is found by its place: after this send's own row.
     const answered = async () => { const rows = await v.rows(); const at = rows.findLastIndex(r => r.includes(prompt)); return at >= 0 && rows.slice(at + 1).some(r => r.includes(reply)) }
     const saidBefore = (await v.said()).length
     await v.send(prompt)
     let shown = false
     try { await until(answered, 45000, `${what}: the reply on ${name}`); shown = true } catch (e) { say('  ' + e.message) }
-    await settle([v], 2000)
+    await settle([v])
     const saidTimes = (await v.said()).slice(saidBefore).filter(l => l.includes(reply)).length
     check(`${what}: a send to ${name} is answered and said once`, shown && saidTimes === 1, `shown ${shown}, said ${saidTimes} time(s), status "${await v.status()}"`)
   }
@@ -13767,7 +13853,7 @@ async function outageCheck() {
   say('STEP 2 - an ACP session on B')
   await turn('before', 'Echo B ACP', 'outage one: Play the STREAM turn.', ACP_REPLY)
   await v.open('Echo B')
-  await settle([v], 1500)
+  await settle([v])
 
   // 2. B KILLED, KEPT DOWN, BACK.
   say(`STEP 3 - B killed, kept down past ${OUTAGE_ATTEMPTS} attempts and three health checks`)
@@ -13782,7 +13868,7 @@ async function outageCheck() {
   check('B down: the row reads Offline', OFFLINE.test(offlineLabel || ''), `"${offlineLabel}" ${Date.now() - downAt} ms after the kill`)
   say('  B started again: ' + await fleet.restartB())
   check('B back: its row recovers with no reload', await recovered('B back', 90000))
-  await settle([v], 3000)
+  await settle([v])
   await judgeSaid('B down and back', from, { lostB: 1 })
   await turn('after B came back', 'Echo B ACP', 'outage two: Play the STREAM turn.', ACP_REPLY)
   await turn('after B came back', 'Echo B', 'outage two', CLAUDE_REPLY)
@@ -13792,7 +13878,7 @@ async function outageCheck() {
   // longer than the retry budget. CDP offline alone leaves an open WebSocket
   // connected (run 2), so the page's sockets are closed by hand (the wrapper).
   await page.send('Network.enable', { maxTotalBufferSize: 0 })
-  const SERVERS = ['*localhost:3002*', '*localhost:3003*']
+  const SERVERS = [`*localhost:${lanePort(3002)}*`, `*localhost:${lanePort(3003)}*`]
   const cut = async () => {
     await page.send('Network.setBlockedURLs', { urls: SERVERS })
     await page.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
@@ -13816,7 +13902,7 @@ async function outageCheck() {
   await uncut()
   await page.evaluate(`window.dispatchEvent(new Event('online'))`)
   check('online again: both rows recover with no reload', await recovered('online again', 60000))
-  await settle([v], 3000)
+  await settle([v])
   await judgeSaid('asleep and online', from)
   await turn('after coming online', 'Echo B ACP', 'outage three: Play the STREAM turn.', ACP_REPLY)
   await turn('after coming online', 'Echo B', 'outage three', CLAUDE_REPLY)
@@ -13836,7 +13922,7 @@ async function outageCheck() {
   await page.evaluate(`window.dispatchEvent(new Event('online'))`)
   const woken = await recovered('woken', 60000)
   check('frozen, then running, visible and online: both rows recover with no reload', woken && !froze.error && !woke.error, `the page is ${await page.evaluate('document.visibilityState')}`)
-  await settle([v], 3000)
+  await settle([v])
   await judgeSaid('frozen and woken', from)
   await turn('after the wake', 'Echo B ACP', 'outage four: Play the STREAM turn.', ACP_REPLY)
   await turn('after the wake', 'Echo B', 'outage four', CLAUDE_REPLY)
@@ -13855,7 +13941,7 @@ async function outageCheck() {
   try { await until(async () => (await reopened()) >= was, 10000, 'every connection opened again') } catch (e) { again = false; say('  ' + e.message) }
   check('asleep past its pings: every connection is opened again on the wake', again && was > 2, `${was} before, ${await reopened()} opened again after ${Date.now() - wokeAt} ms`)
   await recovered('awake', 30000)
-  await settle([v], 3000)
+  await settle([v])
   await judgeSaid('asleep past its pings', from)
   await turn('after sleeping past its pings', 'Echo B ACP', 'outage six: Play the STREAM turn.', ACP_REPLY)
   await turn('after sleeping past its pings', 'Echo B', 'outage six', CLAUDE_REPLY)
@@ -13878,7 +13964,7 @@ async function outageCheck() {
   check('B back while stopped: left alone until Connect', OFFLINE.test(held || ''), `"${held}"`)
   await pick(B_ROW, 'Connect')
   check('Connect: the row recovers', await recovered('Connect', 60000))
-  await settle([v], 3000)
+  await settle([v])
   await judgeSaid('Stop retries and Connect', from, { lostB: 0 })
   await turn('after Connect', 'Echo B ACP', 'outage five: Play the STREAM turn.', ACP_REPLY)
   await turn('after Connect', 'Echo B', 'outage five', CLAUDE_REPLY)
@@ -13913,7 +13999,7 @@ async function speechMatrixCheck() {
     const v = await acpViewer(page, 'page', { url: fleet.url, project: 'Crash Lab' })
     // A second tab of the app (paired by the first): it drives the session not on screen.
     const otherTab = await newPage()
-    const other = await acpViewer(otherTab, 'other tab', { url: 'http://localhost:3002/', project: 'Echo B' })
+    const other = await acpViewer(otherTab, 'other tab', { url: `http://localhost:${lanePort(3002)}/`, project: 'Echo B' })
     for (const combo of SM.combinations().filter(c => c.auth === auth)) {
       results.push(await speechCombination(page, v, other, combo, update))
     }
@@ -14159,7 +14245,7 @@ async function pagingCheck() {
     : afterPage.active_id === oldest.active_id && afterPage.active === oldest.active
   say(`  after three Ups and the page (${join.pages} asked): ${JSON.stringify(afterPage)}; "Loading older messages" said ${loading} time(s)`)
   await key('ArrowUp', 38)
-  await sleep(400)
+  await pageA.quiet()
   const intoPage = await state()
   const wantNext = aheadLanded ? oldestAt - 4 : oldestAt - 1
   const movedIn = intoPage.active === `${wantNext} of ${size}` && intoPage.active_id !== oldest.active_id
@@ -14167,7 +14253,7 @@ async function pagingCheck() {
 
   const n1 = (await b.said()).length
   await key('Home', 36)
-  await sleep(600)
+  await pageA.quiet()
   const homeSaid = (await b.said()).slice(n1)
   const homeRight = homeSaid.includes('start of loaded messages, Up for older')
   say(`  Home: ${JSON.stringify(await state())}; said ${JSON.stringify(homeSaid)}`)
@@ -14229,7 +14315,7 @@ async function pagingCheck() {
  *      computer can reach it") - see below.
  */
 async function scenarioCheck() {
-  const HOME_PORT = 3102, LAP_PORT = 3104
+  const HOME_PORT = lanePort(3102), LAP_PORT = lanePort(3104)
   const steps = {}
   const rowWords = []   // [{ step, browser, server, row, keyed }]
   // 9. BINDING. A fresh install listens on this computer only; reaching it from
@@ -14334,8 +14420,7 @@ async function scenarioCheck() {
   const a5 = await look('5', 'A', deviceA, lapId, L)
   const lapAtA = await pageUrlFor(deviceA, lapId, L)
   const a5list = await deviceA.evaluate(`fetch(${JSON.stringify(lapAtA + '/api/projects')}).then(async r => ({ status: r.status, n: ((await r.json()).projects || []).length })).catch(() => ({ status: 0 }))`)
-  await deviceA.send('Page.reload', {})
-  await sleep(3000)
+  await deviceA.reload()
   await waitUntil(() => deviceA.evaluate("document.readyState === 'complete' && document.querySelectorAll('[role=treeitem]').length > 0"), 30000)
   const a5after = await connectedRow(deviceA, lapId)
   const a5b = await look('5 after reload', 'A', deviceA, lapId, L)
@@ -14368,8 +14453,7 @@ async function scenarioCheck() {
   await clickNamed(deviceA, 'Remove', { within: '[role=dialog]' })
   const b7home = await waitUntil(async () => { const k = await keyedStatus(deviceB, H, homeId); return k === 401 ? k : null }, 15000) || await keyedStatus(deviceB, H, homeId)
   const b7lap = await waitUntil(async () => { const k = await keyedStatus(deviceB, L, lapId); return k === 401 ? k : null }, 30000) || await keyedStatus(deviceB, L, lapId)
-  await deviceB.send('Page.reload', {})
-  await sleep(3000)
+  await deviceB.reload()
   await waitUntil(() => deviceB.evaluate("document.readyState === 'complete' && document.querySelectorAll('[role=treeitem]').length > 0"), 30000)
   await sleep(5000)
   await look('7', 'B', deviceB, lapId, L)
@@ -14416,7 +14500,7 @@ async function scenarioCheck() {
  *      the new server needing pairing by itself, and pairs from the new link.
  */
 async function scenario2Check() {
-  const HOME_PORT = 3112, LAP_PORT = 3114
+  const HOME_PORT = lanePort(3112), LAP_PORT = lanePort(3114)
   const H = `http://localhost:${HOME_PORT}`, L = `http://localhost:${LAP_PORT}`
   const steps = {}
   const healthOf = (base) => fetch(`${base}/health`).then(r => r.json()).catch(() => null)
@@ -14635,7 +14719,7 @@ async function scenario2Check() {
  *      home-server's browser is refused on both.
  */
 async function scenario3Check() {
-  const HOME_PORT = 3122, LAP_PORT = 3124, STU_PORT = 3126
+  const HOME_PORT = lanePort(3122), LAP_PORT = lanePort(3124), STU_PORT = lanePort(3126)
   const H = `http://localhost:${HOME_PORT}`, L = `http://localhost:${LAP_PORT}`, S = `http://localhost:${STU_PORT}`
   const steps = {}
   const healthOf = (base) => fetch(`${base}/health`).then(r => r.json()).catch(() => null)

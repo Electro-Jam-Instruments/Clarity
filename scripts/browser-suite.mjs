@@ -16,7 +16,7 @@
 // quietly run smoke instead). Add a mode here when it is self-contained and
 // gives a PASS/FAIL line.
 
-import { execFileSync, spawnSync } from 'child_process'
+import { execFileSync, spawn, spawnSync } from 'child_process'
 import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
@@ -275,9 +275,22 @@ export const MODES_BY_AREA = {
   }
 }
 
-// AN ALPHA runs these and its changed areas: node scripts/browser-suite.mjs --since <the last release's tag>
-// (docs/TESTING.md, "The release gate"). Starting, sending, your own words not read back, loading in order, an update.
+// WHAT RUNS WHEN (docs/TESTING.md, "The release gate"):
+//   npm run test:browser -- --alpha <the last release's tag>   the core set, and the known-bug checks of what changed
+//   npm run test:browser -- --beta <the last beta or stable>   the core set, and every check of what changed
+//   npm run test:browser                                       every check: a stable version only
+// The core set: starting, sending, your own words not read back, loading in order, an update.
 export const CORE = ['smoke', 'speechmatrix', 'ownecho', 'orderedload', 'swupdate']
+
+// THE KNOWN BUGS: each of these checks something that went wrong in real use. The
+// other checks show that a feature works as it was built.
+export const KNOWN_BUGS = [
+  'scroll', 'finalize-focus', 'pastebuilt', 'railstill', 'widths', 'song-sketch', 'railnarrow', 'archive', 'orderedload', 'focusedstays', 'showkept',
+  'focussteal', 'slowload', 'subagents', 'msgmouse', 'swupdate', 'bgvoice', 'actionrow', 'compacts', 'groupmenu', 'reducedflash', 'railpeek',
+  'ownecho', 'focuscolor', 'settingsesc', 'grouplook', 'realorigins', 'unlockedlink', 'updateinuse', 'wornbrowser', 'clientlog', 'settings',
+  'wireversion', 'addprojecttwo', 'defaulteffort', 'agentmessage', 'joingap', 'addressmoves', 'slowlink', 'taskreread', 'npmrefused', 'railsettle',
+  'servedstrict', 'speechmatrix'
+]
 
 // Modes in the harness header that the gate does not run, and why.
 const PAID = 'starts a real agent (slow and paid)'
@@ -314,52 +327,87 @@ export const NOT_IN_GATE = {
 // Every port a step binds (HTTPS is the port + 400): the dev stack, flood-check
 // and joinask 3002-3005, voicefirst 3012.
 const PORTS = [3002, 3003, 3004, 3005, 3012].flatMap(p => [p, p + 400]).concat([5002, 5174])
+// One after another, unless --lanes says how many at once: each lane has ports of
+// its own (lanePort in headless-devtest.mjs). How many a computer can carry depends
+// on the computer, so it is a choice, not the default.
+const LANES = process.argv.includes('--lanes') ? Number(process.argv[process.argv.indexOf('--lanes') + 1]) : 1
+const LANE_STEP = 6000
+const lanePorts = () => Array.from({ length: LANES }, (_, lane) => PORTS.concat(9333).map(p => p + lane * LANE_STEP)).flat()
+// With lanes, these run after the others, one at a time.
+const ALONE = {
+  swupdate: 'it puts another version into the built app every check serves',
+  updateinuse: 'it puts another version into the built app every check serves',
+  voicefirst: 'it builds the voice add-on in the shared folder',
+  npmrefused: 'its npm registry has a fixed port',
+  slowload: 'it measures speed',
+}
+// How long each check took last time: the longest start first.
+const TIMES = path.join(STEP_LOGS, 'times.json')
+const lastTimes = () => { try { return JSON.parse(fs.readFileSync(TIMES, 'utf8')) } catch { return {} } }
 
-/** The checks to run: all of them, or with --since <ref> the core set and the areas changed since then. */
+/** The checks to run: all of them, or those of an alpha or a beta since the tag given. */
 function choose () {
-  const at = process.argv.indexOf('--since')
-  if (at < 0) return CHECKS
-  const changed = execFileSync('git', ['diff', '--name-only', '--no-renames', `${process.argv[at + 1]}...HEAD`], { cwd: REPO, encoding: 'utf8', windowsHide: true }).split('\n').filter(Boolean)
+  const kind = ['alpha', 'beta'].find(k => process.argv.includes(`--${k}`))
+  if (!kind) return CHECKS
+  const tag = process.argv[process.argv.indexOf(`--${kind}`) + 1]
+  const changed = execFileSync('git', ['diff', '--name-only', '--no-renames', `${tag}...HEAD`], { cwd: REPO, encoding: 'utf8', windowsHide: true }).split('\n').filter(Boolean)
   const { modes, unnamed } = modesFor(changed, MODES_BY_AREA, CORE)
-  const chosen = CHECKS.filter(([mode]) => modes.includes(mode))
-  console.log(`BROWSER SUITE: ${chosen.length} of ${CHECKS.length} checks, for what changed since ${process.argv[at + 1]}: ${chosen.map(c => c[0]).join(', ')}`)
+  const chosen = CHECKS.filter(([mode]) => modes.includes(mode) && (kind === 'beta' || CORE.includes(mode) || KNOWN_BUGS.includes(mode)))
+  console.log(`BROWSER SUITE, ${kind}: ${chosen.length} of ${CHECKS.length} checks, for what changed since ${tag}: ${chosen.map(c => c[0]).join(', ')}`)
   if (unnamed.length) console.log(`  in no area of MODES_BY_AREA, so covered by the core set alone: ${unnamed.join(', ')}`)
   return chosen
 }
 
-function main () {
+/** One check, in its lane: resolves with its verdict. */
+function runCheck ([mode, what, minutes = 12, script], lane) {
+  const t0 = Date.now()
+  const args = script ? [path.join(REPO, 'scripts', script)] : [HARNESS, mode, '--label', `suite-${mode}`, '--lane', String(lane)]
+  // Each check's whole output is kept.
+  const logFile = path.join(STEP_LOGS, `${mode}.log`)
+  const log = fs.openSync(logFile, 'w')
+  return new Promise(resolve => {
+    const run = spawn(process.execPath, args, { cwd: REPO, env: { ...process.env, CLARITY_APP_BUILT: '1' }, windowsHide: true, timeout: minutes * 60 * 1000 * SLOW, stdio: ['ignore', log, log] })
+    let trouble = ''
+    run.once('error', e => { trouble = e.message })
+    run.once('close', () => {
+      fs.closeSync(log)
+      const line = fs.readFileSync(logFile, 'utf8').split(/\r?\n/).reverse().find(l => / RESULT: /.test(l)) || ''
+      const verdict = /RESULT: PASS/.test(line) ? 'PASS' : 'FAIL'
+      const secs = Math.round((Date.now() - t0) / 1000)
+      console.log(`${verdict}  ${mode} (${secs}s) - ${what}${verdict === 'FAIL' ? `\n      ${line.trim() || trouble || 'no RESULT line'}\n      log: ${logFile}` : ''}`)
+      resolve({ mode, what, verdict, secs, line: line.trim() })
+    })
+  })
+}
+
+async function main () {
   const chosen = choose()
   if (process.argv.includes('--list')) return
   const ps = (args) => spawnSync('powershell', ['-NoProfile', '-File', PREFLIGHT, ...args], { encoding: 'utf8', windowsHide: true })
-  const pre = ps(['-Check', '-UsingPorts', PORTS.join(',')])
+  const pre = ps(['-Check', '-UsingPorts', lanePorts().join(',')])
   if (pre.status !== 0) { console.log(pre.stdout + pre.stderr); console.log('BROWSER SUITE: refused by the port preflight'); process.exit(2) }
 
   const started = Date.now()
   fs.mkdirSync(STEP_LOGS, { recursive: true })
   const results = []
-  // One build for the run. A step that failed may have left it changed: then it is made again.
-  let built = false
-  for (const [mode, what, minutes = 12, script] of chosen) {
-    if (NEEDS[mode] && !NEEDS[mode].there()) {
-      results.push({ mode, what, verdict: 'SKIP' })
-      console.log(`SKIP  ${mode} - ${NEEDS[mode].why}; ${NEEDS[mode].how}`)
-      continue
-    }
-    if (!built) { console.log('building the app, once for all checks'); buildApp(REPO); built = true }
-    const t0 = Date.now()
-    const args = script ? [path.join(REPO, 'scripts', script)] : [HARNESS, mode, '--label', `suite-${mode}`]
-    const run = spawnSync(process.execPath, args, { cwd: REPO, env: { ...process.env, CLARITY_APP_BUILT: '1' }, encoding: 'utf8', windowsHide: true, timeout: minutes * 60 * 1000 * SLOW, maxBuffer: 64 * 1024 * 1024 })
-    const out = `${run.stdout || ''}${run.stderr || ''}`
-    // Each step's whole output is kept: a script with no REPORT file (flood-check) is readable after the run.
-    const logFile = path.join(STEP_LOGS, `${mode}.log`)
-    fs.writeFileSync(logFile, out)
-    const line = out.split(/\r?\n/).reverse().find(l => / RESULT: /.test(l)) || ''
-    const verdict = /RESULT: PASS/.test(line) ? 'PASS' : 'FAIL'
-    if (verdict === 'FAIL') built = false
-    const secs = Math.round((Date.now() - t0) / 1000)
-    results.push({ mode, what, verdict, secs, line: line.trim() })
-    console.log(`${verdict}  ${mode} (${secs}s) - ${what}${verdict === 'FAIL' ? `\n      ${line.trim() || (run.error ? run.error.message : 'no RESULT line')}\n      log: ${logFile}` : ''}`)
+  const ready = chosen.filter(([mode, what]) => {
+    if (!NEEDS[mode] || NEEDS[mode].there()) return true
+    results.push({ mode, what, verdict: 'SKIP' })
+    console.log(`SKIP  ${mode} - ${NEEDS[mode].why}; ${NEEDS[mode].how}`)
+    return false
+  })
+  buildApp(REPO)
+  const last = lastTimes()
+  const secs = ([mode]) => last[mode] ?? 60
+  const waiting = ready.filter(([mode]) => !ALONE[mode]).sort((a, b) => secs(b) - secs(a))
+  await Promise.all(Array.from({ length: LANES }, async (_, lane) => {
+    while (waiting.length) results.push(await runCheck(waiting.shift(), lane))
+  }))
+  for (const step of ready.filter(([mode]) => ALONE[mode])) {
+    buildApp(REPO)   // made again only when a check before it left it changed
+    results.push(await runCheck(step, 0))
   }
+  fs.writeFileSync(TIMES, JSON.stringify({ ...last, ...Object.fromEntries(results.filter(r => r.secs).map(r => [r.mode, r.secs])) }, null, 2))
 
   const post = ps(['-Verify'])
   const failed = results.filter(r => r.verdict === 'FAIL')

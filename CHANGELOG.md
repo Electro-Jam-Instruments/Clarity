@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- **Installing and updating are about 20 seconds faster.** Unpacking the package took 25 seconds, and now takes about 4. (Issue #209.)
+
+### Fixed
+- **After a server restart, messages between agents stay one collapsed row.** A page that was open could show them as plain messages until you reloaded it. (Issue #208.)
+- **Add project opens right after you made a project.** Now and then it said that no server is connected. (Issue #210.)
+
 ## [0.9.25] - 2026-12-30
 
 This alpha is for testing only. Nothing prompts a regular install to update to it.
