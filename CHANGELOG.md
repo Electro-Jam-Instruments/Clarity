@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 - **The token count includes a Codex session whose project folder was moved.** Its main session was left out. (Issue #180.)
+- **The session list stays still while Clarity reconnects.** When a connection dropped and came back, running sessions moved down to their server and up again, one by one, and a screen reader lost its place. Each row now stays where it was until its server has answered. A reply cut off by the drop no longer counts as a new one. (Issue #170.)
 
 ## [0.9.23] - 2026-12-29
 

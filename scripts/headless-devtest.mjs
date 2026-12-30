@@ -58,6 +58,9 @@
 //          sentence once, from the one live region (no claude)
 //   railsettle  a slow second server's rows arrive above a chosen row mid-list:
 //          the row stays put on screen, nothing is said, focus stays (no claude)
+//   railstill  the rail while its servers reconnect (issue #170): two servers' connections
+//          cut and restored in fixed orders, a sleep, a cut in the middle of a reply: no row
+//          moves and focus stays; a session stopped meanwhile moves once (fake CLI, free)
 //   wireversion  two dev servers, B saying an older wire_version and, as a
 //          0.8.21 server does, no CORS header for the page (test-only envs): A's
 //          probe finds it, B's row says "needs update" with no retry icon, none
@@ -11322,6 +11325,158 @@ async function fleetOfTwo({ auth, label, projects = null, warm = [[3002, 'crash-
 }
 
 /**
+ * RAILSTILL (issue #170): the session list stays still while its servers
+ * reconnect. Two locked servers, three sessions each (two running), the page
+ * from A with focus on a row of B's in the rail. Every order the rail is drawn
+ * in is recorded as the page changes it, with where focus is. In fixed orders:
+ *  1. both servers' connections cut (every socket closed, new ones blocked),
+ *     then back, B first; again, back A first; then B alone;
+ *  2. the page hidden and asleep past its pings, then woken: every connection
+ *     is opened again at once;
+ *  3. B cut in the middle of a reply (a scripted turn that outlasts the cut):
+ *     its row says Working again after, and never Unread.
+ * PASS when no row moved in any of them and focus never left its row; and when
+ *  4. a session stopped while B was cut off moves once, to B's section, when B
+ *     is back - focus still on its row. (fake CLI, free)
+ */
+async function railStillCheck() {
+  buildApp()
+  const list = (tag) => [1, 2, 3].map(i => ({ project_id: `load-${tag}-${i}`, name: `Load ${tag.toUpperCase()} ${i}`, relative_path: `./load-${tag}-${i}`, bridge: 'direct' }))
+  // The scripted turn (SUBAGENT) lasts about 40 s: longer than the cut, the return and the reading of the row.
+  const fleet = await fleetOfTwo({ auth: 'locked', label: 'railstill', projects: { a: list('a'), b: list('b') },
+    warm: [[3002, 'load-a-1'], [3002, 'load-a-2'], [3003, 'load-b-1'], [3003, 'load-b-2']],
+    cliEnv: { FAKE_CLI_SUBAGENT_TASKS: '7', FAKE_CLI_SUBAGENT_GAP_MS: '5000' } })
+  const PORT = { A: 3002, B: 3003 }
+  const FOCUSED = 'laptop:load-b-2'
+  const page = await startEdge()
+  await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+    window.__sockets = []
+    const RealSocket = window.WebSocket
+    // Blocked (cut below): a new connection goes to a port nothing listens on, and fails as one to a lost server does.
+    window.__blocked = []
+    window.WebSocket = function (url, protocols) {
+      const ws = new RealSocket(window.__blocked.some(p => url.includes(':' + p)) ? 'ws://127.0.0.1:9/' : url, protocols)
+      window.__sockets.push(ws)
+      return ws
+    }
+    Object.assign(window.WebSocket, RealSocket)
+    window.WebSocket.prototype = RealSocket.prototype
+    let slept = 0
+    const now = Date.now.bind(Date)
+    Date.now = () => now() + slept
+    let hidden = false
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (hidden ? 'hidden' : 'visible') })
+    window.__sleep = (ms) => { slept += ms }
+    window.__setHidden = (h) => { hidden = h; document.dispatchEvent(new Event('visibilitychange')) }
+    const id = (r) => r.getAttribute('data-fui-tree-item-value')
+    window.__rows = () => [...document.querySelectorAll('[role=tree] [role=treeitem]')].map(r => r.getAttribute('aria-level') + ' ' + id(r)).join(' | ')
+    window.__focus = () => { const r = document.activeElement && document.activeElement.closest('[role=treeitem]'); const a = document.activeElement; return r ? id(r) : a ? a.tagName + ' ' + (a.getAttribute('aria-label') || '') : 'nothing' }
+    window.__orders = []; window.__focuses = []
+    const note = () => {
+      if (!window.__recording) return
+      const rows = window.__rows(), focus = window.__focus()
+      if (window.__orders[window.__orders.length - 1] !== rows) window.__orders.push(rows)
+      if (window.__focuses[window.__focuses.length - 1] !== focus) window.__focuses.push(focus)
+    }
+    new MutationObserver(note).observe(document, { subtree: true, childList: true })
+    document.addEventListener('focusin', note, true)
+    document.addEventListener('focusout', () => queueMicrotask(note), true)
+    window.__record = () => { window.__recording = true; window.__orders = []; window.__focuses = []; note() }
+    window.__recorded = () => { note(); return JSON.stringify({ orders: window.__orders, focuses: window.__focuses }) }
+  })()` })
+  const v = await acpViewer(page, 'page', { url: fleet.url, project: 'Load A 1' })
+  await page.send('Network.enable', { maxTotalBufferSize: 0 })
+  const results = []
+  const check = (what, ok, detail = '') => { results.push(ok); say(`  ${ok ? 'ok' : 'WRONG'}: ${what}${detail ? ' - ' + detail : ''}`) }
+
+  const labels = async () => JSON.parse(await page.evaluate(`JSON.stringify([...document.querySelectorAll('[role=tree] [role=treeitem]')].map(e => e.getAttribute('aria-label') || ''))`))
+  const labelOf = (key) => page.evaluate(`(document.querySelector('[role=treeitem][data-fui-tree-item-value="${key}"]') || document.body).getAttribute('aria-label') || ''`)
+  const allBack = async () => {
+    const l = await labels()
+    return l.filter(x => /Load [AB] \d/.test(x)).length === 6 && !l.some(x => /Load [AB] \d/.test(x) && /^(Connecting|Offline|Error)/.test(x))
+  }
+  let blocked = []
+  // Blocking URLs stops the page's requests, but not a WebSocket: that is the wrapper's.
+  const block = async () => {
+    await page.send('Network.setBlockedURLs', { urls: blocked.map(s => `*localhost:${PORT[s]}*`) })
+    await page.evaluate(`window.__blocked = ${JSON.stringify(blocked.map(s => PORT[s]))}`)
+  }
+  const cut = async (...servers) => {
+    blocked = [...blocked, ...servers]
+    await block()
+    for (const s of servers) await page.evaluate(`window.__sockets.filter(ws => ws.readyState <= 1 && ws.url.includes(':${PORT[s]}')).forEach(ws => ws.close())`)
+    await until(async () => (await labels()).filter(x => /Load [AB] \d/.test(x) && /^Offline/.test(x)).length >= 3 * blocked.length, 15000, `${blocked.join(' and ')} shown as cut off`)
+      .catch(async e => { say('  rail: ' + JSON.stringify(await labels())); throw e })
+    await sleep(2500)   // past the page's first failed retry
+  }
+  const back = async (server) => {
+    blocked = blocked.filter(s => s !== server)
+    await block()
+    await page.evaluate(`window.dispatchEvent(new Event('online'))`)
+    await sleep(1500)
+  }
+  const round = async (what, run) => {
+    say('ROUND - ' + what)
+    await page.evaluate(`(document.querySelector('[role=treeitem][data-fui-tree-item-value="${FOCUSED}"]').focus(), window.__record())`)
+    await run()
+    await until(allBack, 40000, `${what}: every session back`)
+    await sleep(1000)
+    const got = JSON.parse(await page.evaluate('window.__recorded()'))
+    check(`${what}: focus never left its row`, got.focuses.length === 1 && got.focuses[0] === FOCUSED, JSON.stringify(got.focuses))
+    return got.orders
+  }
+  const still = (what, orders) => {
+    check(`${what}: no row moved`, orders.length === 1, `${orders.length} order(s)`)
+    if (orders.length > 1) for (const o of orders) say('      ' + o)
+  }
+
+  await until(allBack, 60000, 'the first load')
+  // B's session replies, so by its last reply it stands above A's: the servers' rows are mixed.
+  await v.open('Load B 2')
+  await v.send('PAUSE')
+  await until(async () => (await v.rows()).some(r => r.includes('The second half ends it.')), 20000, 'the reply on Load B 2')
+  await v.open('Load A 1')
+  await until(async () => /^(1 active-sessions \| )?\d laptop:load-b-2/.test(await page.evaluate('window.__rows()')), 10000, 'Load B 2 first, by its reply')
+  await settle([v], 1500)   // the opened session's prompt box takes focus: before the row is given it
+  await page.evaluate(`document.querySelector('[role=treeitem][data-fui-tree-item-value="${FOCUSED}"]').focus()`)
+  say('  rail: ' + await page.evaluate('window.__rows()'))
+  check('focus is on the row of a session of B', await page.evaluate('window.__focus()') === FOCUSED)
+
+  still('both cut, B back first', await round('both cut, B back first', async () => { await cut('A', 'B'); await back('B'); await back('A') }))
+  still('B then A cut, A back first', await round('B then A cut, A back first', async () => { await cut('B'); await cut('A'); await back('A'); await back('B') }))
+  still('B alone', await round('B alone', async () => { await cut('B'); await back('B') }))
+  still('asleep, then woken', await round('asleep, then woken', async () => {
+    const before = await page.evaluate('window.__sockets.length')
+    await page.evaluate('(window.__setHidden(true), window.__sleep(600000), window.__setHidden(false))')
+    await until(async () => (await page.evaluate('window.__sockets.length')) > before, 10000, 'the connections opened again')
+    await sleep(1000)
+  }))
+
+  const s = await socketClient({ port: 3003, auth: { token: fleet.key } })
+  await joinProject(s, 'load-b-1')
+  await sendInput(s, s.session_id, 'SUBAGENT')
+  await until(async () => /^Working/.test(await labelOf('laptop:load-b-1')), 15000, 'Load B 1 working')
+  still('cut in the middle of a reply', await round('cut in the middle of a reply', async () => { await cut('B'); await back('B') }))
+  const after = await labelOf('laptop:load-b-1')
+  check('the session cut off in a reply is working, not unread', /^Working/.test(after), `"${after}"`)
+
+  const inSection = (rows) => rows.indexOf('laptop:load-b-1') > rows.indexOf('server-laptop')
+  const orders = await round('a session stopped while B was cut off', async () => {
+    await cut('B')
+    const stopped = await ack(s, 'unified:stop-session', { session_id: s.session_id })
+    say(`  Load B 1 stopped on its server: ${JSON.stringify(stopped)}`)
+    await back('B')
+  })
+  check('the session that ended while away moved once, to its server\'s section', orders.length === 2 && !inSection(orders[0]) && inSection(orders[1]), `${orders.length} order(s)`)
+  for (const o of orders) say('      ' + o)
+  s.disconnect()
+  page.close()
+  await fleet.close()
+  say('RAILSTILL RESULT: ' + (results.every(Boolean) ? 'PASS' : 'FAIL'))
+}
+
+/**
  * ADDPROJECTTWO (issue #71): Add project offers the agents of the server the
  * project is made ON, not the page's. Two servers; only the second (laptop)
  * loads a small test agent plugin, "Test agent", with two models. From the
@@ -13858,6 +14013,8 @@ try {
     await railLoadCheck()
   } else if (mode === 'railsettle') {
     await railSettleCheck()
+  } else if (mode === 'railstill') {
+    await railStillCheck()
   } else if (mode === 'wireversion') {
     await wireVersionCheck()
   } else if (mode === 'scrollcodex') {

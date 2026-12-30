@@ -83,10 +83,13 @@ export function buildRailItems({
   // are in the top list from the first render instead of each moving up as
   // the page learns it; once seen live, the live state decides, and a
   // session that stops still moves down.
+  // A dropped connection is no such word: until the session's server answers,
+  // it stays where the status it had before the drop puts it (held_status, #170).
   const isSessionActive = (compositeKey, project) => {
     const state = allProjectStates[compositeKey]
     if (isSessionDisconnected(state)) { seenLive.add(compositeKey); return true }
-    if (state?.sessionStatus && state.sessionStatus !== 'idle') {
+    const status = state?.held_status ?? state?.sessionStatus
+    if (status && status !== 'idle') {
       seenLive.add(compositeKey)
       return true
     }

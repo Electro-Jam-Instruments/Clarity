@@ -143,6 +143,9 @@ export function holdSockets(serverUrl) {
   }
 }
 
+/** Did the user choose Stop retries / Disconnect for this socket's server? */
+export const isHeld = (socket) => [...liveSockets].some(entry => entry.socket === socket && entry.held)
+
 if (typeof window !== 'undefined') {
   const revive = () => reviveSockets()
   window.addEventListener('online', revive)

@@ -48,6 +48,7 @@ if (import.meta.hot) {
 // A project's rail state before its session view has said anything.
 const getEmptyProjectState = () => ({
   sessionStatus: 'idle',
+  held_status: null,       // Its status before its connection dropped, until its server answers; null: not dropped
   status_known: false,     // The session's own answer is in; until then the rail goes by the project list
   canResume: false,
   isDisconnected: false,   // The user disconnected this page from a session that still runs

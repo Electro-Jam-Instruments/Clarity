@@ -97,6 +97,25 @@ describe('buildRailItems: stop, start and reload keep every row under the same p
   })
 })
 
+// A DROPPED CONNECTION MOVES NO ROW (#170): held_status is what a session was
+// before the drop, until its server answers. The whole path: railStillOnReconnect.test.jsx.
+describe('buildRailItems: a session whose connection dropped', () => {
+  const dropped = (was, now = 'idle') => ({ sessionStatus: now, held_status: was })
+
+  test('a group keeps its place, its order and its count of running agents', () => {
+    const pg = page()
+    const before = build(pg, { all: states(true, false, true) })
+    const after = build(pg, { all: { 'workstation:lead': dropped('active', 'error'), 'workstation:a': dropped('idle'), 'workstation:b': dropped('active') } })
+    expect(shape(after)).toEqual(shape(before))
+    expect(after[0].groupSummary).toBe('group, 2 of 3 running')
+  })
+
+  test('one that was stopped stays with its server, though the lost connection reads as an error', () => {
+    const items = build(page(), { projects: [proj('x', 'Xray')], all: { 'workstation:x': dropped('idle', 'error') } })
+    expect(shape(items)).toEqual(['WORKSTATION <- active', 'Xray <- server-workstation'])
+  })
+})
+
 describe('buildRailItems: the server row while its first socket is dialled', () => {
   const serverRow = (socket, health) => buildRailItems({
     projects: PROJECTS, allProjectStates: states(true, false, false),

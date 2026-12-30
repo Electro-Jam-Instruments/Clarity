@@ -16,7 +16,7 @@
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { createSocket, subscribeToManager, releaseSocket as closeSocketForGood, SERVER_SOCKET_CONNECTED } from '../services/socketConnection.js';
+import { createSocket, subscribeToManager, releaseSocket as closeSocketForGood, isHeld, SERVER_SOCKET_CONNECTED } from '../services/socketConnection.js';
 import { revalidateServerCapabilities } from '../services/agents.js';
 import { extractNextPhrase } from '../../../shared/utils/streamingPhraseBreaker.js';
 import { createTransportMachine } from '../../../shared/lifecycle/transportMachine.js';
@@ -214,6 +214,13 @@ export function useUnifiedSession({
   // and stays loaded: visiting it asks for nothing more.
   // The server has answered what is running here (the rail goes by it from then on).
   const [statusKnown, setStatusKnown] = useState(false);
+  // THE CONNECTION DROPPED, AND THE SERVER HAS NOT SAID SINCE WHAT RUNS (issue
+  // #170). A drop says nothing about the session: until the join's answer, or
+  // any other word on it (sendView), the rail keeps what it last knew.
+  const [awaitingServer, setAwaitingServer] = useState(false);
+  // The view machine's state, as rendered. State, not the machine read at
+  // render: a render between a drop and its state updates mixed the two.
+  const [viewState, setViewState] = useState('idle');
   // THE SERVER NAMES SESSIONS (2026-08-02). This was a PROP the browser computed
   // as `${sessionType}-${projectId}` so it could work out what to join without
   // asking. That name identified a project SLOT rather than a RUN, so every
@@ -342,6 +349,8 @@ export function useUnifiedSession({
     const legal = machine.can(event, ctx);
     const state = machine.send(event, ctx);
     if (legal) setSessionState(VIEW_PROJECTION[state]);
+    setViewState(state);
+    if (event !== 'TRANSPORT_LOST') setAwaitingServer(false);
     return state;
   }, []);
 
@@ -453,6 +462,7 @@ export function useUnifiedSession({
       loadQueue.finish(projectId, response?.ok ? {} : { error: response?.error || 'the server could not join it' });
       if (!response?.ok) return;
       setStatusKnown(true);
+      setAwaitingServer(false);
 
       // Adopt the name the server gave this run. Every later send/stop/cancel
       // uses it; it changes whenever the session is replaced.
@@ -628,6 +638,8 @@ export function useUnifiedSession({
         intentionalDisconnectRef.current = false;
       } else {
         sendView('TRANSPORT_LOST');
+        // Not when the user chose Disconnect for the whole server.
+        if (!isHeld(socket)) setAwaitingServer(true);
       }
       sendTransport('DISCONNECT');
 
@@ -1448,9 +1460,7 @@ export function useUnifiedSession({
     joinRunning,
     // The session-view machine's state (idle|starting|active|turn|stopping|
     // restarting|error) — the ONE vocabulary shared with the Claude family.
-    // Fresh on every render: every machine transition is accompanied by a
-    // setState (projection/isStreaming), so a render always follows.
-    viewState: viewRef.current.state,
+    viewState,
     streamingMessageId,
     streamingContent,
     streamingType,
@@ -1459,6 +1469,7 @@ export function useUnifiedSession({
     usage,
     background_agents: backgroundAgents,
     status_known: statusKnown,
+    awaiting_server: awaitingServer,
     // The rows of the history not shown yet, by kind, and how to get the
     // next page: null when there is none, or this view holds all it keeps (MESSAGE_LIMIT).
     older_counts: historyPage?.older_counts || null,

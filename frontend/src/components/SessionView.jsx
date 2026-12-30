@@ -85,6 +85,7 @@ export const SessionView = forwardRef(({
     usage,
     background_agents: backgroundAgents,
     status_known: statusKnown,
+    awaiting_server: awaitingServer,
     reconnect,
     disconnect,
     startSession,
@@ -183,6 +184,8 @@ export const SessionView = forwardRef(({
   // Sync ACP session state → sidebar state tracking (allProjectStates) so the
   // sidebar shows correct status, bold/unread, and reorder for these sessions.
   const wasStreamingRef = useRef(false)
+  // The rail status before the connection dropped (see held_status below).
+  const lastStatusRef = useRef('idle')
   // Started, or live, in THIS tab - what may turn a connection error into the
   // rail's 'error'. Kept apart from "the server has an old one to resume"
   // (resumableRef): that one set this flag too, so every project with an old
@@ -225,8 +228,13 @@ export const SessionView = forwardRef(({
       ? 'error'
       : toSidebarStatus(viewState)
 
+    // A DROPPED CONNECTION MOVES NO ROW (issue #170): until the server has said
+    // what runs, the rail places the session by the status it had before.
+    if (!awaitingServer) lastStatusRef.current = sessionStatus
+
     const updates = {
       sessionStatus,
+      held_status: awaitingServer ? lastStatusRef.current : null,
       // isDisconnected DERIVED from the shared machine (2026-07-16): a user
       // "Disconnect" now drives the view machine to 'disconnected' (see the hook's
       // disconnect()), so the sidebar's disconnect status/rail-placement flows from
@@ -247,18 +255,21 @@ export const SessionView = forwardRef(({
       hasHadSessionRef.current = true
     }
 
-    // Detect response completion: was streaming, now not
-    if (wasStreamingRef.current && !isStreaming) {
-      updates.lastReplyTimestamp = new Date().toISOString()
-      // Mark unread if user isn't looking at this session
-      if (!isVisible) {
-        updates.hasUnreadResponse = true
+    // Detect response completion: was streaming, now not. A reply cut off by a
+    // drop has not ended: the server says whether it did, once it is back.
+    if (!awaitingServer) {
+      if (wasStreamingRef.current && !isStreaming) {
+        updates.lastReplyTimestamp = new Date().toISOString()
+        // Mark unread if user isn't looking at this session
+        if (!isVisible) {
+          updates.hasUnreadResponse = true
+        }
       }
+      wasStreamingRef.current = isStreaming
     }
 
-    wasStreamingRef.current = isStreaming
     updateProjectState(projectId, updates)
-  }, [projectId, viewState, isStreaming, isCompacting, backgroundAgents, error, isVisible, statusKnown, updateProjectState])
+  }, [projectId, viewState, isStreaming, isCompacting, backgroundAgents, error, isVisible, statusKnown, awaitingServer, updateProjectState])
 
   // In-flight startSession promise — coalesce concurrent first-sends without
   // disabling the Send control (which made Enter/send feel like Cancel).

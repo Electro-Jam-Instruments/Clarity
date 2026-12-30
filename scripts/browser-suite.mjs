@@ -122,6 +122,7 @@ export const CHECKS = [
   ['addprojecttwo', 'Add project on a second server offers THAT server\'s agents: a plugin agent only laptop has is listed for laptop, not for home-server, and Create makes it there with its model'],
   ['menudialogs', 'every dialog a rail menu opens (Add project, Remove, Delete), opened by keyboard: focus inside it and staying, then back on the row'],
   ['railsettle', 'rows from a slow second server arrive above a chosen row mid-list: the row stays put on screen, nothing is said, focus stays'],
+  ['railstill', 'servers drop and come back in fixed orders, after a sleep and in the middle of a reply: no row of the session list moves, focus stays on its row; a session that ended meanwhile moves once'],
   ['wireversion', 'a server of another build (another wire_version): its row says "different version, open its own page", none of its sessions load, no socket to it; the same build connects as normal'],
   ['railnarrow', 'a narrow rail never scrolls sideways when a group opens or closes, even with content wider than the rail'],
   ['finalize-focus', 'on a reply as it finishes, a thought then its text, and a todo list a newer one replaces: focus stays on its row (never the top), Up goes one row, Down back to the prompt box; Stop from the rail menu keeps focus on the session'],
@@ -140,7 +141,7 @@ export const CHECKS = [
 // gate. Every gate step is in at least one area (browserSuite.test.js).
 export const MODES_BY_AREA = {
   'rail rows and their words - TreeView.jsx, railItems.js, sessionStatus.js, AppWithSidebar.jsx menus':
-    ['railkeys', 'railtooltip', 'activesort', 'railpeek', 'groups', 'groupops', 'groupmenu', 'grouplook', 'focussteal', 'railnarrow', 'railsettle', 'subagents', 'addproject', 'addprojecttwo', 'menudialogs', 'projectstree', 'slowload', 'orderedload', 'slowlink', 'msgkeys', 'finalize-focus'],
+    ['railkeys', 'railtooltip', 'activesort', 'railpeek', 'groups', 'groupops', 'groupmenu', 'grouplook', 'focussteal', 'railnarrow', 'railsettle', 'railstill', 'subagents', 'addproject', 'addprojecttwo', 'menudialogs', 'projectstree', 'slowload', 'orderedload', 'slowlink', 'msgkeys', 'finalize-focus'],
   'keys, pairing and groups - serverKeys*.js, access.js, serverSet.js, fleet.js, routes/auth*, ServerContext.jsx, DevicesSettings.jsx, /health':
     ['failclosed', 'thisbrowser', 'realorigins', 'localhostpeers', 'wornbrowser', 'joingap', 'pairfirst', 'foundkeys', 'listen', 'pairlink', 'needspairing', 'unlockedlink', 'pairask', 'joinask', 'c2c', 'clientlog', 'servedstrict', 'wireversion', 'installfirst', 'addressmoves'],
   'install and update - install.ps1, update-swap.ps1, setup-service.ps1, bin/, kokoroAddon.js, the release package':
@@ -150,7 +151,7 @@ export const MODES_BY_AREA = {
   'which pages a server takes - auth.js, requestGuard.js, allowedOrigins.js, localhostPeers.js, localTrust.js':
     ['localhostpeers', 'realorigins', 'failclosed', 'servedstrict', 'thisbrowser'],
   'connections and loading - socketConnection.js, loadQueue.js, useServerConnections.js, useUnifiedSession.js, peerTransport.js':
-    ['slowload', 'orderedload', 'slowlink', 'servedstrict', 'realorigins', 'ownecho', 'speechmatrix'],
+    ['slowload', 'orderedload', 'slowlink', 'railstill', 'servedstrict', 'realorigins', 'ownecho', 'speechmatrix'],
   'messages and the prompt box - components/messages/, PromptEditor.jsx, SessionUI.jsx, SessionView.jsx':
     ['smoke', 'pictures', 'picturewords', 'scroll', 'focusedstays', 'tabname', 'upkey', 'msgkeys', 'msgmouse', 'finalize-focus', 'defaulteffort', 'subagents', 'pastebuilt', 'icons', 'widths', 'actionrow', 'ownecho'],
   'settings, models and look - Settings/, ModelSwitcher.jsx, modelCatalog.js, theme and focus CSS':
