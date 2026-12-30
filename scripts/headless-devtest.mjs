@@ -12220,10 +12220,14 @@ async function agentMessageCheck() {
   })
   await page.send('Runtime.enable')
   await page.send('Inspector.enable')
-  // Every line a voice is given; it is then said to be over, so the next one comes.
+  // Every line given to a voice, the Windows one or Kokoro: what the page reports to a
+  // test server's log (utils/speechTrace.js). The Windows voice is said to be over at once.
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
     window.__spoken = []
-    SpeechSynthesis.prototype.speak = function (u) { window.__spoken.push(u.text); setTimeout(() => u.dispatchEvent(new Event('end')), 5) }
+    const query = document.querySelector.bind(document); document.querySelector = (q) => (q === 'meta[name="clarity-speech-trace"]' ? { getAttribute: () => 'on' } : query(q))
+    const post = window.fetch.bind(window)
+    window.fetch = (u, o) => { if (String(u).endsWith('/api/client-log')) { const { tag, data } = JSON.parse(o.body); if (tag === 'speech:voice') window.__spoken.push(data.text) } return post(u, o) }
+    SpeechSynthesis.prototype.speak = function (u) { setTimeout(() => u.dispatchEvent(new Event('end')), 5) }
   })()` })
   const v = await acpViewer(page, 'page', { url: 'http://localhost:3002/', project: 'Photo Organizer' })
   const read = async (js) => JSON.parse(await page.evaluate(`JSON.stringify(${js})`))
