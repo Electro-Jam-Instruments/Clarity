@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.9.24] - 2026-12-30
+
+This alpha is for testing only. Nothing prompts a regular install to update to it.
+
 ### Added
 - **You can pin sessions to the top of the session list.** Choose Pin in a session's menu, and Up or Down under Move to change the order. A pinned session stays in its place whether it's running, stopped or offline, shows a pin at the end of its row, and says "pinned". Pins are kept in this browser. (Issue #169.)
 
@@ -20,6 +24,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **The token count includes a Codex session whose project folder was moved.** Its main session was left out. (Issue #180.)
 - **The session list stays still while Clarity reconnects.** When a connection dropped and came back, running sessions moved down to their server and up again, one by one, and a screen reader lost its place. Each row now stays where it was until its server has answered. A reply cut off by the drop no longer counts as a new one. (Issue #170.)
 - **The background voice reads again after the page has reloaded itself,** as it does after an update. The first key or click in the page brings it back; before, it stayed silent. (Issue #183.)
+
+### Known issues
+- A page with many sessions still loads slowly, though sooner than before. (Issue #130.)
+- When an OpenAI key is set on the computer, starting a Codex session uses it and replaces the saved ChatGPT sign-in. (Issue #123.)
+- When a server restarts in the middle of a reply, the reply is lost and nothing says so. (Issue #127.)
 
 ## [0.9.23] - 2026-12-29
 
