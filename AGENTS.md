@@ -45,7 +45,7 @@ Assume a person is working on the same computer, with a screen reader.
 
 ## Running tests
 
-- Git runs the checks: the quick ones on every commit, `npm run verify` on every push (`.githooks`, switched on by `npm run setup` and `npm run verify`). Never skip them with `--no-verify`.
+- Git runs the checks: the quick ones on every commit, and on every push the unit tests the change reaches (docs/TESTING.md, "What runs when"; `.githooks`, switched on by `npm run setup` and `npm run verify`). Never skip them with `--no-verify`.
 - Run long commands in the background, with output to a log file. Read the end of the log. Never print a whole suite's output into your context.
 - Never run two jest processes at once. They fail with EBUSY on Windows.
 - Never run two harness runs at once. They use the same ports.

@@ -44,7 +44,7 @@ A server refuses to start when another program holds its port, and says which. I
 
 ## The gate: npm run verify
 
-Run this at the repo root before every push of product code:
+This is the whole gate. GitHub runs it on every pull request, on Windows and on Linux. To run it yourself, at the repo root:
 
 ```powershell
 npm run verify
@@ -75,7 +75,7 @@ Never run two jest processes at once. On Windows they collide on temporary files
 
 Changes to documentation only do not need it.
 
-Every pull request runs the same `npm run verify` on Windows and on Linux, in `.github/workflows/ci.yml`. Run it yourself first. A red check on your pull request costs everyone a round trip.
+Every push runs the guards and the unit tests that your change reaches, by itself. [What runs when](../docs/TESTING.md#what-runs-when) has the rules.
 
 [Testing Clarity](../docs/TESTING.md) has every test, and how to run each from a fresh clone.
 
@@ -161,7 +161,7 @@ Problem: Escape closed the whole menu and put focus on the page.
 ## Pull requests
 
 - Keep each pull request to one change.
-- Say what you ran. `npm run verify` must pass.
+- Say what you ran. GitHub's `npm run verify` must pass on both systems.
 - Fill in the accessibility section of the template.
 - List any wording you added or changed.
 

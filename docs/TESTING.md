@@ -2,7 +2,7 @@
 
 Clarity has three kinds of tests:
 
-- **`npm run verify`** runs the guards, the unit test suites and the web app build. It is fast. Run it before every pull request.
+- **`npm run verify`** runs the guards, the unit test suites and the web app build. GitHub runs it on every pull request.
 - **The headless browser harness**, `scripts/headless-devtest.mjs`, runs the real server and web app in a real browser that never appears on screen.
 - **The speech checks** test what a screen reader user hears. They have their own page, [Testing speech](TESTING-SPEECH.md).
 
@@ -52,9 +52,21 @@ Git runs these checks for you. `npm run setup` and `npm run verify` point git at
 
 - Every commit runs the first three steps, which take a few seconds. The private-details guard checks the files as staged, which is what the commit holds. A finding stops the commit.
 - Every commit message goes through the private-details guard.
-- Every push checks the names of the branches and tags it sends, and the message of every commit it sends. Then it runs `npm run verify`. A failure stops the push.
+- Every push checks the names of the branches and tags it sends, and the message of every commit it sends. Then it runs what the push needs. See [What runs when](#what-runs-when). A failure stops the push.
 
 Never skip them with `--no-verify`.
+
+## What runs when
+
+Each change is tested by what it can affect, and a commit that passed isn't tested here again. `scripts/what-changed.mjs` decides.
+
+- **A push of a branch:** the guards, and the unit tests that the change since `main` reaches. A test is reached when it changed, when it uses a changed file through any number of files, or when it names one.
+- **A pull request:** GitHub runs all of `npm run verify`, on Windows and on Linux. Merge only when both pass.
+- **A push to `main`, or of a tag:** the guards alone when GitHub passed that exact commit on both systems. Otherwise everything.
+- **An alpha:** the core browser checks, and those of the areas that changed. See [The release gate](#the-release-gate).
+- **A beta or a stable version:** the full browser suite.
+
+A change to a package list, a test setting or these checks themselves runs everything. So does a push that GitHub can't be asked about.
 
 ## The private-details guard
 
@@ -206,10 +218,20 @@ Add a mode to the harness, rather than writing a new launcher. A mode that check
 
 ## The release gate
 
-Before every release, run these one after another. Release only when all of them pass.
+**An alpha** is for testing. It needs two things:
 
-1. `npm run verify`, the guards, the unit test suites and the web app build.
-2. `npm run test:browser`, the full browser test in `scripts/browser-suite.mjs`.
+1. Both of GitHub's Verify runs pass on the commit.
+2. The browser checks for what changed pass. Give the tag of the last release:
+
+```powershell
+npm run test:browser -- --since v0.9.24-alpha
+```
+
+This runs the short core set, `CORE`, and the checks of each area with a changed file, from `MODES_BY_AREA`. Both are in `scripts/browser-suite.mjs`. It names each changed file that no area has: add it to one. Add `--list` to see the choice without running it.
+
+A failure that was there before, and has an issue, doesn't stop an alpha. Name it in the release notes. A new failure does.
+
+**A beta or a stable version** needs GitHub's runs and the full browser suite:
 
 ```powershell
 npm run test:browser

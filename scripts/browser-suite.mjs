@@ -16,10 +16,11 @@
 // quietly run smoke instead). Add a mode here when it is self-contained and
 // gives a PASS/FAIL line.
 
-import { spawnSync } from 'child_process'
+import { execFileSync, spawnSync } from 'child_process'
 import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
+import { modesFor } from './what-changed.mjs'
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const HARNESS = path.join(REPO, 'scripts', 'headless-devtest.mjs')
@@ -143,23 +144,31 @@ export const CHECKS = [
 // source area reruns that area's modes before it is pushed, not only at the
 // gate. Every gate step is in at least one area (browserSuite.test.js).
 export const MODES_BY_AREA = {
-  'rail rows and their words - TreeView.jsx, railItems.js, sessionStatus.js, AppWithSidebar.jsx menus':
+  'projects on the server - routes/projects.js, projectSchema.js':
+    ['archive', 'addproject', 'addprojecttwo', 'projectstree', 'settings'],
+  'sessions that control sessions - controlLog.js, sessionPass.js, sessionControl.js':
+    ['c2c', 'settingstabs'],
+  'rail rows and their words - TreeView.jsx, railItems.js, sessionStatus.js, AppWithSidebar.jsx menus, TreeView.css, SessionContextMenu.jsx, railPrefs.js':
     ['railkeys', 'railtooltip', 'activesort', 'railpeek', 'groups', 'groupops', 'groupmenu', 'grouplook', 'focussteal', 'railnarrow', 'railsettle', 'railstill', 'pins', 'subagents', 'addproject', 'addprojecttwo', 'menudialogs', 'projectstree', 'slowload', 'orderedload', 'slowlink', 'msgkeys', 'finalize-focus'],
   'keys, pairing and groups - serverKeys*.js, access.js, serverSet.js, fleet.js, routes/auth*, ServerContext.jsx, DevicesSettings.jsx, /health':
     ['failclosed', 'thisbrowser', 'realorigins', 'localhostpeers', 'wornbrowser', 'joingap', 'pairfirst', 'foundkeys', 'listen', 'pairlink', 'needspairing', 'unlockedlink', 'pairask', 'joinask', 'c2c', 'clientlog', 'servedstrict', 'wireversion', 'installfirst', 'addressmoves'],
   'install and update - install.ps1, update-swap.ps1, setup-service.ps1, bin/, kokoroAddon.js, the release package':
     ['installfirst', 'standalone', 'npmrefused', 'voicefirst', 'updateinuse', 'swupdate', 'versions', 'pairfirst'],
-  'what is said - liveRegion.js, useSessionView.js, SessionUI.jsx, ModelSwitcher.jsx notices, speech-matrix.mjs':
+  'what is said - liveRegion.js, useSessionView.js, SessionUI.jsx, ModelSwitcher.jsx notices, speech-matrix.mjs, frontend/src/reading/, services/tts/, controlNotice.js, sessionControlNotice.js, accessibilityPrefs.js, sessionCompleteUi.js, sentBy.js, unified-handlers.js, src/providers/, clarity-server/plugins/':
     ['speechmatrix', 'ownecho', 'compacts', 'taskreread', 'showkept', 'idlestop', 'archive', 'song-sketch', 'voicetab', 'bgvoice', 'slowlink', 'orderedload', 'agentmessage'],
   'which pages a server takes - auth.js, requestGuard.js, allowedOrigins.js, localhostPeers.js, localTrust.js':
     ['localhostpeers', 'realorigins', 'failclosed', 'servedstrict', 'thisbrowser'],
-  'connections and loading - socketConnection.js, loadQueue.js, useServerConnections.js, useUnifiedSession.js, peerTransport.js':
+  'connections and loading - socketConnection.js, loadQueue.js, useServerConnections.js, useUnifiedSession.js, peerTransport.js, serverSocket.js, tagHistory.js, wordsOnce.js, unified-handlers.js':
     ['slowload', 'orderedload', 'slowlink', 'railstill', 'servedstrict', 'realorigins', 'ownecho', 'speechmatrix'],
-  'messages and the prompt box - components/messages/, PromptEditor.jsx, SessionUI.jsx, SessionView.jsx':
+  'messages and the prompt box - components/messages/, PromptEditor.jsx, SessionUI.jsx, SessionView.jsx, messageTypeConfig.js, rowKinds.js, pictures.js':
     ['smoke', 'pictures', 'picturewords', 'scroll', 'focusedstays', 'tabname', 'upkey', 'msgkeys', 'msgmouse', 'finalize-focus', 'defaulteffort', 'subagents', 'pastebuilt', 'icons', 'widths', 'actionrow', 'ownecho', 'agentmessage'],
-  'settings, models and look - Settings/, ModelSwitcher.jsx, modelCatalog.js, theme and focus CSS':
+  'settings, models and look - Settings/, ModelSwitcher.jsx, modelCatalog.js, theme and focus CSS, accessibilityPrefs.js':
     ['settingstabs', 'gearkey', 'settingsesc', 'reducedflash', 'focuscolor', 'focustrace', 'settings', 'voicetab', 'addproject', 'projectstree']
 }
+
+// AN ALPHA runs these and its changed areas: node scripts/browser-suite.mjs --since <the last release's tag>
+// (docs/TESTING.md, "The release gate"). Starting, sending, your own words not read back, loading in order, an update.
+export const CORE = ['smoke', 'speechmatrix', 'ownecho', 'orderedload', 'swupdate']
 
 // Modes in the harness header that the gate does not run, and why.
 const PAID = 'starts a real agent (slow and paid)'
@@ -197,7 +206,21 @@ export const NOT_IN_GATE = {
 // and joinask 3002-3005, voicefirst 3012.
 const PORTS = [3002, 3003, 3004, 3005, 3012].flatMap(p => [p, p + 400]).concat([5002, 5174])
 
+/** The checks to run: all of them, or with --since <ref> the core set and the areas changed since then. */
+function choose () {
+  const at = process.argv.indexOf('--since')
+  if (at < 0) return CHECKS
+  const changed = execFileSync('git', ['diff', '--name-only', '--no-renames', `${process.argv[at + 1]}...HEAD`], { cwd: REPO, encoding: 'utf8', windowsHide: true }).split('\n').filter(Boolean)
+  const { modes, unnamed } = modesFor(changed, MODES_BY_AREA, CORE)
+  const chosen = CHECKS.filter(([mode]) => modes.includes(mode))
+  console.log(`BROWSER SUITE: ${chosen.length} of ${CHECKS.length} checks, for what changed since ${process.argv[at + 1]}: ${chosen.map(c => c[0]).join(', ')}`)
+  if (unnamed.length) console.log(`  in no area of MODES_BY_AREA, so covered by the core set alone: ${unnamed.join(', ')}`)
+  return chosen
+}
+
 function main () {
+  const chosen = choose()
+  if (process.argv.includes('--list')) return
   const ps = (args) => spawnSync('powershell', ['-NoProfile', '-File', PREFLIGHT, ...args], { encoding: 'utf8', windowsHide: true })
   const pre = ps(['-Check', '-UsingPorts', PORTS.join(',')])
   if (pre.status !== 0) { console.log(pre.stdout + pre.stderr); console.log('BROWSER SUITE: refused by the port preflight'); process.exit(2) }
@@ -205,7 +228,7 @@ function main () {
   const started = Date.now()
   fs.mkdirSync(STEP_LOGS, { recursive: true })
   const results = []
-  for (const [mode, what, minutes = 12, script] of CHECKS) {
+  for (const [mode, what, minutes = 12, script] of chosen) {
     if (NEEDS[mode] && !NEEDS[mode].there()) {
       results.push({ mode, what, verdict: 'SKIP' })
       console.log(`SKIP  ${mode} - ${NEEDS[mode].why}; ${NEEDS[mode].how}`)

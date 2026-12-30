@@ -1,12 +1,13 @@
 #!/usr/bin/env node
-// Local verification gate — the FULL set, run locally before every push.
+// The verification gate.
 //
-// The full suites run here, on your machine; CI runs only a quick sanity check.
-// Run THIS before every push:
+//   npm run verify             the full set, as GitHub runs it on every pull request
+//   npm run verify -- --push   what a push needs (.githooks/pre-push): the guards,
+//                              and the unit tests the change can reach. A commit
+//                              GitHub has passed needs the guards alone.
+//                              (scripts/what-changed.mjs)
 //
-//   npm run verify          (from the repo root)
-//
-// Runs, sequentially (never two jest processes at once — on Windows, concurrent
+// The full set runs, sequentially (never two jest processes at once — on Windows, concurrent
 // jest runs collide on shared temp and coverage files and fail with EBUSY):
 //   1. private-details guard
 //   2. docs rules: wording the docs keep in one place only
@@ -23,6 +24,7 @@ import { fileURLToPath } from 'url';
 import fs from 'fs';
 import path from 'path';
 import { installHooks } from './install-hooks.mjs';
+import { checkRunsOf, pushNeeds, testsSinceMain } from './what-changed.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const isWin = process.platform === 'win32';
@@ -40,7 +42,7 @@ if (missing.length) {
   process.exit(1);
 }
 
-const steps = [
+let steps = [
   {
     // First and fast: nothing private reaches the public repo.
     name: 'private-details guard',
@@ -65,18 +67,21 @@ const steps = [
   },
   {
     name: 'clarity-server suite',
+    tests: 'clarity-server/',
     cmd: 'node',
     args: ['--experimental-vm-modules', 'node_modules/jest/bin/jest.js'],
     cwd: path.join(repoRoot, 'clarity-server')
   },
   {
     name: 'frontend suite',
+    tests: 'frontend/',
     cmd: isWin ? 'npx.cmd' : 'npx',
     args: ['jest', '--config', 'tests/jest.config.js'],
     cwd: path.join(repoRoot, 'frontend')
   },
   {
     name: 'frontend build',
+    fullOnly: true,
     cmd: isWin ? 'npm.cmd' : 'npm',
     args: ['run', 'build'],
     cwd: path.join(repoRoot, 'frontend'),
@@ -94,6 +99,25 @@ const steps = [
     failOnStderr: /\[plugin:vite:/
   }
 ];
+
+if (process.argv.includes('--push')) {
+  const needs = pushNeeds(process.env.CLARITY_PUSH_REFS || '', checkRunsOf(repoRoot));
+  const reached = needs === 'reached' ? testsSinceMain(repoRoot) : null;
+  if (needs === 'guards') {
+    console.log('[verify] GitHub has passed this commit: the guards alone.');
+    steps = steps.filter(s => !s.tests && !s.fullOnly);
+  } else if (reached && !reached.all) {
+    console.log(`[verify] ${reached.changed.length} files changed since main reach ${reached.tests.length} test files. GitHub runs them all before the merge.`);
+    steps = steps.filter(s => !s.fullOnly).flatMap(s => {
+      if (!s.tests) return [s];
+      const its = reached.tests.filter(t => t.startsWith(s.tests)).map(t => t.slice(s.tests.length));
+      if (its.join(' ').length > 7000) return [s];   // too long for one Windows command line
+      return its.length ? [{ ...s, name: `${s.name}, ${its.length} files`, args: [...s.args, '--runTestsByPath', ...its] }] : [];
+    });
+  } else {
+    console.log(`[verify] The full set: ${reached ? reached.all : 'GitHub has not passed this commit'}.`);
+  }
+}
 
 const started = Date.now();
 const results = [];
