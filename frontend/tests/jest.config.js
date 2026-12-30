@@ -10,6 +10,7 @@
  * roots + testMatch), so the runnable suite is unchanged.
  */
 
+import os from 'os'
 import path from 'path'
 import { fileURLToPath } from 'url'
 
@@ -17,6 +18,11 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 export default {
   testEnvironment: 'jsdom',
+
+  // At most 10 at once. Jest's own choice is one for almost every processor thread:
+  // on a computer with 32 that slowed the tests until ones that wait for the page
+  // ran out of time, with nothing wrong in the code (#173).
+  maxWorkers: Math.max(1, Math.min(10, os.availableParallelism() - 1)),
 
   // Repo root (this config lives in frontend/tests/, i.e. two levels down).
   rootDir: '../..',
