@@ -90,4 +90,26 @@ describe('a session started elsewhere', () => {
     await ask(other, 'unified:join-project', { project_id: P2, session_type: 'codex' });
     expect(heard).not.toHaveBeenCalled();
   });
+
+  // Seen after a server restart: a page came back while the conversation was being
+  // read back, got its messages without their senders, and kept them so.
+  it('gives no page a conversation that is still being read back', async () => {
+    const session = { id: 's-back', project_id: P1, state: 'starting', reading_back: true };
+    const history = [{ id: 'm1', secondary_type: 'user_text', text_content: 'raw' }];
+    codex.findByProject = (id) => (id === P1 ? session : null);
+    codex.getHistoryPage = () => historyPage(history);
+
+    const watcher = page();
+    const early = await ask(watcher, 'unified:join-project', { project_id: P1, session_type: 'codex', with_history: true });
+    expect(early).toMatchObject({ ok: true, running: false, session_id: null, buffered_events: [] });
+
+    const started = once(watcher, 'unified:session-started');
+    history[0] = { ...history[0], text_content: 'whole' };
+    session.reading_back = false;
+    codex.emit('session-started', { session_id: 's-back', project_id: P1, provider: 'codex' });
+    await started;
+    const joined = await ask(watcher, 'unified:join-project', { project_id: P1, session_type: 'codex', with_history: true });
+    expect(joined.running).toBe(true);
+    expect(joined.buffered_events.map(m => m.text_content)).toEqual(['whole']);
+  });
 });

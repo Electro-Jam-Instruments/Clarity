@@ -255,6 +255,17 @@ describe('a resume replay is history, not news (2026-10-23)', () => {
     expect(JSON.stringify(buffered)).toContain('old reply one');
   });
 
+  it('is marked as being read back until the conversation is whole, before it is said to have started', async () => {
+    clientBehavior.listResult = { sessions: [{ sessionId: 'prior', cwd: WORKING_DIR }] };
+    clientBehavior.replay = ['old reply'];
+    const seen = [];
+    const finish = provider._finishReplay.bind(provider);
+    provider._finishReplay = (session) => { seen.push(['read', session.reading_back]); finish(session); };
+    provider.on('session-started', () => seen.push(['started', provider.sessions.get('s1').reading_back]));
+    await provider.startSession('s1', WORKING_DIR, { resume: true });
+    expect(seen).toEqual([['read', true], ['started', false]]);
+  });
+
   it('the first new reply after a replay is its own message, not glued to the old one', async () => {
     clientBehavior.listResult = { sessions: [{ sessionId: 'prior', cwd: WORKING_DIR }] };
     clientBehavior.replay = ['old reply'];

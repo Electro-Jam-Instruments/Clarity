@@ -495,10 +495,17 @@ export function attachUnifiedHandlers(io, providers = {}) {
         && ACP_SESSION_TYPES.includes(sessionType)
         && running.type !== sessionType;
 
-      if (!running || staleAgent) {
+      // A RESUME STILL READING ITS CONVERSATION BACK has part of it, without its
+      // pictures and senders. A page given that keeps it: what it has already is
+      // not replaced. So it is not running yet, and session-started, which comes
+      // once the conversation is whole, brings this page in.
+      const readingBack = !!running?.session.reading_back;
+
+      if (!running || staleAgent || readingBack) {
         uhLog('RCV', staleAgent
           ? 'join-project: running session belongs to another agent — reporting not running'
-          : 'join-project: nothing running',
+          : readingBack ? 'join-project: its conversation is still being read back — reporting not running yet'
+            : 'join-project: nothing running',
           { project_id, session_type: sessionType, running_type: running?.type ?? null });
         if (typeof ack === 'function') ack({ ok: true, running: false, session_id: null, buffered_events: [] });
         return;

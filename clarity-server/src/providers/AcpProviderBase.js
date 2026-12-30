@@ -276,6 +276,7 @@ class AcpProviderBase extends EventEmitter {
     } catch (err) {
       return this._startFailed(session, err, options);
     }
+    session.reading_back = shouldResume;
     this.sessions.set(sessionId, session);
     const client = session.client;
     this._log('START', `resume=${shouldResume}`, { session_id: sessionId, working_dir: workingDir, agent_dir: agentDir });
@@ -301,6 +302,7 @@ class AcpProviderBase extends EventEmitter {
       alive();
       session.acp_session_id = opened.sessionId;
       if (opened.memory === 'resumed') this._finishReplay(session);
+      session.reading_back = false;
       // Kept for a live model change: the agent's own model list, and the effort.
       session.opened = opened;
       session.effort = options.effort || null;
@@ -975,6 +977,7 @@ class AcpProviderBase extends EventEmitter {
       working_dir: workingDir,
       client,
       machine: null, // lifecycle machine: starting | ready | prompting | ended
+      reading_back: false, // A resume whose conversation is not whole yet: no page is given it (join-project)
       _endedEmitted: false, // session-ended emit-once guard (one per generation)
       get state() { return this.machine.state; },
       messageHistory: [], // Finalized complete messages (non-delta) for reconnect
