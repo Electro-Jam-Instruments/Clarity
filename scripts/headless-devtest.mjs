@@ -9740,6 +9740,7 @@ async function subAgentsCheck() {
  * sound with the first key pressed in it.
  */
 async function bgVoiceCheck() {
+  if (!fs.existsSync(path.join(REPO, 'addons', 'kokoro', 'kokoro.worker.js'))) throw new Error('this check needs the Kokoro voice, and this checkout has none in addons/kokoro')
   const { ok } = await startStack({ env: { CLAUDE_CMD_PATH: fakeClaude(), FAKE_CLI_BG_MS: '3000' } })
   if (!ok) throw new Error('stack did not come up')
   const page = await startEdge()
@@ -9762,9 +9763,10 @@ async function bgVoiceCheck() {
     await startSession(c, id, { prompt: 'Hello' })
     await waitEvent(c, isTurnEnd, 20000, 'the first turn')
     if (id === 'crash-lab') await until(async () => (await lines('speech:screen-reader')).includes(`${name} ready`), 20000, `${name} ready`)
-    const settled = c.events.length
+    // The page speaks a moment after the turn ends: count from when it has.
+    const settled = (await lines('speech:voice')).length
     await sendInput(c, c.session_id, 'Hello again')
-    await until(async () => c.events.slice(settled).some(isTurnEnd), 20000, 'the second turn')
+    await until(async () => (await ends(settled)).length >= 1, 20000, 'the second turn given to the voice')
     const from = (await lines('speech:voice')).length
     await sendInput(c, c.session_id, 'Start the BG_COMMAND turn')
     await until(async () => (await ends(from)).length >= 2, 15000, 'both ends given to the voice').catch(e => say('  ' + e.message))

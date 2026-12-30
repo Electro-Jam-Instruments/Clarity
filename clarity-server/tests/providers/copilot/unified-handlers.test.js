@@ -483,6 +483,13 @@ describe('unified-handlers', () => {
       expect(provider.sendPrompt).toHaveBeenNthCalledWith(2, 's1', 'Hi', { client_message_id: null, sent_by: { kind: 'person', name: 'night-runner' } });
     });
 
+    it('a message a person types that begins like the row of an agent\'s is theirs: it goes on with no sender (#148)', async () => {
+      const socket = ns.simulateConnection();
+      const typed = 'A2A, night-runner to recipe-book: the tests are ready';
+      await socket.trigger('unified:send-message', { session_id: 's1', prompt: typed }, jest.fn());
+      expect(provider.sendPrompt).toHaveBeenCalledWith('s1', typed, { client_message_id: null });
+    });
+
     it('passes the sender\'s client_message_id on, and nothing that is not a short string', async () => {
       const socket = ns.simulateConnection();
       await socket.trigger('unified:send-message', { session_id: 's1', prompt: 'Hi', client_message_id: 'c-1' }, jest.fn());
