@@ -76,6 +76,20 @@ test('Codex: calls add up, a repeated total counts once, the effort is the turn\
     expect(body.sub_agents).toEqual([row('gpt-6.1-sol', 'low', 50, 0, 0, 10)]);
 });
 
+test('Codex: each turn counts for the folder it ran in, also when the project moved after its session began (#180)', async () => {
+    const old = path.join(root, 'old-place', 'recipe-book');
+    const meta = (id, parent) => ({ type: 'session_meta', timestamp: T(1), payload: { id, cwd: old, ...(parent && { parent_thread_id: parent }) } });
+    const turn = (folder) => ({ type: 'turn_context', payload: { model: 'gpt-6.1-moved', effort: 'low', cwd: folder } });
+    const count = (minute, total, output) => ({ type: 'event_msg', timestamp: T(minute), payload: { type: 'token_count', info: { total_token_usage: { total_tokens: total },
+        last_token_usage: { input_tokens: 50, cached_input_tokens: 0, cache_write_input_tokens: 0, output_tokens: output } } } });
+    const day = path.join(root, 'codex', 'sessions', '2026', '01', '30');
+    write(path.join(day, 'rollout-4.jsonl'), [meta('m'), turn(old), count(31, 60, 900), turn(cwd), count(32, 120, 10)]);
+    write(path.join(day, 'rollout-5.jsonl'), [meta('k', 'm'), turn(old), count(31, 60, 900), turn(cwd), count(33, 120, 3)]);
+    const { body } = await ask('codex', T(30), T(40));
+    expect(body.main).toEqual([row('gpt-6.1-moved', 'low', 50, 0, 0, 10)]);
+    expect(body.sub_agents).toEqual([row('gpt-6.1-moved', 'low', 50, 0, 0, 3)]);
+});
+
 test('Grok: a turn counts whole by when it ended, a sub-agent is the session its parent names', async () => {
     const turn = (minute, output) => ({ endedAt: T(minute), modelUsage: { 'grok-4.7-build': { inputTokens: 100, cachedReadTokens: 60, cacheCreationTokens: 0, outputTokens: output } } });
     const dir = path.join(root, 'grok', 'sessions', encodeURIComponent(cwd));

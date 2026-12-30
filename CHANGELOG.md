@@ -9,6 +9,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 - **You no longer hear a line each time a program or an agent acts on a session,** such as "home-server: night-runner typed into recipe-book." To hear them, turn on "Say when a program or agent acts on a session" in Settings, Accessibility. A project deleted with its folder, and changes to who can use a server, are always said. (Issue #181.)
 
+### Fixed
+- **The token count includes a Codex session whose project folder was moved.** Its main session was left out. (Issue #180.)
+
 ## [0.9.23] - 2026-12-29
 
 This alpha is for testing only. Nothing prompts a regular install to update to it.

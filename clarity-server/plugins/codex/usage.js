@@ -3,6 +3,8 @@
 // again is a repeat of the one before. The model and effort are those of the turn
 // it is in. A sub-agent has a session file of its own that names its parent, and
 // its parent's total does not include it. Codex counts cached tokens in its input.
+// Each turn names the folder it ran in. The session's own is the one it began in,
+// which is another once the project's folder has moved (#180).
 
 import os from 'os';
 import path from 'path';
@@ -16,12 +18,11 @@ export async function codexUsage({ cwd, from, to }) {
         for await (const { type, timestamp, payload = {} } of recordsOf(file, ['"session_meta"', '"turn_context"', '"token_count"'])) {
             if (type === 'session_meta' && !meta) {
                 meta = payload;
-                if (!sameFolder(meta.cwd, cwd)) break;
             } else if (type === 'turn_context') {
                 turn = payload;
             } else if (meta && payload.type === 'token_count' && payload.info && payload.info.total_token_usage.total_tokens !== total) {
                 total = payload.info.total_token_usage.total_tokens;
-                if (!inRange(timestamp, { from, to })) continue;
+                if (!inRange(timestamp, { from, to }) || !sameFolder(turn.cwd || meta.cwd, cwd)) continue;
                 const u = payload.info.last_token_usage, written = u.cache_write_input_tokens ?? 0;
                 entries.push({
                     model: turn.model, effort: turn.effort, sub_agent: !!meta.parent_thread_id,
