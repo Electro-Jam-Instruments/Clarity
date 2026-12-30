@@ -20,6 +20,7 @@ import { execFileSync, spawnSync } from 'child_process'
 import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
+import { buildApp } from './build-app.mjs'
 import { modesFor } from './what-changed.mjs'
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -336,21 +337,25 @@ function main () {
   const started = Date.now()
   fs.mkdirSync(STEP_LOGS, { recursive: true })
   const results = []
+  // One build for the run. A step that failed may have left it changed: then it is made again.
+  let built = false
   for (const [mode, what, minutes = 12, script] of chosen) {
     if (NEEDS[mode] && !NEEDS[mode].there()) {
       results.push({ mode, what, verdict: 'SKIP' })
       console.log(`SKIP  ${mode} - ${NEEDS[mode].why}; ${NEEDS[mode].how}`)
       continue
     }
+    if (!built) { console.log('building the app, once for all checks'); buildApp(REPO); built = true }
     const t0 = Date.now()
     const args = script ? [path.join(REPO, 'scripts', script)] : [HARNESS, mode, '--label', `suite-${mode}`]
-    const run = spawnSync(process.execPath, args, { cwd: REPO, encoding: 'utf8', windowsHide: true, timeout: minutes * 60 * 1000 * SLOW, maxBuffer: 64 * 1024 * 1024 })
+    const run = spawnSync(process.execPath, args, { cwd: REPO, env: { ...process.env, CLARITY_APP_BUILT: '1' }, encoding: 'utf8', windowsHide: true, timeout: minutes * 60 * 1000 * SLOW, maxBuffer: 64 * 1024 * 1024 })
     const out = `${run.stdout || ''}${run.stderr || ''}`
     // Each step's whole output is kept: a script with no REPORT file (flood-check) is readable after the run.
     const logFile = path.join(STEP_LOGS, `${mode}.log`)
     fs.writeFileSync(logFile, out)
     const line = out.split(/\r?\n/).reverse().find(l => / RESULT: /.test(l)) || ''
     const verdict = /RESULT: PASS/.test(line) ? 'PASS' : 'FAIL'
+    if (verdict === 'FAIL') built = false
     const secs = Math.round((Date.now() - t0) / 1000)
     results.push({ mode, what, verdict, secs, line: line.trim() })
     console.log(`${verdict}  ${mode} (${secs}s) - ${what}${verdict === 'FAIL' ? `\n      ${line.trim() || (run.error ? run.error.message : 'no RESULT line')}\n      log: ${logFile}` : ''}`)

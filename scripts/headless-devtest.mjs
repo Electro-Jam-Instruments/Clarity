@@ -11,7 +11,8 @@
 //   - a SCRATCH projects root (never your real projects folder: a --continue
 //     there would resume the user's real conversations)
 //   - stops ONLY the PIDs it spawned (tree kill), on success, failure or timeout
-//   - results go to <root>\REPORT-<mode>[-label].md, logs to <root>\logs\
+//   - results go to <root>\REPORT-<mode>[-label].md, logs to <root>\logs\,
+//     everything else to <root>\run\<mode>, emptied at each start
 //
 // Run it from the agent's shell as a BACKGROUND command (Bash run_in_background):
 //   node scripts/headless-devtest.mjs smoke
@@ -305,6 +306,7 @@ import os from 'os'
 import { PAGES_BASE } from '../shared/config/site.js'
 import { shownOf } from '../shared/utils/rowKinds.js'
 import * as SM from './speech-matrix.mjs'
+import { buildApp as buildTheApp } from './build-app.mjs'
 import { makeIdentity, signRequest } from '../clarity-server/lib/serverKeys.js'
 import { makeSetNode } from '../clarity-server/lib/serverSet.js'
 
@@ -335,7 +337,7 @@ const argv = process.argv.slice(2)
 const opt = (name, dflt) => { const i = argv.indexOf(`--${name}`); return i >= 0 ? argv[i + 1] : dflt }
 const mode = argv[0] && !argv[0].startsWith('--') ? argv[0] : 'smoke'
 const REPO = opt('repo', path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'))
-const ROOT = opt('root', process.env.CLARITY_DEVTEST_ROOT || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'clarity-devtest-root'))
+const BASE = opt('root', process.env.CLARITY_DEVTEST_ROOT || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'clarity-devtest-root'))
 const LABEL = opt('label', '')
 // A SLOW MACHINE OR A CI RUNNER: CLARITY_SLOW=2 doubles the harness's
 // fixed limits - a server, Vite and the browser coming up, and the hard stop.
@@ -346,14 +348,19 @@ const SLOW = Math.max(1, Number(process.env.CLARITY_SLOW) || 1)
 // Every other mode gets the fake Claude and a scratch profile (below).
 const REAL_AGENT_MODES = ['subagent', 'stop', 'codex-subagent', 'restore', 'restore-codex', 'codexcompact', 'copilot-resume', 'grokusage', 'modelswitch', 'picturewords-real']
 const REAL_AGENTS = REAL_AGENT_MODES.includes(mode)
-const LOGS = path.join(ROOT, 'logs', LABEL || mode)
+// EVERY RUN STARTS EMPTY: its projects, profile, pictures and folder claims are in
+// a folder of its own, cleared here, so nothing an earlier run left (or one that was
+// killed) can decide this one. Reports and logs stay in the scratch folder itself.
+// A real agent keeps the folder it knows, and --root is used as it is given.
+const RUN = path.join(BASE, 'run', mode)
+const ROOT = REAL_AGENTS || argv.includes('--root') ? BASE : path.join(RUN, 'r')
+if (ROOT !== BASE) fs.rmSync(RUN, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
+fs.mkdirSync(ROOT, { recursive: true })
+const LOGS = path.join(BASE, 'logs', LABEL || mode)
 fs.mkdirSync(LOGS, { recursive: true })
 
-// THE SCRATCH PROJECTS EVERY MODE MAY ASSUME, added on every run where missing
-// (CI run 1): the root is kept from run to run, so a machine that once ran
-// lockedlaunch or a Codex mode had these, and a fresh root - a CI runner, a new
-// contributor - had only Crash Lab, and every group mode failed there. An entry
-// already present is left as it is (a mode may have set it up its own way).
+// THE SCRATCH PROJECTS EVERY MODE MAY ASSUME, added where missing. In a root that
+// is kept (a real agent's), an entry already present is left as it is.
 const projectsJson = path.join(ROOT, 'projects.json')
 const LOCKED_PROJECTS = [
   { project_id: 'locked-lab', name: 'Locked Lab', relative_path: './locked-lab', bridge: 'direct', model: 'claude-haiku-4-5-20251001',
@@ -383,8 +390,13 @@ const LOCKED_PROJECTS = [
 // inherits its environment - including its identity. A dev server that inherited
 // CLARITY_SERVER_ID=server-a claimed to BE production and wrote into production's
 // fleet file. Strip everything that names or unlocks a server, once, here.
-for (const k of ['CLARITY_SERVER_ID', 'SERVER_ID', 'SERVER_NAME', 'CLARITY_AUTH_KEYS', 'CLARITY_AUTH_MODE', 'CLARITY_ACCESS',
-  'CLARITY_ENV_FILE', 'BIND_HOST', 'CLARITY_ALLOW_INSECURE_BIND']) delete process.env[k]
+// So a run keeps none of the settings of the Clarity it was started from: only
+// those that are the harness's own.
+const HARNESS_SETTINGS = /^CLARITY_(DEVTEST_ROOT|SLOW|NET_TESTS|TEST_CLAUDE_TOKEN_FILE|BROWSER_KIT|APP_BUILT)$/
+const SERVER_SETTINGS = /^(CLARITY_.*|SERVER_(ID|NAME|PORT)|HTTPS_PORT|PROJECTS_ROOT|CORS_ORIGINS|BIND_HOST|LOG_(LEVEL|DIR|CATEGORIES|CATEGORY_LEVELS))$/
+for (const k of Object.keys(process.env)) {
+  if ((SERVER_SETTINGS.test(k) && !HARNESS_SETTINGS.test(k)) || (!REAL_AGENTS && /^CLAUDE(CODE|_)/.test(k))) delete process.env[k]
+}
 // EVERY RUN HAS ITS OWN FLEET (2026-11-14). A server keeps its list of servers
 // in the profile, as fleet-<server_id>.json, and takes its id from its .env; for
 // this machine's dev server that list names the owner's REAL machines, so the
@@ -411,8 +423,6 @@ for (const f of fs.existsSync(PROFILE_DIR) ? fs.readdirSync(PROFILE_DIR) : []) {
   if (/^fleet-devtest-\d+\.json$/.test(f)) fs.rmSync(path.join(PROFILE_DIR, f), { force: true })
 }
 fs.writeFileSync(RUN_ENV, '# scratch env for one headless run\n')
-// An agent's session has the settings of the Clarity it runs in: they are not the test's.
-for (const k of ['CLARITY_ROLE', 'CLARITY_SERVICE_NAME', 'CLARITY_DESCRIBE_PICTURES']) delete process.env[k]
 Object.assign(process.env, { CLARITY_TEST_RUN: '1', SERVER_ID: RUN_ID, SERVER_NAME: 'server-4', CLARITY_ENV_FILE: RUN_ENV })
 
 const report = []
@@ -539,7 +549,7 @@ const hardStop = setTimeout(() => { say('HARD TIMEOUT — cleaning up'); cleanup
 function finish(code) {
   clearTimeout(hardStop)
   fs.rmSync(path.join(PROFILE_DIR, `fleet-${RUN_ID}.json`), { force: true })
-  fs.writeFileSync(path.join(ROOT, `REPORT-${mode}${LABEL ? '-' + LABEL : ''}.md`), `# Headless ${mode} run ${LABEL}\n\n\`\`\`\n${report.join('\n')}\n\`\`\`\n`)
+  fs.writeFileSync(path.join(BASE, `REPORT-${mode}${LABEL ? '-' + LABEL : ''}.md`), `# Headless ${mode} run ${LABEL}\n\n\`\`\`\n${report.join('\n')}\n\`\`\`\n`)
   process.exit(code)
 }
 
@@ -1944,9 +1954,7 @@ async function restoreCheck() {
  * served it.
  */
 async function servedCheck() {
-  say('building the app (npm run build) - as the release does for the server package')
-  const vite = path.join(REPO, 'frontend', 'node_modules', 'vite', 'bin', 'vite.js')
-  execFileSync(process.execPath, [vite, 'build'], { cwd: path.join(REPO, 'frontend'), windowsHide: true, stdio: 'ignore' })
+  buildApp()
   const built = fs.existsSync(path.join(REPO, 'frontend', 'dist', 'index.html'))
   say('  built: ' + built)
   const { ok } = await startDevServer({})
@@ -3046,9 +3054,7 @@ async function menusCheck() {
  */
 const CROSS_A_NAME = 'home-server'
 async function crossServerCheck() {
-  say('building the app (npm run build) - as the release does')
-  const vite = path.join(REPO, 'frontend', 'node_modules', 'vite', 'bin', 'vite.js')
-  execFileSync(process.execPath, [vite, 'build'], { cwd: path.join(REPO, 'frontend'), windowsHide: true, stdio: 'ignore' })
+  buildApp()
   say('  built: ' + fs.existsSync(path.join(REPO, 'frontend', 'dist', 'index.html')))
   const ROOT_B = ROOT + '-b'
   fs.mkdirSync(path.join(ROOT_B, 'b-lab'), { recursive: true })
@@ -3540,8 +3546,7 @@ async function focusFilm() {
   // own copy) - what Server-C serves - instead of the Vite dev page.
   const built = process.argv.includes('--built')
   if (built) {
-    say('building the app (npm run build) - as the release does')
-    execFileSync(process.execPath, [path.join(REPO, 'frontend', 'node_modules', 'vite', 'bin', 'vite.js'), 'build'], { cwd: path.join(REPO, 'frontend'), windowsHide: true, stdio: 'ignore' })
+    buildApp()
   }
   const { ok } = built ? await startDevServer() : await startStack()
   const APP = built ? 'http://localhost:3002/' : 'http://localhost:5174/'
@@ -3679,8 +3684,7 @@ async function railCheck() {
  * changed pixels in the first frames that goes away.
  */
 async function screencastCheck() {
-  say('building the app (npm run build) - as the release does')
-  execFileSync(process.execPath, [path.join(REPO, 'frontend', 'node_modules', 'vite', 'bin', 'vite.js'), 'build'], { cwd: path.join(REPO, 'frontend'), windowsHide: true, stdio: 'ignore' })
+  buildApp()
   const { ok } = await startDevServer()
   const page = await startEdge()
   await page.send('Page.enable')
@@ -4548,10 +4552,8 @@ async function activeSortCheck() {
  * and the page's other caches (the Kokoro voice's model) still there.
  */
 async function swUpdateCheck() {
-  say('building the app (npm run build) - as the release does')
-  const fe = path.join(REPO, 'frontend')
-  execFileSync(process.execPath, [path.join(fe, 'node_modules', 'vite', 'bin', 'vite.js'), 'build'], { cwd: fe, windowsHide: true, stdio: 'ignore' })
-  const dist = path.join(fe, 'dist')
+  buildApp()
+  const dist = path.join(REPO, 'frontend', 'dist')
   const swFile = path.join(dist, 'sw.js'), indexFile = path.join(dist, 'index.html')
   const swA = fs.readFileSync(swFile, 'utf8'), indexA = fs.readFileSync(indexFile, 'utf8')
   const verA = (/const VERSION = '([^']+)'/.exec(swA) || [])[1]
@@ -5266,7 +5268,7 @@ async function pastePromptCheck({ smoke = false } = {}) {
   const instIdx = process.argv.indexOf('--installed')
   const installed = instIdx > 0 ? process.argv[instIdx + 1] : null
   const built = process.argv.includes('--built') || !!installed
-  if (built && !installed) execFileSync(process.execPath, [path.join(REPO, 'frontend', 'node_modules', 'vite', 'bin', 'vite.js'), 'build'], { cwd: path.join(REPO, 'frontend'), windowsHide: true, stdio: 'ignore' })
+  if (built && !installed) buildApp()
   const APP = built ? 'http://localhost:3002/' : 'http://localhost:5174/'
   const { ok } = built ? await startDevServer({ env: { CLAUDE_CMD_PATH: shim }, ...(installed ? { serverDir: path.join(installed, 'clarity-server') } : {}) }) : await startStack({ env: { CLAUDE_CMD_PATH: shim } })
   say(`  app: ${installed ? 'INSTALLED package at ' + installed : built ? 'BUILT (served by the server)' : 'dev (Vite)'}`)
@@ -11340,11 +11342,11 @@ async function acpViewersCheck() {
   say('ACP-VIEWERS RESULT: ' + (pass ? 'PASS' : 'FAIL'))
 }
 
-/** The production build, as a release ships it: the servers serve it to the page. */
+/** The production build. The browser suite has made it already, once for all its checks. */
 function buildApp() {
+  if (process.env.CLARITY_APP_BUILT) return say('the app is built already, for the whole suite')
   say('building the app (npm run build) - as the release does')
-  const vite = path.join(REPO, 'frontend', 'node_modules', 'vite', 'bin', 'vite.js')
-  execFileSync(process.execPath, [vite, 'build'], { cwd: path.join(REPO, 'frontend'), windowsHide: true, stdio: 'ignore' })
+  buildTheApp(REPO)
 }
 
 /** Stop the processes this run started under these names (by PID, with their children). */

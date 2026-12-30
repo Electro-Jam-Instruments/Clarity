@@ -158,9 +158,10 @@ The first argument is the mode, which names the test to run. Without one it runs
 - It starts Edge or Chrome with a new, throwaway profile, with remote debugging on port 9333.
 - It uses a scratch projects folder, never your real one. A Resume in your real projects folder would continue your real conversations.
   - The scratch folder is `clarity-devtest-root`, beside the checkout. `CLARITY_DEVTEST_ROOT` or `--root` picks another.
-  - On every run it adds any of its scratch projects that are missing, such as Crash Lab, Codex Lab and Locked Lab.
-- It takes no identity, keys or server list from the environment it was started in.
-- It gives every server it starts a scratch profile, the `home` folder in the scratch folder. Keys, access and server-list files, and the fake agent's transcripts, go there. They never go to your own `~\.clarity-server` or `~\.claude`.
+  - Each mode works in a folder of its own there, `run\<mode>`. It is emptied at every start, so nothing an earlier run left can change the result. With `--root`, the folder is used as it is.
+  - It makes the scratch projects a mode needs, such as Crash Lab, Codex Lab and Locked Lab.
+- It takes no settings from the Clarity it was started in: no identity, keys, ports or server list.
+- It gives every server it starts a scratch profile, the `home` folder in the mode's own folder. Keys, access and server-list files, and the fake agent's transcripts, go there. They never go to your own `~\.clarity-server` or `~\.claude`.
 - It runs a fake Claude Code, `clarity-server/tests/fixtures/fake-claude-cli.mjs`, in place of the real one.
 - The real-agent modes are the exception to the last two points. They run the real agent, which signs in from your own profile.
 - It stops only the processes it started, when it passes, fails or times out.
