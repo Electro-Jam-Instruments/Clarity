@@ -9760,6 +9760,16 @@ async function bgVoiceCheck() {
     const got = await ends(from)
     say(`  ${name}: ${JSON.stringify(got)}`)
     right.push(got.length === 2 && /Answered, 1 still running$/.test(got[0]) && /Completed$/.test(got[1]))
+    // Another session than the one on screen is read by the voice with Clarity in front too.
+    if (id === 'locked-lab') {
+      await page.send('Emulation.setFocusEmulationEnabled', { enabled: true })
+      const again = (await lines('speech:voice')).length
+      await sendInput(c, c.session_id, 'Start the BG_COMMAND turn')
+      await until(async () => (await ends(again)).length >= 2, 15000, 'both ends with Clarity in front').catch(e => say('  ' + e.message))
+      const front = await ends(again)
+      say(`  ${name}, Clarity in front (${await page.evaluate('document.hasFocus()')}): ${JSON.stringify(front)}`)
+      right.push(front.length === 2)
+    }
     c.disconnect()
   }
   const sound = () => page.evaluate('window.__sound ? window.__sound.state : null')
