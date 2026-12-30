@@ -46,6 +46,7 @@ let sockets
 let drawn     // every different order the rail was drawn in
 let states    // the rail's state per session, as of the last render
 let connections
+let pinned    // the pinned sessions' keys, in their order
 
 function makeSocket(target) {
   const on = {}
@@ -84,7 +85,7 @@ function Page() {
   const { items } = buildRailItems({
     projects: PROJECTS, allProjectStates: states, serverStatuses: conn.serverStatuses,
     serverStatus: Object.fromEntries(SERVERS.map(s => [url(s), { status: 'connected', server_id: s, server_name: s }])),
-    enabledServers: SERVERS.map(s => ({ url: url(s), name: s })), activeSort: 'newest', loadStates, hasLoaded: loadQueue.hasLoaded,
+    enabledServers: SERVERS.map(s => ({ url: url(s), name: s })), activeSort: 'newest', pinned, loadStates, hasLoaded: loadQueue.hasLoaded,
     railLoaded: true, seenLive, railSnapshot: [], rememberedReply: LAST_REPLY, railNames: {},
     displayStatusOf: (k) => (states[k]?.sessionStatus === 'active' ? 'connected' : 'idle'), appVersion: 'test'
   })
@@ -130,7 +131,7 @@ beforeEach(async () => {
   localStorage.clear()
   jest.spyOn(console, 'warn').mockImplementation(() => {})
   jest.spyOn(console, 'debug').mockImplementation(() => {})
-  sockets = []; drawn = []; downNow = new Set(); seenLive.clear()
+  sockets = []; pinned = []; drawn = []; downNow = new Set(); seenLive.clear()
   runs = Object.fromEntries(Object.keys(LAST_REPLY).map(k => [k, { working: false }]))
   __resetUnifiedSocketRegistry()
   io.mockImplementation(makeSocket)
@@ -156,6 +157,21 @@ describe('servers drop and come back', () => {
     expect(focused()).toBe('laptop:two')
     for (const s of down) { await drop(s); expect(focused()).toBe('laptop:two') }
     for (const s of back) { await restore(s); expect(focused()).toBe('laptop:two') }
+    expect(drawn).toHaveLength(1)
+  })
+
+  test('pinned sessions, running and stopped, keep their places and focus (#169)', async () => {
+    pinned = ['workstation:off', 'laptop:two']
+    page = render(<Page />)
+    await flush()
+    const order = ['workstation stopped', 'laptop two', 'laptop one', 'workstation two', 'home-server one', 'home-server two', 'workstation one']
+    expect(topList()).toEqual(order)
+    drawn = [drawn[drawn.length - 1]]
+    act(() => { row('laptop:two').focus() })
+    for (const s of SERVERS) { await drop(s); expect(focused()).toBe('laptop:two') }
+    expect(row('laptop:two').getAttribute('aria-label')).toBe('Offline, laptop two, pinned')
+    for (const s of SERVERS) { await restore(s); expect(focused()).toBe('laptop:two') }
+    expect(row('laptop:two').getAttribute('aria-label')).toBe('Ready, laptop two, pinned')
     expect(drawn).toHaveLength(1)
   })
 

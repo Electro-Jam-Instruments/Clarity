@@ -109,12 +109,23 @@ Beyond the Up and Down arrows:
 - **Ctrl+Down and Ctrl+Up** jump straight to the next or previous session with an unread reply, so you can catch up without hunting.
 - **Typing any letter or number** opens the search, with that character already in it. For example, typing p finds photo-sorter.
 
+### Pinned sessions
+
+The sessions you use most can stay at the top of the list, in the order you choose. A pinned session stays in its place whether it's running, stopped or offline, and a new reply doesn't move it.
+
+- **To pin a session:** open its menu and choose Pin. It goes after the ones you pinned before, and you hear "recipe-book pinned". Its row says so too, such as "Ready, recipe-book, pinned", and shows a pin at the end.
+- **To change the order:** open a pinned session's menu, then Move, and choose Up or Down. You hear its new place, such as "recipe-book moved up, 1 of 3".
+- **To unpin it:** open its menu and choose Unpin. It goes back to where it would be without the pin.
+
+Pins are kept in this browser, so each browser has its own.
+
 ### Groups of sessions
 
 If you often use several sessions together, you can group them, so they start, stop and are read as one.
 
-- **To group sessions:** open a session's menu and choose "Group with". It lists the other sessions on the same server. Choose the one that should lead the group.
-- **To take a session out:** open its menu and choose "Remove from" the group, such as "Remove from recipe-book group".
+- **To group sessions:** open a session's menu, then Move, and choose "To group". It lists the other sessions on the same server. Choose the one that should lead the group.
+- **To take a session out:** open its menu, then Move, and choose "Remove from" the group, such as "Remove from recipe-book group".
+- **To pin a group,** pin its lead. If you pin another session of the group, only that one goes to the top. It still belongs to the group and counts in it.
 - **The lead speaks for the group.** Its row says the group's state, such as "Ready, recipe-book group, 4 of 4 running, 1 unread in group".
 - **The lead's menu** has "Start all", "Restart all" and "Stop all".
 - **Right arrow** on the lead opens the group, to show its sessions. **Left arrow** closes it again.

@@ -71,7 +71,7 @@ export const CHECKS = [
   ['railpeek', 'closing a section folds its session away'],
   ['groups', 'an agent group is one row that moves as one'],
   ['groupops', 'Start / Restart / Stop all on a group'],
-  ['groupmenu', 'Group with > a lead, through the real menu, saves and moves it; a group inside a group (#111) nests and counts everyone below'],
+  ['groupmenu', 'Move > To group > a lead, through the real menu, saves and moves it; a group inside a group (#111) nests and counts everyone below'],
   ['grouplook', 'a group: lead row aligned, members indented, focus on its own row'],
   ['focussteal', 'typing in the prompt box keeps focus while sessions reply and the rail re-sorts'],
   ['focustrace', 'Ctrl+Alt+Shift+F records focus moves and the code that moved focus'],
@@ -123,6 +123,7 @@ export const CHECKS = [
   ['menudialogs', 'every dialog a rail menu opens (Add project, Remove, Delete), opened by keyboard: focus inside it and staying, then back on the row'],
   ['railsettle', 'rows from a slow second server arrive above a chosen row mid-list: the row stays put on screen, nothing is said, focus stays'],
   ['railstill', 'servers drop and come back in fixed orders, after a sleep and in the middle of a reply: no row of the session list moves, focus stays on its row; a session that ended meanwhile moves once'],
+  ['pins', 'pinned sessions by keyboard: pin, up, down, unpin, a group, a new reply, a reload: the order, focus on the session, one line said each, no row jumps; the pin sits where the server symbol does in light and dark, at 100% to 300% and in the smallest windows'],
   ['wireversion', 'a server of another build (another wire_version): its row says "different version, open its own page", none of its sessions load, no socket to it; the same build connects as normal'],
   ['railnarrow', 'a narrow rail never scrolls sideways when a group opens or closes, even with content wider than the rail'],
   ['finalize-focus', 'on a reply as it finishes, a thought then its text, and a todo list a newer one replaces: focus stays on its row (never the top), Up goes one row, Down back to the prompt box; Stop from the rail menu keeps focus on the session'],
@@ -141,7 +142,7 @@ export const CHECKS = [
 // gate. Every gate step is in at least one area (browserSuite.test.js).
 export const MODES_BY_AREA = {
   'rail rows and their words - TreeView.jsx, railItems.js, sessionStatus.js, AppWithSidebar.jsx menus':
-    ['railkeys', 'railtooltip', 'activesort', 'railpeek', 'groups', 'groupops', 'groupmenu', 'grouplook', 'focussteal', 'railnarrow', 'railsettle', 'railstill', 'subagents', 'addproject', 'addprojecttwo', 'menudialogs', 'projectstree', 'slowload', 'orderedload', 'slowlink', 'msgkeys', 'finalize-focus'],
+    ['railkeys', 'railtooltip', 'activesort', 'railpeek', 'groups', 'groupops', 'groupmenu', 'grouplook', 'focussteal', 'railnarrow', 'railsettle', 'railstill', 'pins', 'subagents', 'addproject', 'addprojecttwo', 'menudialogs', 'projectstree', 'slowload', 'orderedload', 'slowlink', 'msgkeys', 'finalize-focus'],
   'keys, pairing and groups - serverKeys*.js, access.js, serverSet.js, fleet.js, routes/auth*, ServerContext.jsx, DevicesSettings.jsx, /health':
     ['failclosed', 'thisbrowser', 'realorigins', 'localhostpeers', 'wornbrowser', 'joingap', 'pairfirst', 'foundkeys', 'listen', 'pairlink', 'needspairing', 'unlockedlink', 'pairask', 'joinask', 'c2c', 'clientlog', 'servedstrict', 'wireversion', 'installfirst', 'addressmoves'],
   'install and update - install.ps1, update-swap.ps1, setup-service.ps1, bin/, kokoroAddon.js, the release package':

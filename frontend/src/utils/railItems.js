@@ -44,20 +44,21 @@ export const settledBand = (healthStatus) => SETTLED_BAND[healthStatus] || 0
  * @param {object} rail.serverStatus - REST health status per server url
  * @param {object[]} rail.enabledServers - { url, name }
  * @param {'newest'|'name'} rail.activeSort
+ * @param {string[]} [rail.pinned] - the pinned sessions' keys, in their order (services/railPrefs.js)
  * @param {object} [rail.loadStates] - key -> 'connecting' | 'loading' while a session waits its turn or loads (services/loadQueue.js)
  * @param {(key: string) => boolean} [rail.hasLoaded] - its session has answered; until then its row says Connecting
  * @param {boolean} rail.railLoaded - the servers' first answer is in
  * @param {Set<string>} rail.listedServers - the servers whose own project list has arrived
  * @param {Set} rail.seenLive - sessions seen running live (added to here)
- * @param {object[]} rail.railSnapshot - last time's top list
+ * @param {object[]} rail.railSnapshot - last time's pinned sessions and top list
  * @param {object} rail.rememberedReply - last reply time per key, from last time
  * @param {object} rail.railNames - each server's name from last time (updated here)
  * @param {(key: string) => string} rail.displayStatusOf - a session's display status
  * @param {string} rail.appVersion
- * @returns {{ items: object[], railTop: object[] }} the rows, and the top list to remember
+ * @returns {{ items: object[], railTop: object[] }} the rows, and the pinned sessions and top list to remember
  */
 export function buildRailItems({
-  projects, allProjectStates, serverStatuses, serverStatus, enabledServers, activeSort, loadStates = {}, hasLoaded = () => true,
+  projects, allProjectStates, serverStatuses, serverStatus, enabledServers, activeSort, pinned = [], loadStates = {}, hasLoaded = () => true,
   railLoaded, listedServers = new Set(), seenLive, railSnapshot, rememberedReply, railNames, displayStatusOf, appVersion
 }) {
   const items = []
@@ -142,7 +143,9 @@ export function buildRailItems({
       gitRepo: project.git_repo,
       working_dir: project.working_dir,
       hasUnreadResponse: projectState?.hasUnreadResponse || false,
-      parent_id: parentId // For TreeView nesting
+      parent_id: parentId, // For TreeView nesting
+      lead_id: leadKeyOf(project), // The lead of its group, also when it is pinned out of its lead's row
+      pinned: pinnedAt.has(itemId)
     }
   }
 
@@ -153,6 +156,11 @@ export function buildRailItems({
   // Separate active and inactive sessions
   const activeSessions = []
   const inactiveSessions = []
+  // THE PINNED SESSIONS (#169): first in the list, in the order they were given,
+  // whatever their state. A pinned one brings the group it leads; a member
+  // pinned by itself leaves its lead's row and still counts in it.
+  const pinnedAt = new Map(pinned.map((key, i) => [key, i]))
+  const pinnedSessions = []
 
   // AGENT GROUPS (Brett, 2026-11-01; docs/research/024). A member names its
   // lead (group_with, the lead's project id on the same server). The group
@@ -192,8 +200,10 @@ export function buildRailItems({
   const unitActive = (p) => isSessionActive(keyOf(p), p) || below(p).some(m => isSessionActive(keyOf(m), m))
 
   projects.forEach((project, originalIndex) => {
+    const active = unitActive(project)
+    if (pinnedAt.has(keyOf(project))) { pinnedSessions.push({ ...project, _stopped: !active }); return }
     if (isMember(project)) return   // drawn inside its lead's row
-    if (unitActive(project)) {
+    if (active) {
       activeSessions.push({ ...project, _originalIndex: originalIndex })
     } else {
       inactiveSessions.push({ ...project, _originalIndex: originalIndex })
@@ -210,15 +220,16 @@ export function buildRailItems({
   // Each agent's running state is kept for the group menu (Start / Restart / Stop all).
   // Each row with its project: a member that leads a group brings its own rows,
   // so every count, error and unread below covers everyone below the lead.
-  const groupRows = (project, parentId = null) => {
+  // `apart`: pinned by itself, so counted here and drawn with the pinned ones.
+  const groupRows = (project, parentId = null, apart = false) => {
     const lead = createSessionItem(project, parentId)
     // RUNNING MEMBERS FIRST: inside the group, the
     // agents that are running (or have anything running below them), then the
     // stopped ones - each part in name order.
     const members = (membersOf.get(keyOf(project)) || []).slice()
       .sort((a, b) => unitActive(b) - unitActive(a))
-    if (!members.length) return [{ r: lead, p: project }]
-    const pairs = [{ r: lead, p: project }, ...members.flatMap(m => groupRows(m, lead.id))]
+    if (!members.length) return [{ r: lead, p: project, apart }]
+    const pairs = [{ r: lead, p: project, apart }, ...members.flatMap(m => groupRows(m, lead.id, apart || pinnedAt.has(keyOf(m))))]
     const rows = pairs.map(x => x.r)
     const all = pairs.map(x => x.p)
     const runningFlags = all.map(p => isSessionActive(keyOf(p), p))
@@ -245,22 +256,26 @@ export function buildRailItems({
     lead.groupUnread = unread > 0
     return pairs
   }
-  const groupItems = (project, parentId = null) => groupRows(project, parentId).map(x => x.r)
+  const groupItems = (project, parentId = null) => groupRows(project, parentId).filter(x => !x.apart).map(x => x.r)
 
   // LAST TIME'S TOP LIST, UNTIL ITS SERVERS ANSWER (Brett, 2026-10-30:
   // smooth, no jumping). A session that was in the top list last time is
   // drawn there now, by its remembered name, while its server has not yet
   // sent its projects; when it does, the same row (same id) fills in. A
-  // server given up on (or refusing this browser) drops its remembered rows.
+  // server given up on (or refusing this browser) drops its remembered rows,
+  // except the pinned ones: they keep their place, and say what their server says.
   const known = new Set(projects.map(p => p.composite_key || p.project_id))
   const enabledUrlSet = new Set(enabledServerUrls)
   // Its server's own list is in and it is not there: archived or removed (#158).
   for (const snap of railSnapshot) {
     const settled = settledBand(serverStatus[snap.server_url]?.status) > 0
-    if (!known.has(snap.composite_key) && enabledUrlSet.has(snap.server_url) && !listedServers.has(snap.server_url) && !settled) {
-      activeSessions.push({ ...snap, _remembered: true, _originalIndex: Number.MAX_SAFE_INTEGER })
+    if (!known.has(snap.composite_key) && enabledUrlSet.has(snap.server_url) && !listedServers.has(snap.server_url)) {
+      if (pinnedAt.has(snap.composite_key)) pinnedSessions.push({ ...snap, _remembered: true, _stopped: !!snap.stopped, server_offline: settled })
+      else if (!settled && !snap.stopped) activeSessions.push({ ...snap, _remembered: true, _originalIndex: Number.MAX_SAFE_INTEGER })
     }
   }
+
+  pinnedSessions.sort((a, b) => pinnedAt.get(keyOf(a)) - pinnedAt.get(keyOf(b)))
 
   // NEWEST REPLY FIRST, WITHOUT THE STARTUP SHUFFLE (Brett, 2026-10-31: "I do
   // want that feature back"). The top list keeps the session that spoke last
@@ -284,24 +299,27 @@ export function buildRailItems({
     || (activeSort === 'name' ? 0 : lastReplyOf(b) - lastReplyOf(a))
     || String(a.name || '').localeCompare(String(b.name || ''))
     || a._originalIndex - b._originalIndex)
+  // The sessions above the servers: the pinned ones, then the running ones.
+  const topSessions = [...pinnedSessions, ...activeSessions]
   // Remembered for next time (written below, after the render).
-  const railTop = activeSessions.map(p => ({
+  const railTop = topSessions.map(p => ({
     composite_key: p.composite_key || p.project_id, project_id: p.project_id, name: p.name,
     server_url: p.server_url, server_id: p.server_id, session_type: p.session_type,
-    last_reply_at: lastReplyOf(p) || null
+    last_reply_at: lastReplyOf(p) || null,
+    ...(p._stopped && { stopped: true })
   }))
 
-  // Check for name collisions among active sessions
-  const activeNameCounts = {}
-  activeSessions.forEach(p => {
-    activeNameCounts[p.name] = (activeNameCounts[p.name] || 0) + 1
+  // Check for name collisions among them
+  const topNameCounts = {}
+  topSessions.forEach(p => {
+    topNameCounts[p.name] = (topNameCounts[p.name] || 0) + 1
   })
 
-  // Add active sessions at top (with name collision handling in multi-server mode)
-  activeSessions.forEach(project => {
+  // Add them at the top (with name collision handling in multi-server mode)
+  topSessions.forEach(project => {
     const [item, ...members] = groupItems(project)
     // Append server name if there's a name collision
-    if (isMultiServer && activeNameCounts[project.name] > 1 && project.server_name) {
+    if (isMultiServer && topNameCounts[project.name] > 1 && project.server_name) {
       item.label = `${project.name} (${project.server_name})`
     }
     items.push(item, ...members)
@@ -375,9 +393,9 @@ export function buildRailItems({
         updating: serverStatus[server.url]?.updating || null,
         keyStatus: serverStatus[server.url]?.key_status || null,
         // For the tooltip: when it last answered ("Offline since"), and how many
-        // of its sessions are running - those are listed under Active sessions.
+        // of its sessions are running - those are listed above the servers.
         lastSeen: serverStatus[server.url]?.last_seen || null,
-        running: activeSessions.filter(p => p.server_url === server.url).length,
+        running: topSessions.filter(p => !p._stopped && p.server_url === server.url).length,
         // What the last action on this server ran into ("Update refused", why).
         notice: serverStatus[server.url]?.notice || null,
         rejoin: !!server.rejoin,

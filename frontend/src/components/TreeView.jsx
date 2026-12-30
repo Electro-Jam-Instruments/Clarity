@@ -13,7 +13,8 @@ import {
   LockClosed16Regular,
   DesktopArrowRight16Regular,
   Info16Regular,
-  Bot16Regular
+  Bot16Regular,
+  Pin16Regular
 } from '@fluentui/react-icons'
 import './TreeView.css'
 import { logger, LOG_CATEGORIES } from '@shared/utils/logging/logger.js';
@@ -316,7 +317,8 @@ export const TreeView = forwardRef(({ items = [], selectedId, onSelect, onFocusC
     // Selection change clears peek, hiding the item again
     focusItemWithPeek: (targetId, parentServerId) => {
       const groupId = parentServerId || ACTIVE_ID
-      if (isGroupOpen(groupId)) {
+      // A pinned row is in no section: it is always there (#169).
+      if (isGroupOpen(groupId) || items.some(i => i.id === targetId && i.pinned)) {
         // Group is expanded or no group — item is already in DOM, just focus it
         requestAnimationFrame(() => {
           const targetItem = treeRef.current?.querySelector(
@@ -389,7 +391,8 @@ export const TreeView = forwardRef(({ items = [], selectedId, onSelect, onFocusC
         // it closed opens the group (Fluent's own key); Right on it open goes
         // into the LEAD's messages, like any session - not down to the first
         // member (Down reaches the members).
-        if (leadIds.has(itemId) && !isGroupOpen(itemId)) break
+        // A lead whose members are all pinned has none in its row: nothing to open.
+        if (membersByLead.has(itemId) && !isGroupOpen(itemId)) break
         // Right arrow on a leaf session item moves into its message list (mirrors
         // Space). Leaf items have nothing to expand, so Fluent's ArrowRight is a
         // no-op here and this is safe to override. Server headers are expandable and
@@ -795,8 +798,10 @@ export const TreeView = forwardRef(({ items = [], selectedId, onSelect, onFocusC
   // GROUP_PEEK_LEVEL); otherwise the row's place in the tree sets its level.
   const renderLeafItem = (item, index, members = isSearchActive ? null : (membersByLead.get(item.id) || null), level = undefined) => {
     const statusInfo = getStatusInfo(item.status)
+    // A group's lead says its group's words also when no member is in its row (all pinned).
+    const leadsGroup = !!item.isGroupLead && !isSearchActive
     // A group's lead shows the group's state in its icon (an error or work anywhere in it).
-    const shownStatus = (members?.length && item.groupStatus) || item.connectionStatus
+    const shownStatus = (leadsGroup && item.groupStatus) || item.connectionStatus
     // READY, BUT SUB-AGENTS ARE STILL RUNNING (Brett, 2026-11-11): the session is free to
     // talk to, and work is going on - the bot icon instead of the plain check. The
     // count is in the words in EVERY state: a send or a reply hid it.
@@ -831,8 +836,8 @@ export const TreeView = forwardRef(({ items = [], selectedId, onSelect, onFocusC
           loading: RAIL_LOAD_WORDS.loading
         }[item.connectionStatus]
         // A group's lead: "Ready, GardenApp group, 2 of 4 running".
-        const name = members?.length && item.groupSummary ? `${item.label} ${item.groupSummary}` : item.label
-        return sessionDescription({ error: rowError, state, name, subAgents })
+        const name = leadsGroup && item.groupSummary ? `${item.label} ${item.groupSummary}` : item.label
+        return sessionDescription({ error: rowError, state, name, pinned: item.pinned, subAgents })
       }
       return `${item.label}, ${statusInfo.label}`
     }
@@ -851,7 +856,7 @@ export const TreeView = forwardRef(({ items = [], selectedId, onSelect, onFocusC
       const parts = []
       if (fullError) parts.push(fullError)
       // A group's lead: each failing agent's short reason first.
-      if (members?.length) for (const e of item.groupErrors || []) parts.push(`${e.name}: ${e.message}`)
+      if (leadsGroup) for (const e of item.groupErrors || []) parts.push(`${e.name}: ${e.message}`)
       if (item.server_name) parts.push(item.server_name)
       if (item.gitRepo) parts.push(item.gitRepo)
       if (item.gitBranch) parts.push(item.gitBranch)
@@ -869,7 +874,7 @@ export const TreeView = forwardRef(({ items = [], selectedId, onSelect, onFocusC
       const lines = [ariaLabel]
       if (fullError) lines.push(fullError)
       // A group's lead: one short line per failing agent (the full text is on its row).
-      if (members?.length) for (const e of item.groupErrors || []) lines.push(`${e.name}: ${e.message}`)
+      if (leadsGroup) for (const e of item.groupErrors || []) lines.push(`${e.name}: ${e.message}`)
       if (item.server_name) lines.push(`Server: ${item.server_name}`)
       if (item.gitRepo) lines.push(`Repo: ${item.gitRepo}`)
       if (item.gitBranch) lines.push(`Branch: ${item.gitBranch}`)
@@ -894,12 +899,18 @@ export const TreeView = forwardRef(({ items = [], selectedId, onSelect, onFocusC
             <span className={`tree-item-label${item.hasUnreadResponse ? ' tree-item-label-bold' : ''}${isSessionItem(item.type) && !item.hasUnreadResponse ? ' tree-item-label-dimmed' : ''}`}>
               {item.label}
             </span>
-            {members?.length > 0 && (
+            {leadsGroup && (
               <span className={`tree-item-group-count${item.groupUnread ? ' tree-item-label-bold' : ''}`} aria-hidden="true">
                 {(item.groupSummary || '').replace(/^group, /, '').replace(/ running.*$/, '')}
               </span>
             )}
           </div>
+          {/* The pin (#169), where a server's row has its symbol. The row's words say it. */}
+          {item.pinned && (
+            <span className="tree-item-server-icon" aria-hidden="true">
+              <Pin16Regular />
+            </span>
+          )}
         </div>
         {/* Hidden project info for aria-describedby */}
         {projectInfoId && projectInfoText && (
@@ -1164,11 +1175,14 @@ export const TreeView = forwardRef(({ items = [], selectedId, onSelect, onFocusC
 
     // First pass: identify server groups and their sessions
     const serverGroups = new Map() // serverId -> { header, sessions: [] }
-    const standaloneItems = [] // Items with no parentId
+    const pinnedItems = [] // The pinned sessions (#169)
+    const standaloneItems = [] // Items with no parentId: the running sessions
 
     items.forEach((item, index) => {
       if (item.parent_id && leadIds.has(item.parent_id)) return
-      if (item.type === 'server-header') {
+      if (item.pinned) {
+        pinnedItems.push({ item, index })
+      } else if (item.type === 'server-header') {
         serverGroups.set(item.id, { header: item, sessions: [], headerIndex: index })
       } else if (item.parent_id && serverGroups.has(item.parent_id)) {
         // This item belongs to a server group
@@ -1188,8 +1202,9 @@ export const TreeView = forwardRef(({ items = [], selectedId, onSelect, onFocusC
     const renderPeeked = ({ item, index }) => renderLeafItem(item, index, undefined, GROUP_PEEK_LEVEL)
 
     // Second pass: render in correct order
-    // Standalone items first (active sessions at top level)
-    // The running sessions are always first. The "Active sessions" header around
+    // The pinned sessions first, in no section, above the Active sessions heading.
+    pinnedItems.forEach(({ item, index }) => result.push(renderLeafItem(item, index)))
+    // Then the running sessions. The "Active sessions" header around
     // them is optional (Settings > Appearance; services/railPrefs.js, off by
     // default, Brett 2026-11-20): without it they sit at the top level, in the
     // same order (newest reply or name).

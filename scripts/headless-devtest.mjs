@@ -61,6 +61,9 @@
 //   railstill  the rail while its servers reconnect (issue #170): two servers' connections
 //          cut and restored in fixed orders, a sleep, a cut in the middle of a reply: no row
 //          moves and focus stays; a session stopped meanwhile moves once (fake CLI, free)
+//   pins  pinned sessions (issue #169), by keyboard: pin, up, down, unpin, a group, a new
+//          reply, a reload; the order, focus and the one line said after each. Then the pin
+//          against the server's symbol, light and dark, five sizes (fake CLI, free)
 //   comeback  what the page keeps and loses when you come back to it (issue #176): connection
 //          restored, page reloaded, server restarted, each from the message list, a session
 //          row and the prompt box. Shows today's losses; PASS = all were read (fake CLI, free)
@@ -4704,7 +4707,7 @@ async function settingsTabsCheck() {
  * Crash Lab (running, FAKE CLI) leads Codex Lab and Locked Lab. The group is
  * ONE row in Active sessions - "Crash Lab group, 1 of 3 running" - closed; its
  * members appear nowhere else; Right opens it and they are inside; the menu
- * offers "Group with". The scratch projects are ungrouped again at the end.
+ * offers "Move". The scratch projects are ungrouped again at the end.
  */
 async function groupsCheck() {
   const shim = fakeClaude()
@@ -4776,7 +4779,7 @@ async function groupsCheck() {
     const rightOnOpenLead = await page.evaluate("(() => { const a = document.activeElement; const v = a && a.closest('.project-view.session-visible'); const s = document.querySelector('[role=treeitem][aria-selected=true]'); return (a ? (a.getAttribute('role') || a.tagName) : 'none') + ' in ' + (v ? 'the shown session' : 'the rail') + '; selected ' + (s ? s.getAttribute('aria-label').replace(/^(Error: [^.]*[.] )?((Ready|Working|Unread|Compacting|Offline|Error|Connecting, getting messages|Connecting|Disconnected, session running), )?/, '').split(',')[0] : 'none') })()")
     say(`  Right on the open group's lead -> ${rightOnOpenLead}`)
     const leadEntered = /^listbox in the shown session; selected Crash Lab/.test(rightOnOpenLead)
-    // The menu on an ungrouped agent offers "Group with".
+    // The menu on an ungrouped agent offers "Move".
     await page.evaluate("(() => { const r = [...document.querySelectorAll('[role=treeitem]')].find(e => /(^|, )Copilot Lab/.test(e.getAttribute('aria-label') || '')); r.focus(); const b = r.getBoundingClientRect(); r.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 20, clientY: b.top + 5 })) })()")
     await sleep(700)
     const menu = await page.evaluate("JSON.stringify([...document.querySelectorAll('[role=menuitem]')].map(i => i.textContent.trim()))")
@@ -4793,7 +4796,7 @@ async function groupsCheck() {
     const groupRow = /2:(Ready, )?Crash Lab group, 1 of 3 running[^|]*\[false\]/.test(before)
     const membersHidden = !/(:|, )(Codex Lab|Locked Lab)( |,|$)/.test(before)
     const membersInside = /3:Codex Lab/.test(opened) && /3:Locked Lab/.test(opened)
-    pass = pass && groupRow && membersHidden && membersInside && memberOpens && leadEntered && /Group with/.test(menu) && cycle
+    pass = pass && groupRow && membersHidden && membersInside && memberOpens && leadEntered && /"Move"/.test(menu) && cycle
     say(`  one group row: ${groupRow}; members hidden while closed: ${membersHidden}; inside when open: ${membersInside}; a member opens itself: ${memberOpens}; stop/start cycle: ${cycle}`)
   } finally {
     await put('codex-lab', null); await put('locked-lab', null)
@@ -5100,7 +5103,7 @@ async function grokUsageCheck() {
 
 /**
  * GROUPMENU (Brett, 2026-11-01: "when I tried to move it into the group it did
- * not move"). The REAL menu path: a session row's menu > "Group with" > a lead.
+ * not move"). The REAL menu path: a session row's menu > "Move" > "To group" > a lead.
  * Then the server must have saved it, and the rail must show the group. The
  * scratch projects are ungrouped again at the end.
  */
@@ -5117,16 +5120,21 @@ async function groupMenuCheck() {
     await page.evaluate("(() => { const r = [...document.querySelectorAll('[role=treeitem]')].find(e => /(^|, )Codex Lab/.test(e.getAttribute('aria-label') || '')); r.focus(); const b = r.getBoundingClientRect(); r.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 20, clientY: b.top + 5 })) })()")
     await sleep(800)
     const items1 = await page.evaluate("JSON.stringify([...document.querySelectorAll('[role=menuitem]')].map(i => i.textContent.trim()))")
-    // Open the submenu as a person does: hover/click "Group with", then click the lead.
-    await page.evaluate("(() => { const i = [...document.querySelectorAll('[role=menuitem]')].find(i => i.textContent.trim() === 'Group with'); i.focus(); i.click() })()")
-    await sleep(800)
+    // Open the submenus as a person does: click "Move", then "To group", then the lead.
+    const openToGroup = async () => {
+      for (const name of ['Move', 'To group']) {
+        await page.evaluate(`(() => { const i = [...document.querySelectorAll('[role=menuitem]')].find(i => i.textContent.trim() === '${name}'); i.focus(); i.click() })()`)
+        await until(() => page.evaluate(`!!document.querySelector('[role=menu][aria-label="${name}"] [role=menuitem]')`), 5000, `the ${name} menu`)
+      }
+    }
+    await openToGroup()
     const items2 = await page.evaluate("JSON.stringify([...document.querySelectorAll('[role=menuitem]')].map(i => i.textContent.trim()))")
-    const clicked = await page.evaluate("(() => { const lists = [...document.querySelectorAll('[role=menu]')]; const sub = lists.find(l => (l.getAttribute('aria-label') || '') === 'Group with'); const i = sub && [...sub.querySelectorAll('[role=menuitem]')].find(i => i.textContent.trim() === 'Crash Lab'); if (i) { i.click(); return true } return false })()")
+    const clicked = await page.evaluate("(() => { const lists = [...document.querySelectorAll('[role=menu]')]; const sub = lists.find(l => (l.getAttribute('aria-label') || '') === 'To group'); const i = sub && [...sub.querySelectorAll('[role=menuitem]')].find(i => i.textContent.trim() === 'Crash Lab'); if (i) { i.click(); return true } return false })()")
     await sleep(2500)
     const saved = (await fetch('http://127.0.0.1:3002/api/projects').then(r => r.json())).projects.find(p => p.project_id === 'codex-lab')?.group_with ?? null
     // Where focus is after the move (Brett, 2026-12-23: focus was lost after a move).
     const focusAfter = await page.evaluate("(() => { const a = document.activeElement; return a === document.body || !a ? 'nothing (body)' : (a.getAttribute('aria-label') || a.tagName).split(',')[0] })()")
-    say(`  focus after Group with: ${focusAfter}`)
+    say(`  focus after To group: ${focusAfter}`)
     pass = pass && focusAfter === 'Codex Lab'   // focus follows the moved project into its group
     const rail = await page.evaluate("[...document.querySelectorAll('[role=treeitem]')].map(e => (e.getAttribute('aria-level') || '?') + ':' + (e.getAttribute('aria-label') || '').split(',').slice(0, 2).join(',')).join(' | ')")
     const said = await page.evaluate("JSON.stringify(window.__said.slice(-4))")
@@ -5135,9 +5143,8 @@ async function groupMenuCheck() {
     // nests it, and Crash Lab counts everyone below it - with no reload.
     await page.evaluate("(() => { const r = [...document.querySelectorAll('[role=treeitem]')].find(e => /(^|, )Locked Lab/.test(e.getAttribute('aria-label') || '')); r.focus(); const b = r.getBoundingClientRect(); r.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 20, clientY: b.top + 5 })) })()")
     await sleep(800)
-    await page.evaluate("(() => { const i = [...document.querySelectorAll('[role=menuitem]')].find(i => i.textContent.trim() === 'Group with'); i.focus(); i.click() })()")
-    await sleep(800)
-    const nestedOffered = await page.evaluate("JSON.stringify([...([...document.querySelectorAll('[role=menu]')].find(l => (l.getAttribute('aria-label') || '') === 'Group with')?.querySelectorAll('[role=menuitem]') || [])].map(i => i.textContent.trim()))")
+    await openToGroup()
+    const nestedOffered = await page.evaluate("JSON.stringify([...([...document.querySelectorAll('[role=menu]')].find(l => (l.getAttribute('aria-label') || '') === 'To group')?.querySelectorAll('[role=menuitem]') || [])].map(i => i.textContent.trim()))")
     // The menu shows the groups as they stand (Brett, 2026-12-23): Codex Lab is
     // under Crash Lab - a split item: its name joins Crash Lab, its arrow opens
     // the projects in its group.
@@ -5148,9 +5155,9 @@ async function groupMenuCheck() {
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 })
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 })
     await sleep(500)
-    const afterLeft = await page.evaluate("(() => { const a = document.activeElement; const open = !![...document.querySelectorAll('[role=menu]')].find(l => (l.getAttribute('aria-label') || '') === 'Group with'); return (a && a.getAttribute('role') === 'menuitem' ? (a.getAttribute('aria-label') || a.textContent.trim()) : 'not a menu item') + (open ? ', Group with still open' : ', Group with closed') })()")
+    const afterLeft = await page.evaluate("(() => { const a = document.activeElement; const open = !![...document.querySelectorAll('[role=menu]')].find(l => (l.getAttribute('aria-label') || '') === 'To group'); return (a && a.getAttribute('role') === 'menuitem' ? (a.getAttribute('aria-label') || a.textContent.trim()) : 'not a menu item') + (open ? ', To group still open' : ', To group closed') })()")
     say(`  Left on Sub projects: focus ${afterLeft}`)
-    pass = pass && afterLeft === 'Crash Lab, Group with still open'
+    pass = pass && afterLeft === 'Crash Lab, To group still open'
     const arrow = await page.evaluate(`(() => { const t = ${subArrow}; if (t) { t.focus(); t.click(); return true } return false })()`)
     await sleep(800)
     const inner = await page.evaluate("JSON.stringify([...([...document.querySelectorAll('[role=menu]')].find(l => (l.getAttribute('aria-label') || '') === 'Crash Lab group')?.querySelectorAll('[role=menuitem]') || [])].map(i => i.textContent.trim()))")
@@ -5160,7 +5167,7 @@ async function groupMenuCheck() {
     const nestedSaved = (await fetch('http://127.0.0.1:3002/api/projects').then(r => r.json())).projects.find(p => p.project_id === 'locked-lab')?.group_with ?? null
     // Two levels down: both groups open, and focus is on the moved project.
     const nestedFocus = await page.evaluate("(() => { const a = document.activeElement; return a === document.body || !a ? 'nothing (body)' : (a.getAttribute('aria-level') || '?') + ':' + (a.getAttribute('aria-label') || a.tagName).split(',')[0] })()")
-    say(`  focus after the nested Group with: ${nestedFocus}`)
+    say(`  focus after the nested To group: ${nestedFocus}`)
     pass = pass && nestedFocus === '4:Locked Lab'
     // Open Crash Lab's group with Right, as a person does, to reach Codex Lab's.
     await page.evaluate("[...document.querySelectorAll('[role=treeitem]')].find(e => /(^|, )Crash Lab group/.test(e.getAttribute('aria-label') || '')).focus()")
@@ -5173,7 +5180,7 @@ async function groupMenuCheck() {
     say(`  nested rail: ${nestedRail}`)
     pass = pass && arrow && !JSON.parse(nestedOffered).includes('Codex Lab') && nestedClicked && nestedSaved === 'codex-lab' && /2:Crash Lab group, \d+ of 3 running/.test(nestedRail) && /3:Codex Lab group, \d+ of 2 running/.test(nestedRail)
     say(`  menu: ${items1}`)
-    say(`  after Group with: ${items2}`)
+    say(`  after To group: ${items2}`)
     say(`  clicked Crash Lab in the submenu: ${clicked}; server saved group_with: ${saved}`)
     say(`  said: ${said}`)
     say(`  rail: ${rail}`)
@@ -11328,6 +11335,226 @@ async function fleetOfTwo({ auth, label, projects = null, warm = [[3002, 'crash-
 }
 
 /**
+ * PINNED SESSIONS (issue #169), by keyboard alone. Seven projects on one server,
+ * the first two running. From each row's own menu: pin, move up, move down,
+ * unpin, put a pinned one in a group and take it out; then a new reply, and a
+ * reload. After each: the order of the rows, what was said (one line), focus on
+ * the same session, and no order drawn between the old one and the new one.
+ * Then the look: the pin against the server's symbol, in light and dark, at five
+ * sizes, with a long name and with one that has no place to break.
+ */
+async function pinsCheck() {
+  buildApp()
+  const root = `${ROOT}-pins`
+  const named = (i, name = `Load A ${i}`) => ({ project_id: `load-a-${i}`, name, relative_path: `./load-a-${i}`, bridge: 'direct' })
+  const projects = [1, 2, 3, 4, 5].map(i => named(i)).concat(named(6, 'Load A '.repeat(9) + '6'), named(7, 'LoadA'.repeat(12) + '7'))
+  for (const p of projects) fs.mkdirSync(path.join(root, p.project_id), { recursive: true })
+  fs.writeFileSync(path.join(root, 'projects.json'), JSON.stringify({ version: '1.0', projects }, null, 2))
+  const { ok } = await startDevServer({ env: { PROJECTS_ROOT: root, CORS_ORIGINS: '', CLAUDE_CMD_PATH: fakeClaude(), FAKE_CLI_SUBAGENT_TASKS: '1', FAKE_CLI_SUBAGENT_GAP_MS: '500' } })
+  if (!ok) throw new Error('the server did not come up')
+  const running = {}
+  const reply = async (project) => {
+    const s = running[project]
+    const had = s.events.filter(isTurnEnd).length
+    await sendInput(s, s.session_id, 'SUBAGENT')   // a turn long enough for the page to see it work
+    await until(() => s.events.filter(isTurnEnd).length > had, 20000, `a reply on ${project}`)
+  }
+  for (const project of ['load-a-1', 'load-a-2']) {
+    const s = running[project] = await socketClient()
+    await joinProject(s, project)
+    await startSession(s, project)
+    await reply(project)
+  }
+
+  let pass = true
+  const check = (what, good, seen) => { pass = pass && !!good; say(`  ${good ? 'right' : 'WRONG'}: ${what}${good ? '' : ` - ${JSON.stringify(seen)}`}`) }
+  const page = await startEdge()
+  // Every order of the rows, and, frame by frame, where each one is on screen.
+  await page.send('Page.enable')
+  await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+    const idOf = (e) => (e.getAttribute('data-fui-tree-item-value') || '').replace(/^.*:load-a-/, '').replace(/^server-.*/, 'server')
+    window.__trail = []
+    window.__rows = () => [...document.querySelectorAll('[role=tree] [role=treeitem]')].map(idOf)
+    window.__focus = () => { const item = document.activeElement && document.activeElement.closest('[role=treeitem]'); return item ? idOf(item) : null }
+    window.__frames = []
+    const add = (to, what) => { const now = JSON.stringify(what); if (to[to.length - 1] !== now) to.push(now) }
+    new MutationObserver(() => add(window.__trail, window.__rows())).observe(document, { subtree: true, childList: true })
+    const frame = () => {
+      add(window.__frames, { spaced: !!document.documentElement.style.getPropertyValue('--spacingVerticalS'), rows: window.__rows(), tops: [...document.querySelectorAll('[role=tree] [role=treeitem]')].map(e => Math.round(e.getBoundingClientRect().top)) })
+      requestAnimationFrame(frame)
+    }
+    requestAnimationFrame(frame)
+  })()` })
+  const v = await acpViewer(page, 'page', { url: 'http://localhost:3002/', project: 'Load A 1' })
+  const read = async (js) => JSON.parse(await page.evaluate(`JSON.stringify(${js})`))
+  const rows = async () => (await read('window.__rows()')).join(' ')
+  const focus = () => page.evaluate('window.__focus()')
+  const listed = (want, ms, what) => until(async () => (await rows()) === want, ms, what).catch(async (e) => { throw new Error(`${e.message}: ${await rows()}`) })
+  const recorded = async (what) => (await read(`window.${what}`)).map(t => JSON.parse(t))
+  const key = async (k, vk, modifiers = 0) => {
+    await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: k, code: k, windowsVirtualKeyCode: vk, modifiers })
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code: k, windowsVirtualKeyCode: vk, modifiers })
+  }
+  const goTo = async (id) => {
+    for (let i = 0; i < 20 && (await focus()) !== id; i++) {
+      const at = await focus(), all = await read('window.__rows()')
+      await (all.indexOf(id) > all.indexOf(at) ? key('ArrowDown', 40) : key('ArrowUp', 38))
+      await until(async () => (await focus()) !== at, 5000, `focus leaving row ${at}`)
+    }
+    if ((await focus()) !== id) throw new Error(`the arrows did not reach row ${id}`)
+  }
+  // The open menu the focused item is in: its items, and the focused one.
+  const menu = () => read(`(() => { const a = document.activeElement, m = a && a.closest('[role=menu]')
+    return m && a.matches('[role^=menuitem]') ? { name: m.getAttribute('aria-label'), at: a.textContent.trim(), items: [...m.querySelectorAll('[role^=menuitem]')].filter(i => i.closest('[role=menu]') === m).map(i => i.textContent.trim()) } : null })()`)
+  const inMenu = async (name) => { await until(async () => (await menu())?.name === name, 5000, `the menu ${name}`); return (await menu()).items }
+  const nameOf = (id) => projects.find(p => p.project_id === `load-a-${id}`).name
+  // Row `id`, its menu, then each name in turn: the last one is chosen, the others are opened.
+  const choose = async (id, ...names) => {
+    await goTo(id)
+    await key('F10', 121, 8)
+    const seen = [await inMenu(nameOf(id))]
+    for (const [n, name] of names.entries()) {
+      for (let i = 0; i < 20 && (await menu()).at !== name; i++) {
+        const was = (await menu()).at
+        await key('ArrowDown', 40)
+        await until(async () => (await menu()).at !== was, 5000, `the item after ${was}`)
+      }
+      if ((await menu()).at !== name) throw new Error(`no ${name} in the menu: ${JSON.stringify(await menu())}`)
+      if (n === names.length - 1) await key('Enter', 13)
+      else { await key('ArrowRight', 39); seen.push(await inMenu(name)) }
+    }
+    return seen
+  }
+  const reload = async () => {
+    await page.evaluate('window.__old = true')
+    await page.send('Page.reload', {})
+    await until(async () => (await page.evaluate('!window.__old && !!window.__rows')) === true, 20000, 'the new page')
+  }
+  // One action from the menu: what the list is after it, the one line said, focus still on that session.
+  const act = async (id, names, after, line) => {
+    const before = await rows()
+    await goTo(id)
+    await page.evaluate('window.__trail = []')
+    const had = (await v.said()).length
+    const seen = await choose(id, ...names)
+    const done = async () => (await rows()) === after && (await focus()) === id && (await v.said()).length > had
+    await until(done, 10000, line).catch(() => {})
+    await settle([v], 1000)
+    const said = (await v.said()).slice(had), orders = [...new Set((await recorded('__trail')).map(t => t.join(' ')))]
+    say(`  ${names.join(' > ')} on row ${id}: rows ${await rows()}; focus on ${await focus()}; said ${JSON.stringify(said)}`)
+    check(line, (await rows()) === after && (await focus()) === id && said.length === 1 && said[0] === line && orders.every(o => o === before || o === after),
+      { before, after, orders })
+    return seen
+  }
+
+  say('BY KEYBOARD')
+  await page.evaluate(`localStorage.setItem('clarity_rail', '{}')`)   // as a new browser has it: no Active sessions heading
+  await reload()
+  await listed('1 2 server 3 4 5 6 7', 60000, 'every row')
+  await until(async () => /\bReady\b/i.test(await v.status()), 30000, 'the open session ready')
+  await reply('load-a-2')
+  await listed('2 1 server 3 4 5 6 7', 10000, 'the one that replied last first')
+  await settle([v], 2000)
+  await v.inView(`view.querySelector('[contenteditable=true]').focus()`)
+  await key('Escape', 27)
+  await until(async () => (await focus()) === '1', 5000, 'Escape to the session list')
+  let [main] = await act('4', ['Pin'], '4 2 1 server 3 5 6 7', 'Load A 4 pinned')
+  check('the menu offered Pin and not Unpin', main.includes('Pin') && !main.includes('Unpin'), main)
+  const [, only] = await choose('4', 'Move', 'To group').then(async s => { for (let i = 0; i < 4 && await menu(); i++) { const m = await menu(); await key('Escape', 27); await until(async () => (await menu())?.name !== m.name, 5000, 'Escape out of the menu') } return s })
+  check('the only pinned one has no Up and no Down', !only.includes('Up') && !only.includes('Down'), only)
+  await until(async () => (await focus()) === '4', 5000, 'focus back on the row')
+  await act('1', ['Pin'], '4 1 2 server 3 5 6 7', 'Load A 1 pinned')
+  await act('3', ['Pin'], '4 1 3 2 server 5 6 7', 'Load A 3 pinned')
+  let [, move] = await act('3', ['Move', 'Up'], '4 3 1 2 server 5 6 7', 'Load A 3 moved up, 2 of 3')
+  check('the last one had Up and no Down', move.includes('Up') && !move.includes('Down'), move)
+  ;[, move] = await act('3', ['Move', 'Up'], '3 4 1 2 server 5 6 7', 'Load A 3 moved up, 1 of 3')
+  check('the middle one had both', move.includes('Up') && move.includes('Down'), move)
+  ;[, move] = await act('3', ['Move', 'Down'], '4 3 1 2 server 5 6 7', 'Load A 3 moved down, 2 of 3')
+  check('the first one had Down and no Up', !move.includes('Up') && move.includes('Down'), move)
+  await act('3', ['Move', 'Down'], '4 1 3 2 server 5 6 7', 'Load A 3 moved down, 3 of 3')
+  ;[main] = await act('1', ['Unpin'], '4 3 2 1 server 5 6 7', 'Load A 1 unpinned')
+  check('the menu offered Unpin and not Pin', main.includes('Unpin') && !main.includes('Pin'), main)
+  const words = () => read(`[...document.querySelectorAll('[role=treeitem]')].slice(0, 3).map(e => e.getAttribute('aria-label'))`)
+  check('the rows say pinned, and only those', JSON.stringify(await words()) === JSON.stringify(['Load A 4, pinned', 'Load A 3, pinned', 'Unread, Load A 2']), await words())
+  // A pinned session in a group stays with the pinned ones; its lead counts it.
+  await act('3', ['Move', 'To group', 'Load A 5'], '4 3 2 1 server 5 6 7', 'Load A 3 grouped with Load A 5')
+  await act('3', ['Move', 'Remove from Load A 5 group'], '4 3 2 1 server 5 6 7', 'Load A 3 taken out of the Load A 5 group')
+
+  say('A NEW REPLY, AND A RELOAD')
+  await act('2', ['Pin'], '4 3 2 1 server 5 6 7', 'Load A 2 pinned')
+  await reply('load-a-1'); await reply('load-a-2')
+  await settle([v], 1000)
+  check('new replies moved nothing', (await rows()) === '4 3 2 1 server 5 6 7', await rows())
+  await reload()
+  await until(async () => (await rows()) === '4 3 2 1 server 5 6 7' && /\bReady\b/i.test(await v.status()), 60000, 'every row again')
+  await settle([v], 2000)
+  const orders = (await recorded('__trail')).filter(t => t.length), frames = (await recorded('__frames')).filter(t => t.rows.length), last = frames[frames.length - 1]
+  say(`  the rows as they were drawn: ${orders.map(o => o.join(' ')).join(', then ')}`)
+  check('the pinned rows were there from the first', orders[0].slice(0, 3).join(' ') === '4 3 2', orders[0])
+  check('no row was ever in another place in the list', orders.every(o => o.every((id, i) => last.rows[i] === id)), orders)
+  // The app puts its theme's spacing on the page just after its first render, so a frame can be drawn
+  // before it, with every row of the list closer together, pinned or not. Told here, not judged.
+  const early = frames.filter(t => !t.spaced)
+  say(`  frames drawn before the theme's spacing: ${early.length}${early.length ? `, rows at ${early[0].tops.join(' ')}` : ''}`)
+  const moved = frames.filter(t => t.spaced && t.tops.some((top, i) => Math.abs(last.tops[i] - top) > 1))
+  check('no row was ever anywhere else on screen', moved.length === 0, [moved, last])
+  await v.inView(`view.querySelector('[contenteditable=true]').focus()`)
+  await key('Escape', 27)
+  await until(async () => (await focus()) !== null, 5000, 'Escape to the session list')
+  await act('4', ['Unpin'], '3 2 1 server 4 5 6 7', 'Load A 4 unpinned')
+
+  say('THE LOOK')
+  const size = (width, height, zoom) => page.send('Emulation.setDeviceMetricsOverride', { width: Math.round(width / zoom), height: Math.round(height / zoom), deviceScaleFactor: zoom, mobile: false })
+  for (const mode of ['light', 'dark']) {
+    await size(1280, 900, 1)
+    await page.evaluate(`(() => {
+      const keys = [...document.querySelectorAll('[role=treeitem]')].map(e => e.getAttribute('data-fui-tree-item-value')), key = (i) => keys.find(k => k.endsWith(':load-a-' + i))
+      localStorage.setItem('clarity_rail', JSON.stringify({ show_active: true, active_sort: 'newest', pinned: [key(6), key(7), key(1)] }))
+      localStorage.setItem('clarity_appearance', JSON.stringify({ ...JSON.parse(localStorage.getItem('clarity_appearance') || '{}'), mode: '${mode}' })) })()`)
+    await reload()
+    await listed('6 7 1 active-sessions 2 server 3 4 5', 60000, 'the pinned rows above the heading')
+    await until(() => v.inView(`return !!view.querySelector('[contenteditable=true]')`), 30000, 'the prompt box')
+    for (const [name, w, h, zoom] of [['100', 1280, 900, 1], ['200', 1280, 900, 2], ['300', 1280, 900, 3], ['502x360', 502, 360, 1], ['360x502', 360, 502, 1]]) {
+      await size(w, h, zoom)
+      await page.evaluate('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done))))')   // laid out for this size
+      // To the list as a person goes there: under 480 pixels wide it is a drawer with a button, else Escape.
+      const drawer = await page.evaluate(`(() => { const b = document.querySelector('[aria-label="Open navigation drawer"]'); if (b) b.focus(); return !!b })()`)
+      if (drawer) {
+        await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' })   // with its text: a button is pressed by it
+        await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+      }
+      else {
+        await v.inView(`view.querySelector('[contenteditable=true]').focus()`)
+        await key('Escape', 27)
+      }
+      const inSight = (what) => until(() => page.evaluate(`(() => { const r = ${what}; return !!r && r.getBoundingClientRect().left >= 0 })()`), 5000, `${name}: the session list in view`)
+      await inSight("document.querySelector('[role=treeitem]')")
+      if (drawer) await page.evaluate("document.querySelector('[role=treeitem]').focus()")
+      await inSight("document.activeElement.closest('[role=treeitem]')")
+      await goTo('6')
+      await until(() => page.evaluate("document.getAnimations().every(a => a.playState !== 'running' || a.effect.getTiming().iterations === Infinity)"), 5000, 'the page still')
+      const m = await read(`(() => {
+        const row = (id) => [...document.querySelectorAll('[role=treeitem]')].find(e => (e.getAttribute('data-fui-tree-item-value') || '').endsWith(id))
+        const icon = (e) => { const i = e.querySelector('.tree-item-server-icon'), b = i.querySelector('svg').getBoundingClientRect(); return { left: b.left, right: b.right, top: b.top, bottom: b.bottom, width: b.width, height: b.height, color: getComputedStyle(i).color } }
+        const server = icon([...document.querySelectorAll('.tree-item-server')].find(e => e.querySelector(':scope > .tree-item-layout .tree-item-server-icon')))
+        const list = document.querySelector('.tree-view-container'), box = list.getBoundingClientRect()
+        return { sideways: list.scrollWidth - list.clientWidth, server, pins: [6, 7, 1].map(id => {
+          const e = row(':load-a-' + id), r = e.getBoundingClientRect(), p = icon(e), text = document.createRange(); text.selectNodeContents(e.querySelector('.tree-item-label'))
+          const t = text.getBoundingClientRect()
+          return { id, pin: p, inRow: p.left >= Math.max(0, r.left) && p.right <= Math.min(r.right, box.right, innerWidth) && p.top >= r.top && p.bottom <= r.bottom, clear: t.right <= p.left, middle: Math.abs((p.top + p.bottom) / 2 - (r.top + r.bottom) / 2), lines: Math.round(t.height) } }) } })()`)
+      const good = m.sideways <= 0 && m.pins.every(p => p.inRow && p.clear && p.middle <= 1.5 && Math.abs(p.pin.right - m.server.right) <= 1 &&
+        p.pin.width === m.server.width && p.pin.height === m.server.height && p.pin.color === m.server.color)
+      check(`${mode}, ${name}: each pin is where the server's symbol is, as big, the same colour, clear of the name`, good, m)
+      say(`    server symbol ends at ${Math.round(m.server.right)}, pins at ${m.pins.map(p => Math.round(p.pin.right)).join(', ')}; ${m.server.width} by ${m.server.height}; ${m.server.color}; name heights ${m.pins.map(p => p.lines).join(', ')}`)
+      fs.writeFileSync(path.join(LOGS, `pins-${mode}-${name}.png`), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64'))
+    }
+  }
+  page.close()
+  for (const s of Object.values(running)) s.disconnect()
+  say('PINS RESULT: ' + (pass ? 'PASS' : 'FAIL'))
+}
+
+/**
  * RAILSTILL (issue #170): the session list stays still while its servers
  * reconnect. Two locked servers, three sessions each (two running), the page
  * from A with focus on a row of B's in the rail. Every order the rail is drawn
@@ -14237,6 +14464,8 @@ try {
     await railLoadCheck()
   } else if (mode === 'railsettle') {
     await railSettleCheck()
+  } else if (mode === 'pins') {
+    await pinsCheck()
   } else if (mode === 'comeback') {
     await comeBackCheck()
   } else if (mode === 'railstill') {

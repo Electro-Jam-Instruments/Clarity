@@ -9,6 +9,8 @@
 //                  sessions are first in the rail, in active_sort order.
 //   active_sort  - how running sessions are ordered: 'newest' reply (default)
 //                  or 'name'.
+//   pinned       - the sessions pinned to the top of the list, by key, in the
+//                  order you gave them (#169).
 
 import { useSyncExternalStore } from 'react'
 
@@ -20,12 +22,13 @@ export const ACTIVE_SORTS = [
   { id: 'name', name: 'Alphabetical' }
 ]
 
-export const RAIL_DEFAULTS = { show_active: false, active_sort: 'newest' }
+export const RAIL_DEFAULTS = { show_active: false, active_sort: 'newest', pinned: [] }
 
 function normalise(p) {
   return {
     show_active: typeof p?.show_active === 'boolean' ? p.show_active : RAIL_DEFAULTS.show_active,
-    active_sort: ACTIVE_SORTS.some(s => s.id === p?.active_sort) ? p.active_sort : RAIL_DEFAULTS.active_sort
+    active_sort: ACTIVE_SORTS.some(s => s.id === p?.active_sort) ? p.active_sort : RAIL_DEFAULTS.active_sort,
+    pinned: Array.isArray(p?.pinned) ? [...new Set(p.pinned.filter(k => k && typeof k === 'string'))] : RAIL_DEFAULTS.pinned
   }
 }
 
@@ -40,6 +43,26 @@ export function setRailPrefs(patch) {
   current = normalise({ ...current, ...patch })
   try { localStorage.setItem(STORAGE, JSON.stringify(current)) } catch { /* quota */ }
   try { window.dispatchEvent(new Event(CHANGED)) } catch { /* no window */ }
+}
+
+/** Pin a session, after the ones already pinned, or unpin it. */
+export function setPinned(key, on) {
+  const others = current.pinned.filter(k => k !== key)
+  setRailPrefs({ pinned: on ? [...others, key] : others })
+}
+
+/**
+ * Move a pinned session one place up (-1) or down (1).
+ * `shown` is the pinned sessions the list shows now, in order: a pin whose
+ * session is not there keeps its place and is stepped over.
+ * @returns {{ place: number, of: number } | null} where it is now, or null when it cannot go that way
+ */
+export function movePinned(key, by, shown) {
+  const at = shown.indexOf(key)
+  const other = at < 0 ? undefined : shown[at + by]
+  if (!other) return null
+  setRailPrefs({ pinned: current.pinned.map(k => (k === key ? other : k === other ? key : k)) })
+  return { place: at + by + 1, of: shown.length }
 }
 
 function subscribe(cb) {

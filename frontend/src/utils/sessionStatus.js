@@ -102,13 +102,14 @@ export function shortReason(text) {
  *   1. the error and its short reason, only if there is one ("Error: <reason>.")
  *   2. the state (an Error state is said by 1)
  *   3. the session's name (a group's lead: with its group summary)
- *   4. the sub-agents running, whenever there are any
- *   5. then each place's own details, in its own order
+ *   4. "pinned", on a pinned row of the session list
+ *   5. the sub-agents running, whenever there are any
+ *   6. then each place's own details, in its own order
  * e.g. "Working, RecipeBook, 1 sub-agent running, Claude Code, Opus, context ..."
  */
-export function sessionDescription({ error = null, state = null, name = null, subAgents = 0 }, details = []) {
+export function sessionDescription({ error = null, state = null, name = null, pinned = false, subAgents = 0 }, details = []) {
   const reason = error ? shortReason(error).replace(/[.!?]$/, '') : null
-  const rest = [reason && state === 'Error' ? null : state, name, subAgentWords(subAgents), ...details].filter(Boolean).join(', ')
+  const rest = [reason && state === 'Error' ? null : state, name, pinned ? 'pinned' : null, subAgentWords(subAgents), ...details].filter(Boolean).join(', ')
   return [reason ? `Error: ${reason}.` : null, rest].filter(Boolean).join(' ')
 }
 

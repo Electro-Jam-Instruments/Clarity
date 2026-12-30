@@ -47,7 +47,7 @@ import { loadAgents, saveProjectSettings, saveProjectGroup } from '../services/a
 import { removeServer as removeFleetServer, removalPreview } from '../services/fleet.js'
 import { RemoveMemberDialog, ForgetDialog } from './Settings/RemoveServerDialogs.jsx'
 import './AppWithSidebar.css'
-import { useRailPrefs, setRailPrefs } from '../services/railPrefs.js'
+import { useRailPrefs, setRailPrefs, setPinned, movePinned } from '../services/railPrefs.js'
 
 /**
  * AppWithSidebar - Wrapper component that adds sidebar navigation
@@ -542,7 +542,7 @@ export const AppWithSidebar = () => {
 
   // Refs for focus management
   const treeViewRef = useRef(null)
-  const movedRowRef = useRef(null)   // { key, from, to }: a row moved by Group with (setGroup)
+  const movedRowRef = useRef(null)   // { key, from, to }: a row moved by To group or Remove from group (setGroup)
 
   // The servers a project can be made on: connected and in use.
   const addProjectServers = (servers || [])
@@ -789,8 +789,9 @@ export const AppWithSidebar = () => {
   })())
   // The rail's choices (services/railPrefs.js): whether the Active sessions
   // section is shown, and how it is ordered - set in Settings > Appearance, or
-  // the order from the Active sessions header's menu (ActiveSessionsMenu).
-  const { show_active: showActive, active_sort: activeSort } = useRailPrefs()
+  // the order from the Active sessions header's menu (ActiveSessionsMenu) -
+  // and the pinned sessions, from a row's menu (#169).
+  const { show_active: showActive, active_sort: activeSort, pinned } = useRailPrefs()
   // Each top-list session's last reply time as it was last time (see "NEWEST REPLY FIRST").
   const rememberedReplyRef = useRef(Object.fromEntries(railSnapshotRef.current.filter(r => r.last_reply_at).map(r => [r.composite_key, r.last_reply_at])))
   // Each server's own name as it was last time, by address (see "NAMES FROM LAST TIME").
@@ -805,7 +806,7 @@ export const AppWithSidebar = () => {
   const loadStates = useLoadStates()
   const treeItems = React.useMemo(() => {
     const { items, railTop } = buildRailItems({
-      projects, allProjectStates, serverStatuses, serverStatus, enabledServers, activeSort, loadStates,
+      projects, allProjectStates, serverStatuses, serverStatus, enabledServers, activeSort, pinned, loadStates,
       hasLoaded: loadQueue.hasLoaded,
       railLoaded: railLoadedRef.current,
       listedServers,
@@ -819,7 +820,7 @@ export const AppWithSidebar = () => {
     // Remembered for next time (written below, after the render).
     railTopRef.current = railTop
     return items
-  }, [projects, allProjectStates, serverStatuses, enabledServers, serverStatus, projectsLoading, listedServers, activeSort, loadStates])
+  }, [projects, allProjectStates, serverStatuses, enabledServers, serverStatus, projectsLoading, listedServers, activeSort, pinned, loadStates])
   // The tab says which session and server it is on (hooks/useTabTitle.js).
   useTabTitle(treeItems, activeProjectId, getApiBase())
 
@@ -866,6 +867,9 @@ export const AppWithSidebar = () => {
   // the same linear scan of the tree three times per render for its status,
   // its URL and its update info.
   const serverMenuTarget = treeItems.find(i => i.id === contextMenuTargetId)
+  // The pinned sessions as the list shows them, and where the menu's session is among them.
+  const pinnedRows = treeItems.filter(i => i.pinned)
+  const menuPinnedAt = pinnedRows.findIndex(i => i.id === contextMenuTargetId)
 
   // A server's row, as the rail names it (utils/railItems.js).
   const serverRowId = (url) => (serverStatus[url]?.server_id ? `server-${serverStatus[url].server_id}` : `server-url-${url}`)
@@ -1399,7 +1403,7 @@ export const AppWithSidebar = () => {
 
   // Open Remove dialog from context menu
   // AGENT GROUPS (Brett, 2026-11-01; docs/research/024): the right-clicked
-  // agent's "Group with" choices - the other agents on its server. GROUPS INSIDE
+  // agent's "To group" choices - the other agents on its server. GROUPS INSIDE
   // GROUPS (#111, Brett, 2026-12-23): any of them may lead, except one already
   // inside the target's own group, at any level (the server's one rule).
   const groupMenu = (() => {
@@ -1446,11 +1450,27 @@ export const AppWithSidebar = () => {
     if (!moved) return
     const row = treeItems.find(i => i.id === moved.key)
     if (!row) return
-    const placed = moved.to ? row.parent_id === moved.to : row.parent_id !== moved.from
+    // By its lead, not its parent: a pinned member stays with the pinned ones.
+    const placed = moved.to ? row.lead_id === moved.to : row.lead_id !== moved.from
     if (!placed) return
     movedRowRef.current = null
     treeViewRef.current?.focusTree(moved.key)
   }, [treeItems])
+
+  // PIN, UNPIN, UP AND DOWN (#169), from the row's menu. The list is in its new
+  // order at once, so the menu's own close puts focus on the row in its new place.
+  const menuRowName = () => findProjectById(contextMenuTargetId)?.name
+  const togglePin = () => {
+    const pin = menuPinnedAt < 0
+    setContextMenuOpen(false)
+    setPinned(contextMenuTargetId, pin)
+    announceToLiveRegion(`${menuRowName()} ${pin ? 'pinned' : 'unpinned'}`)
+  }
+  const moveInPinned = (by) => {
+    setContextMenuOpen(false)
+    const now = movePinned(contextMenuTargetId, by, pinnedRows.map(i => i.id))
+    if (now) announceToLiveRegion(`${menuRowName()} moved ${by < 0 ? 'up' : 'down'}, ${now.place} of ${now.of}`)
+  }
 
   // GROUP ACTIONS (Brett, 2026-11-01; docs/research/024): on a group's lead -
   // Start (only the agents not running; resume, or new), Restart all (the
@@ -1887,7 +1907,7 @@ export const AppWithSidebar = () => {
                 // Settings > Voice: the active sessions, and the one chosen in
                 // the rail when Settings opened (Brett, 2026-11-04).
                 voiceSessions={(() => {
-                  const list = railTopRef.current.map(p => ({ id: p.composite_key, name: p.name || p.project_id, server_id: p.server_id }))
+                  const list = railTopRef.current.filter(p => !p.stopped).map(p => ({ id: p.composite_key, name: p.name || p.project_id, server_id: p.server_id }))
                   const chosen = previousSession && findProjectById(previousSession)
                   if (chosen && !list.some(x => x.id === previousSession)) list.unshift({ id: previousSession, name: chosen.name || chosen.project_id, server_id: chosen.server_id })
                   const twice = new Set(list.map(x => x.name).filter((n, i, all) => all.indexOf(n) !== i))
@@ -2060,6 +2080,10 @@ export const AppWithSidebar = () => {
           groupedWith={groupMenu.groupedWith}
           onGroupWith={(id) => setGroup(id)}
           onUngroup={() => setGroup(null)}
+          pinned={menuPinnedAt >= 0}
+          onPin={togglePin}
+          onMoveUp={menuPinnedAt > 0 ? () => moveInPinned(-1) : undefined}
+          onMoveDown={menuPinnedAt >= 0 && menuPinnedAt < pinnedRows.length - 1 ? () => moveInPinned(1) : undefined}
           groupCounts={groupCounts}
           onGroupStart={(mode) => runGroup('start', mode)}
           onGroupRestart={(mode) => runGroup('restart', mode)}

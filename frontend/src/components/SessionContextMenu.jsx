@@ -22,7 +22,12 @@ import {
   Delete16Regular,
   FolderOpen16Regular,
   PeopleTeam16Regular,
-  PersonDelete16Regular
+  PersonDelete16Regular,
+  Pin16Regular,
+  PinOff16Regular,
+  ArrowSort16Regular,
+  ArrowUp16Regular,
+  ArrowDown16Regular
 } from '@fluentui/react-icons'
 import { logger, LOG_CATEGORIES } from '@shared/utils/logging/logger.js';
 import { ESCAPE_OWNER } from '../utils/escapeOwnership.js'
@@ -69,8 +74,12 @@ import { useMenuFocusOnOpen } from '../hooks/useMenuFocusOnOpen.js'
  * @param {Function} props.onRemove - Remove project from app (files preserved)
  * @param {Function} props.onDelete - Delete project and all files permanently
  * @param {Function} props.onOpenFolder - Open project folder in system file explorer
+ * @param {boolean} props.pinned - Whether the session is pinned to the top of the list
+ * @param {Function} props.onPin - Pin it, or unpin it when it is pinned
+ * @param {Function} props.onMoveUp - Move it up among the pinned ones; left out when it cannot go up
+ * @param {Function} props.onMoveDown - Move it down among them; left out when it cannot go down
  */
-// GROUP WITH, AS THE GROUPS STAND (Brett, 2026-12-23: "the menu should show
+// TO GROUP (in Move), AS THE GROUPS STAND (Brett, 2026-12-23: "the menu should show
 // that notes is under Clarity"). Each choice that leads a group is a split
 // item: pick its name to join it, or open its arrow for the projects in its
 // group, each a choice too, nested as deep as the groups are.
@@ -129,6 +138,10 @@ export const SessionContextMenu = ({
   groupedWith = null,
   onGroupWith,
   onUngroup,
+  pinned = false,
+  onPin,
+  onMoveUp,
+  onMoveDown,
   // A group's lead: { total, running } and the group actions (docs/research/024).
   groupCounts = null,
   onGroupStart,
@@ -161,6 +174,9 @@ export const SessionContextMenu = ({
     logger.debug('Skipping menu render - stopping state', LOG_CATEGORIES.RENDERING, 'ui.menu');
     return null
   }
+
+  // MOVE (#169): everything that changes where the row is. Left out when empty.
+  const canMove = groupCandidates.length > 0 || !!groupedWith || !!onMoveUp || !!onMoveDown
 
   // Create virtual element for positioning at cursor
   const virtualElement = {
@@ -420,28 +436,42 @@ export const SessionContextMenu = ({
             </>
           )}
 
-          {/* AGENT GROUPS: put this agent under a lead, or take it out. */}
-          {(groupCandidates.length > 0 || groupedWith) && (
-            <>
-              <MenuDivider />
-              {groupCandidates.length > 0 && (
-                <Menu>
-                  <MenuTrigger disableButtonEnhancement>
-                    <MenuItem icon={<PeopleTeam16Regular />}>Group with</MenuItem>
-                  </MenuTrigger>
-                  <MenuPopover>
-                    <MenuList aria-label="Group with">
-                      {groupChoices(groupCandidates, null, onGroupWith)}
-                    </MenuList>
-                  </MenuPopover>
-                </Menu>
-              )}
-              {groupedWith && (
-                <MenuItem icon={<PersonDelete16Regular />} onClick={onUngroup}>
-                  {`Remove from ${groupedWith} group`}
-                </MenuItem>
-              )}
-            </>
+          {/* WHERE THE ROW IS: pinned to the top or not, its group, its place among the pinned. */}
+          {(onPin || canMove) && <MenuDivider />}
+          {onPin && (
+            <MenuItem icon={pinned ? <PinOff16Regular /> : <Pin16Regular />} onClick={onPin}>
+              {pinned ? 'Unpin' : 'Pin'}
+            </MenuItem>
+          )}
+          {canMove && (
+            <Menu>
+              <MenuTrigger disableButtonEnhancement>
+                <MenuItem icon={<ArrowSort16Regular />}>Move</MenuItem>
+              </MenuTrigger>
+              <MenuPopover>
+                <MenuList aria-label="Move">
+                  {groupCandidates.length > 0 && (
+                    <Menu>
+                      <MenuTrigger disableButtonEnhancement>
+                        <MenuItem icon={<PeopleTeam16Regular />}>To group</MenuItem>
+                      </MenuTrigger>
+                      <MenuPopover>
+                        <MenuList aria-label="To group">
+                          {groupChoices(groupCandidates, null, onGroupWith)}
+                        </MenuList>
+                      </MenuPopover>
+                    </Menu>
+                  )}
+                  {groupedWith && (
+                    <MenuItem icon={<PersonDelete16Regular />} onClick={onUngroup}>
+                      {`Remove from ${groupedWith} group`}
+                    </MenuItem>
+                  )}
+                  {onMoveUp && <MenuItem icon={<ArrowUp16Regular />} onClick={onMoveUp}>Up</MenuItem>}
+                  {onMoveDown && <MenuItem icon={<ArrowDown16Regular />} onClick={onMoveDown}>Down</MenuItem>}
+                </MenuList>
+              </MenuPopover>
+            </Menu>
           )}
 
           {/* OPEN FOLDER: Always available */}

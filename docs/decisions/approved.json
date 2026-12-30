@@ -1008,6 +1008,22 @@
       "approved_by": "Brett",
       "date": "2026-12-30",
       "note": "2026-12-29: \"i need thos tpe of messages put on a checkbox optoin and ot ahve that off by default\". Then \"yes\", after hearing the checkbox's name, that it is off by default, and which four are always said."
+    },
+    {
+      "id": "5ad6788c7cef",
+      "file": "frontend/src/components/AppWithSidebar.jsx",
+      "summary": "what is said: frontend/src/components/AppWithSidebar.jsx line 1468: now \"announceToLiveRegion(`${menuRowName()} ${pin ? 'pinned' : 'unpinned'}`)\" and 1 more lines",
+      "approved_by": "Brett",
+      "date": "2026-12-30",
+      "note": "2026-12-29: \"yes\", to \"May I build, test and merge these nine pieces?\", with pinning named as written on its issue: these words and this menu (#169)"
+    },
+    {
+      "id": "596c75e1d193",
+      "file": "frontend/src/components/SessionContextMenu.jsx",
+      "summary": "what is shown: frontend/src/components/SessionContextMenu.jsx line 449: now \"<MenuItem icon={<ArrowSort16Regular />}>Move</MenuItem>\" and 5 more lines, was \"<MenuItem icon={<PeopleTeam16Regular />}>Group with</MenuItem>\"",
+      "approved_by": "Brett",
+      "date": "2026-12-30",
+      "note": "2026-12-29: \"yes\", to \"May I build, test and merge these nine pieces?\", with pinning named as written on its issue: these words and this menu (#169)"
     }
   ]
 }

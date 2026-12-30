@@ -6,7 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **You can pin sessions to the top of the session list.** Choose Pin in a session's menu, and Up or Down under Move to change the order. A pinned session stays in its place whether it's running, stopped or offline, shows a pin at the end of its row, and says "pinned". Pins are kept in this browser. (Issue #169.)
+
 ### Changed
+- **"Group with" is now "To group", under Move in a session's menu.** "Remove from" a group is there too. (Issue #169.)
 - **You no longer hear a line each time a program or an agent acts on a session,** such as "home-server: night-runner typed into recipe-book." To hear them, turn on "Say when a program or agent acts on a session" in Settings, Accessibility. A project deleted with its folder, and changes to who can use a server, are always said. (Issue #181.)
 
 ### Fixed

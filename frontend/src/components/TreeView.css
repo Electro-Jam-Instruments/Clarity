@@ -118,6 +118,7 @@
 
 .tree-item-label {
   font-size: var(--tree-item-font-size);
+  overflow-wrap: anywhere; /* a name with no place to break stays clear of what is beside it */
   font-weight: var(--tree-item-font-weight);
   color: var(--colorNeutralForeground1);
   line-height: var(--tree-item-line-height);
@@ -156,11 +157,11 @@
   margin-left: 0;
   padding: 0;
 }
-.tree-item-group-lead > .fui-TreeItemLayout .tree-item-text {
+.tree-item-text:has(> .tree-item-group-count) {
   flex-direction: row;
   align-items: baseline;
 }
-.tree-item-group-lead > .fui-TreeItemLayout .tree-item-label {
+.tree-item-label:has(+ .tree-item-group-count) {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -217,6 +218,11 @@ html:is([data-focus-ring="bold"], [data-focus-ring="theme"]) .tree-item[aria-exp
   justify-content: center;
 }
 
+/* Only one icon fits here: the session's state, not its pin. */
+.sidebar-collapsed .tree-item-content .tree-item-server-icon {
+  display: none;
+}
+
 /* Server header styling */
 .tree-item-server {
   border-bottom: var(--strokeWidthThin) solid var(--colorNeutralStroke2);
@@ -232,13 +238,6 @@ html:is([data-focus-ring="bold"], [data-focus-ring="theme"]) .tree-item[aria-exp
   padding: var(--tree-item-padding-vertical) var(--tree-item-padding-horizontal);
   padding-left: var(--tree-item-padding-left);
   min-height: var(--tree-item-min-height);
-}
-
-/* Force TreeItemLayout's internal main wrapper to fill available width */
-/* This allows margin-left: auto on server-icon to push it to the right edge */
-.tree-item-server .fui-TreeItemLayout__main {
-  flex: 1;
-  min-width: 0;
 }
 
 /* Server header layout wrapper */
@@ -257,13 +256,20 @@ html:is([data-focus-ring="bold"], [data-focus-ring="theme"]) .tree-item[aria-exp
   padding: 0;
 }
 
-/* Server header icon - pushed to far right */
+/* Server header icon - pushed to far right. A pinned session's pin is one too:
+   it keeps its size, and a long name wraps beside it. */
 .tree-item-server-icon {
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   margin-left: auto;
   color: var(--colorNeutralForeground3);
+}
+
+/* The pin, clear of a name as wide as the row. */
+.tree-item-content .tree-item-server-icon {
+  margin-left: var(--spacingHorizontalXS);
 }
 
 /* THE UPDATE ICON SITS JUST BEFORE THE SERVER ICON. It shared the
@@ -367,8 +373,8 @@ html:is([data-focus-ring="bold"], [data-focus-ring="theme"]) .tree-item[aria-exp
 }
 
 /* Make Fluent UI's internal main wrapper fill available width */
-/* This allows margin-left: auto on server icon to push it to the right */
-.tree-item-server .fui-TreeItemLayout__main {
+/* This allows margin-left: auto on a server's icon, or a pin, to push it to the right */
+.tree-view .fui-TreeItemLayout__main {
   flex: 1;
   min-width: 0;
 }
