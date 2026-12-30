@@ -83,6 +83,7 @@ export const SessionView = forwardRef(({
     streamingContent,
     streamingType,
     streamingUnattended,
+    streamingTurnSentBy,
     takeTurnToTell,
     usage,
     background_agents: backgroundAgents,
@@ -650,6 +651,7 @@ export const SessionView = forwardRef(({
       streamingMessageId={streamingMessageId}
       streamingContent={streamingContent}
       streamingType={streamingType}
+      streamingTurnSentBy={streamingTurnSentBy}
       usage={usage}
       subAgents={backgroundAgents}
       lifecycle={sessionState}

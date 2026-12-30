@@ -15,7 +15,7 @@
 const getTextContent = (msg) => msg.text_content || '';
 
 import { describeModelEffort } from './effort.js';
-import { isUnattended } from './sentBy.js';
+import { exchangeWords, isUnattended } from './sentBy.js';
 
 export const MESSAGE_TYPE_CONFIG = {
   // ============================================
@@ -56,11 +56,11 @@ export const MESSAGE_TYPE_CONFIG = {
       autoRead: false,
       readingMode: 'all'
     },
-    getShortSummary: (msg, emoji) => {
+    // Collapsed: who to whom, and what about - without a subject, the message's first line.
+    getShortSummary: (msg) => {
       const text = getTextContent(msg) || (typeof msg.content === 'string' ? msg.content : '');
-      const firstLine = text.split('\n')[0] || text;
-      if (firstLine.length <= 80) return `${emoji} ${firstLine}`;
-      return `${emoji} ${firstLine.slice(0, 77)}...`;
+      const [firstLine] = text.trim().split('\n');
+      return exchangeWords(msg.sent_by, msg.sent_by.subject || (firstLine.length <= 80 ? firstLine : `${firstLine.slice(0, 77)}...`));
     }
   },
 

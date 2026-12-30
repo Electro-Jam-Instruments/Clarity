@@ -193,6 +193,7 @@ The messages are a list, one item per message.
 - **Space** opens or closes it.
 - **Enter** goes inside a message, and your screen reader switches to its reading mode, such as browse or virtual mode. You can then read the message line by line with your screen reader's usual keys, and follow its links.
 - **Escape** brings you back out to the message.
+- **Enter on a message between agents** opens it, with its answer inside, and closes it again. Such a message is one closed item that says who wrote to whom, for example "A2A, night-runner to recipe-book: the tests are ready". Its description says "Enter opens and closes it". To go inside one, press Ctrl+Enter.
 - **Ctrl+C** copies the message.
 - **Ctrl+V** puts the copied message in the prompt box, for example to quote it back to the agent.
 

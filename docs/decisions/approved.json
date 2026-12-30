@@ -1120,6 +1120,30 @@
       "approved_by": "Brett",
       "date": "2026-12-30",
       "note": "2026-12-29: \"agreed on both, so do we queue this\", to the plan that messages between agents show as one collapsed row, are not read out and do not mark the session unread; and \"i like our plan so it is not in a copy / paste\", for the field that says who sent it (#168, #148). This is his yes to the behaviour. The merge needs his own yes."
+    },
+    {
+      "id": "47d6f33489bb",
+      "file": "frontend/src/components/messages/UnifiedMessageDisplay.jsx",
+      "summary": "what is shown: frontend/src/components/messages/UnifiedMessageDisplay.jsx line 2018: now \"<span id={exchangeHintId} hidden>Enter opens and closes it</span>\"",
+      "approved_by": "Brett",
+      "date": "2026-12-30",
+      "note": "2026-12-29: \"agreed on both, so do we queue this\", to the plan that messages between agents show as one collapsed row, are not read out and do not mark the session unread; and \"wht if it opened with [A2A-agetn1name-agetnt2name]\", for the words of the row (#168, #148). 2026-12-30: \"ok i need th HIDE stuff -- how do we get hat out\". His yes to the behaviour; the exact words of the hint were chosen for him (#195)."
+    },
+    {
+      "id": "9909acfdc944",
+      "file": "shared/config/messageTypeConfig.js",
+      "summary": "defaults: shared/config/messageTypeConfig.js line 18: now \"import { exchangeWords, isUnattended } from './sentBy.js';\"",
+      "approved_by": "Brett",
+      "date": "2026-12-30",
+      "note": "2026-12-29: \"agreed on both, so do we queue this\", to the plan that messages between agents show as one collapsed row, are not read out and do not mark the session unread; and \"wht if it opened with [A2A-agetn1name-agetnt2name]\", for the words of the row (#168, #148). 2026-12-30: \"ok i need th HIDE stuff -- how do we get hat out\". His yes to the behaviour; the exact words of the hint were chosen for him (#195)."
+    },
+    {
+      "id": "3c3f00f9cf6d",
+      "file": "shared/config/messageTypeConfig.js",
+      "summary": "defaults: shared/config/messageTypeConfig.js line 44: now \"'USER:agent_message': {\" and 19 more lines",
+      "approved_by": "Brett",
+      "date": "2026-12-30",
+      "note": "2026-12-29: \"agreed on both, so do we queue this\", to the plan that messages between agents show as one collapsed row, are not read out and do not mark the session unread; and \"wht if it opened with [A2A-agetn1name-agetnt2name]\", for the words of the row (#168, #148). 2026-12-30: \"ok i need th HIDE stuff -- how do we get hat out\". His yes to the behaviour; the exact words of the hint were chosen for him (#195)."
     }
   ]
 }

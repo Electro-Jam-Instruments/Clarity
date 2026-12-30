@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, forwardRef, useImperativeHandle } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useId, forwardRef, useImperativeHandle } from 'react'
 import { Listbox, Option, Spinner, tokens } from '@fluentui/react-components'
 import { useActiveDescendantContext } from '@fluentui/react-aria'
 import { ChevronDown12Regular, ChevronUp12Regular } from '@fluentui/react-icons'
@@ -10,7 +10,8 @@ import { MessagePictures, PictureDialog, pictureName, picturesOf, withoutShownPi
 import { getOptionBorderStyle, getContentStyle } from './messagePalette.js'
 import { getMessageEmoji, getMessageIcon, getStreamingIcon } from './messageEmoji.jsx'
 import { isSubagentStart, isSubagentChild, isTodo, isToolProgress, isNoiseProgress, isShownKind, shownOf } from '@shared/utils/rowKinds.js'
-import { isUnattended } from '@shared/config/sentBy.js'
+import { exchangeWords, isExchangeRow, isInExchange, isUnattended } from '@shared/config/sentBy.js'
+import { withExchangeRows } from './exchangeRows.js'
 import { isMessageShown } from './messageVisibility.js'
 import { useCollapsibleGroups } from './useCollapsibleGroups.js'
 import { logger, LOG_CATEGORIES } from '@shared/utils/logging/logger.js'
@@ -73,7 +74,7 @@ function ActiveRowController({ controllerRef }) {
 }
 
 export const UnifiedMessageDisplay = forwardRef(({
-  messages = [],
+  messages: loadedMessages = [],
   serverUrl = '',
   // OLDER HISTORY ON REQUEST: the rows the server has before the first
   // message here, by kind, and how to load the next page (null: none to load).
@@ -84,6 +85,8 @@ export const UnifiedMessageDisplay = forwardRef(({
   streamingMessageId = null,
   streamingContent = '',
   streamingType = null,
+  // Whose turn the reply being written is of, when an agent or a program started it (#148).
+  streamingTurnSentBy = null,
   scrollToTop = false,
   onScrollComplete = null,
   announceToScreenReader = null,
@@ -97,6 +100,11 @@ export const UnifiedMessageDisplay = forwardRef(({
   // What the one row of an empty list says ("Loading recent messages" while they load).
   emptyText = 'nothing here yet'
 }, ref) => {
+  // The messages, each exchange between agents with its row (exchangeRows.js).
+  const { messages, made: madeRows } = useMemo(
+    () => withExchangeRows(loadedMessages, streamingMessageId ? streamingTurnSentBy : null),
+    [loadedMessages, streamingMessageId, streamingTurnSentBy])
+  const exchangeHintId = useId()
   // Use selectedOptions array for Fluent UI focus control
   const [selectedOptions, setSelectedOptions] = useState([])
   const [messageMenu, setMessageMenu] = useState({ open: false, messageId: null, position: { x: 0, y: 0 } })
@@ -476,18 +484,11 @@ export const UnifiedMessageDisplay = forwardRef(({
   // conversation. All older todo messages are hidden regardless of what non-todo
   // messages appear between them. This matches the subagent grouping pattern where
   // a single status line replaces all intermediate updates.
-  const todoLatestMessageId = useMemo(() => {
-    let latestId = null
-
-    for (let i = messages.length - 1; i >= 0; i--) {
-      const msg = messages[i]
-      if (isTodo(msg)) {
-        latestId = msg.id
-        break  // Found the most recent — stop searching
-      }
-    }
-
-    return latestId
+  // A list inside an exchange between agents (#148) replaces only that exchange's own.
+  const todoLatest = useMemo(() => {
+    const latest = new Map()   // the exchange's message id (undefined: the session's own) -> the list's
+    for (const msg of messages) if (isTodo(msg)) latest.set(msg.turn_sent_by?.message_id, msg.id)
+    return latest
   }, [messages])
 
   // Track progress group changes and announce to screen reader
@@ -1045,7 +1046,9 @@ export const UnifiedMessageDisplay = forwardRef(({
       if (id) {
         e.preventDefault()
         e.stopPropagation()
-        enterDocumentModeById(id)
+        // An exchange between agents opens and closes (#148); Ctrl+Enter goes inside it.
+        if (isExchangeRow(messages.find(m => m.id === id))) toggleMessageById(id)
+        else enterDocumentModeById(id)
       }
       return
     }
@@ -1197,6 +1200,7 @@ export const UnifiedMessageDisplay = forwardRef(({
   // which row took its place, here, where it is decided. The active row follows
   // it (activeRowId below).
   const replacedBy = new Map()
+  const exchangeIsOpen = (sender) => userExpansionOverrides.get(sender.message_id) === true
   const foldInto = (message, rowId) => { if (rowId != null && rowId !== message.id) replacedBy.set(message.id, rowId); return false }
   const listItems = messages
     .filter(message => {
@@ -1207,6 +1211,8 @@ export const UnifiedMessageDisplay = forwardRef(({
     // The toolbar's show options and the kinds never shown - the one rule the
     // ear goes by too (messageVisibility.js).
     .filter(message => isShownKind(message, show))
+    // An exchange between agents is one row: what is inside shows while that row is open (#148).
+    .filter(message => !isInExchange(message) || exchangeIsOpen(message.turn_sent_by) || foldInto(message, message.turn_sent_by.message_id))
     .filter(message => {
       // Hide subagent child messages unless their parent group is expanded
       // This catches ALL message types with a parent_tool_use_id linking to a subagent,
@@ -1243,7 +1249,8 @@ export const UnifiedMessageDisplay = forwardRef(({
       // All older todo messages are hidden, regardless of position in the chat.
       // This keeps the chat clean while always showing current task progress.
       if (isTodo(message)) {
-        return message.id === todoLatestMessageId || foldInto(message, todoLatestMessageId)
+        const latest = todoLatest.get(message.turn_sent_by?.message_id)
+        return message.id === latest || foldInto(message, latest)
       }
       return true
     })
@@ -1259,6 +1266,7 @@ export const UnifiedMessageDisplay = forwardRef(({
     // so this never duplicates a key.
     .concat(
       streamingMessageId && streamingContent && (showThinking || streamingType !== 'ASSISTANT:thinking')
+        && (!isUnattended(streamingTurnSentBy) || exchangeIsOpen(streamingTurnSentBy) || foldInto({ id: streamingMessageId }, streamingTurnSentBy.message_id))
         ? [{ id: streamingMessageId, __streaming: true, streamingType }]
         : []
     )
@@ -1297,7 +1305,8 @@ export const UnifiedMessageDisplay = forwardRef(({
   // (no row's text says it), set on every row as it is drawn - never on focus -
   // so the row that becomes active is already right, and so is the active row
   // in the same render that puts an older page above it.
-  const olderShown = shownOf(olderCounts, show, { todo_loaded: todoLatestMessageId != null })
+  const olderShown = shownOf(olderCounts, show, { todo_loaded: todoLatest.has(undefined) })
+    - Math.min(madeRows, olderCounts?.always || 0)   // a row made for a message on an older page is counted there
   const messageIndex = new Map(messages.map((m, i) => [m.id, i]))
   let windowStart = Math.max(0, listItems.length - MESSAGE_WINDOW)
   if (anchorId != null) {
@@ -1496,7 +1505,9 @@ export const UnifiedMessageDisplay = forwardRef(({
           const isBurstExpandable = !!burstSummary && burstSummary.count > 1
           const isBurstExpanded = isBurstExpandable ? groupExpansion.burst.isExpanded(message.id) : false
 
-          const pictures = picturesOf(message)
+          // An exchange between agents (#148): collapsed, only its one line.
+          const isExchange = isExchangeRow(message)
+          const pictures = isExchange && !isExpanded ? [] : picturesOf(message)
 
           // For progress group headers, show the latest step content + counter
           // For tool result group headers, show tool names + result count
@@ -1515,18 +1526,19 @@ export const UnifiedMessageDisplay = forwardRef(({
             const rawContent = message.text_content ||
               (typeof message.content === 'string' && message.content.trim() ? message.content : null) ||
               getMessageDisplayContent(message) ||
-              (pictures.length ? '' : '[No content]')
+              (pictures.length || isExchange ? '' : '[No content]')
             // Safety: ensure textContent is always a string (never an object/array that would crash React)
             textContent = typeof rawContent === 'string' ? rawContent : String(rawContent || '')
             // A PROMPT WAITING BEHIND A RUNNING TURN says so, seen and heard
             // (#85, Brett 2026-12-21). The server sends it again unmarked, the
             // same row, when the agent takes it: the word goes, nothing is said.
             if (message.metadata?.queued) textContent = `Queued: ${textContent}`
+            if (isExchange) textContent = [exchangeWords(message.sent_by), textContent].filter(Boolean).join('\n\n')
           }
 
           // Prepend emoji to content for accessibility and document mode
           const emoji = getMessageEmoji(message, { asString: true })
-          const contentWithEmoji = `${emoji} ${textContent}`
+          const contentWithEmoji = emoji ? `${emoji} ${textContent}` : textContent
 
           // Helper: Get subagent display text with status and task count (used for both visual and screen reader)
           const getSubagentDisplayText = (withEmoji = true) => {
@@ -1594,6 +1606,7 @@ export const UnifiedMessageDisplay = forwardRef(({
               value={message.id}
               text={accessibleName}
               aria-label={accessibleName}
+              aria-describedby={isExchange ? exchangeHintId : undefined}
               data-message-id={message.id}
               {...placeOf(shownIndex)}
               // For subagent_start: aria-expanded reflects GROUP state
@@ -1610,8 +1623,8 @@ export const UnifiedMessageDisplay = forwardRef(({
               }
               style={{
                 ...getOptionBorderStyle(message, copiedMessageId === message.id),
-                marginLeft: message.type === 'user' ? 'var(--message-margin-user)' : '0',
-                marginRight: message.type === 'user' ? '0' : 'var(--message-margin-assistant)'
+                marginLeft: message.type === 'user' && !isExchange ? 'var(--message-margin-user)' : '0',
+                marginRight: message.type === 'user' && !isExchange ? '0' : 'var(--message-margin-assistant)'
               }}
               checkIcon={null}
               onContextMenu={(e) => {
@@ -2001,6 +2014,8 @@ export const UnifiedMessageDisplay = forwardRef(({
           .concat() that appends it as the last item) so it finalizes in place without
           remounting — no focus jump to the top of the list, no screen-reader re-read. */}
       </Listbox>
+      {/* On other rows Enter goes inside (#148). The same words open and closed, so a press changes only the row. */}
+      <span id={exchangeHintId} hidden>Enter opens and closes it</span>
 
       {/* The message menu: right-click on a message, or Shift+F10 / the Menu key. */}
       <MessageContextMenu

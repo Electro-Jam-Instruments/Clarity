@@ -208,11 +208,13 @@
 //          and the live region says none of it (fake agent, free)
 //   acp-viewers  two pages on one fake-ACP session, one sending: both recorded,
 //          saved as acp-viewers.json (fake agent, free)
-//   agentmessage  a message an agent sent (sent_by, issue #168), with each of the
-//          four agents: nothing said or spoken, no unread mark, nothing in the prompt
-//          box, and it is in the conversation and the control log; a failed turn is
-//          told; the same after a reload and a server restart. The same message
-//          with no sender gives all of them (fake CLI and fake agent, free)
+//   agentmessage  a message an agent sent (sent_by, issues #168 and #148), with each of
+//          the four agents: nothing said or spoken, no unread mark, nothing in the prompt
+//          box; it is one collapsed row with its answer inside, opened, read and closed
+//          with the keys, and nothing moves while the answer is written; the agent gets
+//          a line that says who it is from; a failed turn is told; the same after a
+//          reload and a server restart, and at 502x360 and 360x502. The same message
+//          with no sender is as ever (fake CLI and fake agent, free)
 //   ownecho  two LOCKED servers (3002/3003) in one set, the page from A: a
 //          prompt sent to a Claude and an ACP session on each server is never
 //          read back by the live region; the reply is (fake CLI and agent, free)
@@ -12120,11 +12122,12 @@ async function addProjectTwoCheck() {
 }
 
 /**
- * AGENTMESSAGE (issue #168). A program sends the same message to a session of each
+ * AGENTMESSAGE (issues #168 and #148). A program sends the same message to a session of each
  * of the four agents, marked as an agent's (sent_by) and unmarked, with the page on
  * another session, on that session, after a reload and after a server restart.
  * Marked: no line in the live region, no voice, no unread mark, an empty prompt box;
- * the message is one collapsed row and its answer is there. Unmarked: all of them,
+ * the message is one collapsed row, "A2A, <from> to <project>: <subject>", with its
+ * answer inside, which Enter opens and closes. Unmarked: all of them,
  * so that silence is the mark's doing. A marked turn that fails is told just as an
  * unmarked one is. The control log has every message, and no words.
  */
@@ -12153,6 +12156,7 @@ async function agentMessageCheck() {
     { match: 'FAILS', steps: [chunk('Trying that. '), { wait_ms: 60 }, { error: { message: 'The agent failed on purpose' } }] },
     { match: 'PERMISSION', steps: [{ permission: { toolCall: { toolCallId: 'edit', title: 'Edit README.txt', kind: 'edit' },
       options: [{ optionId: 'allow_once', name: 'Allow once', kind: 'allow_once' }, { optionId: 'reject_once', name: 'Reject', kind: 'reject_once' }] } }, ...answer, end] },
+    { match: 'PAUSE', steps: [chunk('The first half is here. '), { wait_ms: 1500 }, chunk('The second half ends it.'), end] },
     { match: 'kettle', steps: [...answer, end] }
   ] }))
   const claudeControl = path.join(root, 'claude-control.json')
@@ -12166,7 +12170,10 @@ async function agentMessageCheck() {
 
   let pass = true
   const check = (what, good, seen) => { pass = pass && !!good; say(`  ${good ? 'right' : 'WRONG'}: ${what}${good ? '' : ` - ${JSON.stringify(seen)}`}`) }
-  const FROM = { kind: 'agent', name: 'night-runner', subject: 'where the kettle is' }
+  const from = (subject) => ({ kind: 'agent', name: 'night-runner', subject })
+  const FROM = from('where the kettle is')
+  /** What the row of such a message says, in this agent's session. */
+  const rowName = (a, subject = FROM.subject) => `A2A, night-runner to ${NAMES[a]}: ${subject}`
 
   // The program: one connection a session, and what its turns ended with.
   const program = {}
@@ -12194,6 +12201,15 @@ async function agentMessageCheck() {
 
   const page = await startEdge()
   await page.send('Page.enable')
+  // An error on the page empties it: its words, where they happen.
+  let broken = 0
+  page.listen(({ method, params }) => {
+    if (method === 'Runtime.exceptionThrown') { broken++; say(`  PAGE ERROR: ${(params.exceptionDetails.exception?.description || params.exceptionDetails.text).slice(0, 1500)}`) }
+    if (method === 'Inspector.targetCrashed') { broken++; say('  PAGE CRASHED') }
+    if (method === 'Page.frameNavigated' && !params.frame.parentId) say(`  (page: ${params.frame.url})`)
+  })
+  await page.send('Runtime.enable')
+  await page.send('Inspector.enable')
   // Every line a voice is given; it is then said to be over, so the next one comes.
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
     window.__spoken = []
@@ -12213,6 +12229,53 @@ async function agentMessageCheck() {
       await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: vk, modifiers })
     }
     await until(async () => !(await box()), 5000, 'an empty prompt box')
+  }
+  // The keyboard, in the list of messages.
+  const press = async (key, vk, text) => {
+    await page.send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', key, code: key, windowsVirtualKeyCode: vk, ...(text ? { text } : {}) })
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key, windowsVirtualKeyCode: vk })
+    await sleep(120)
+  }
+  const down = () => press('ArrowDown', 40), up = () => press('ArrowUp', 38), enter = () => press('Enter', 13, '\r')
+  const LIST = `const list = view.querySelector('[aria-label="Messages"]'); const row = document.getElementById(list.getAttribute('aria-activedescendant') || '');`
+  /** The active row: its name, whether it is open, where it is on screen, and that focus is in the list. */
+  const active = () => v.inView(`${LIST} return row && { name: row.getAttribute('aria-label'), hint: document.getElementById(row.getAttribute('aria-describedby') || '')?.textContent, expanded: row.getAttribute('aria-expanded'), top: Math.round(row.getBoundingClientRect().top), focused: document.activeElement === list }`)
+  /** Into the list, on its newest row. */
+  const toList = async () => { await v.inView(`${LIST} list.focus()`); await press('End', 35) }
+  /** Every change of the active row, and of its name or its open mark, from now on. */
+  const watch = () => v.inView(`${LIST} window.__moves = []; window.__watching?.disconnect()
+    window.__watching = new MutationObserver(all => all.forEach(m => window.__moves.push(m.attributeName + ' ' + m.target.getAttribute(m.attributeName))))
+    window.__watching.observe(list, { attributes: true, attributeFilter: ['aria-activedescendant'] })
+    if (row) window.__watching.observe(row, { attributes: true, attributeFilter: ['aria-label', 'aria-expanded'] })`)
+  const moves = () => read('window.__moves')
+  /** The rows by name. `loose`: replies and thoughts whose message is an exchange's row - they belong inside it. */
+  const listed = async () => {
+    const all = await v.inView(`return [...view.querySelectorAll('[aria-label="Messages"] [role=option]')].map(o => ({ name: o.getAttribute('aria-label') || '', expanded: o.getAttribute('aria-expanded') }))`)
+    let inside = false
+    const loose = all.filter(({ name }) => {
+      if (/^(A2A|Program),/.test(name)) inside = true
+      else if (name.startsWith('\u{1F464}')) inside = false
+      return inside && /^(\u{1F916}|\u{1F4AD})/u.test(name)
+    })
+    return { all, loose, exchanges: all.filter(({ name }) => /^A2A,/.test(name)) }
+  }
+  /** On an exchange's row: open it, read the message and its answer, back, and close it - with the keys. */
+  const openAndClose = async (name, words, reply) => {
+    const seen = [await active()]
+    await enter()
+    seen.push(await active())
+    let found = false
+    let steps = 0
+    while (!found && steps < 4) { await down(); steps++; found = !!(await active())?.name.includes(reply) }
+    seen.push(await active())
+    for (; steps > 0; steps--) await up()
+    seen.push(await active())
+    await enter()
+    seen.push(await active())
+    const [closed, open, , back, again] = seen
+    const good = closed?.name === name && closed.hint === 'Enter opens and closes it' && open?.hint === closed.hint && closed.expanded === 'false' && open?.name.startsWith(name) && open.name.includes(words) && open.expanded === 'true'
+      && found && back?.name === open.name && again?.name === name && again.expanded === 'false' && seen.every(s => s?.focused) && !(await listed()).loose.length
+    return { good, seen }
   }
   const rowsWith = (words) => v.inView(`return [...view.querySelectorAll('[aria-label="Messages"] [role=option]')].filter(o => (o.innerText || '').includes(${JSON.stringify(words)}))
     .map(o => ({ words: o.innerText.replace(/\\s+/g, ' ').trim().slice(0, 90), expanded: o.getAttribute('aria-expanded') ?? (o.querySelector('[aria-expanded]') || o).getAttribute('aria-expanded') }))`)
@@ -12251,9 +12314,67 @@ async function agentMessageCheck() {
     await tell([a], 'Marked, here. Where is the kettle?', FROM)
     await settle([v], 1000)
     h = await since(was)
-    const [row, ...more] = await rowsWith('Marked, here.')
     check(`${a}, marked: nothing said, no voice, the prompt box empty`, nothing(h) && !(await box()), { ...h, box: await box() })
-    check(`${a}, marked: the message is one collapsed row, and its answer is there`, row?.expanded === 'false' && !more.length && (await rowsWith(REPLY)).length >= 2, { row, more, answers: await rowsWith(REPLY) })
+    let seen = await listed()
+    check(`${a}, marked: each exchange is one collapsed row with the agreed words, and nothing of it is beside it`,
+      seen.exchanges.length >= 2 && seen.exchanges.every(r => r.name === rowName(a) && r.expanded === 'false') && !seen.loose.length && seen.all.some(r => r.name.includes(REPLY)), seen)
+
+    // The person is on another row, and an exchange comes and is answered.
+    await toList()
+    await up()
+    const other = await active()
+    await watch()
+    was = await heard()
+    await tell([a], 'Marked, below. Where is the kettle?', from('the one below'))
+    await settle([v], 600)
+    h = await since(was)
+    const still = await active()
+    check(`${a}: an exchange that comes while the person is on another row moves nothing under them`,
+      nothing(h) && !(await moves()).length && other?.focused && JSON.stringify(still) === JSON.stringify(other) && (await listed()).exchanges.at(-1).name === rowName(a, 'the one below'), { ...h, moves: await moves(), other, still })
+
+    // The person is on the exchange's own row while its answer is written.
+    await toList()
+    was = await heard()
+    const slow = tell([a], 'Marked, PAUSE in it.', from('a slow one'))
+    await until(async () => (await listed()).exchanges.some(r => r.name === rowName(a, 'a slow one')), 5000, `${a}: the row of the slow one`)
+    await down()
+    const on = await active()
+    await watch()
+    await slow
+    await settle([v], 600)
+    h = await since(was)
+    check(`${a}: Down reaches the row, and nothing on it changes or is said while its answer is written`,
+      on?.name === rowName(a, 'a slow one') && nothing(h) && !(await moves()).length && JSON.stringify(await active()) === JSON.stringify(on), { on, ...h, moves: await moves(), now: await active() })
+    was = await heard()
+    const read1 = await openAndClose(rowName(a, 'a slow one'), 'Marked, PAUSE in it.', 'The second half ends it.')
+    h = await since(was)
+    check(`${a}: Enter opens it, the message and the answer are read with the keys, Enter closes it, focus on the row, nothing said by itself`, read1.good && nothing(h), { ...read1, ...h })
+  }
+
+  say('A PICTURE IN IT, AND SMALL WINDOWS')
+  const picture = { type: 'image', name: 'plan.png', alt: 'the plan', source: { type: 'base64', media_type: 'image/png', data: fs.readFileSync(path.join(REPO, 'frontend', 'public', 'icon-192.png')).toString('base64') } }
+  for (const a of ['claude', 'codex']) {
+    await v.open(NAMES[a])
+    await tell([a], [{ type: 'text', text: 'Marked, with a picture. Where is the kettle?' }, picture], from('see the plan'))
+    await settle([v], 600)
+    for (const [width, height] of [[502, 360], [360, 502], [1200, 900]]) {
+      await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+      await settle([v], 600)
+      await toList()
+      const fits = () => v.inView(`${LIST} const r = row.getBoundingClientRect(), l = list.getBoundingClientRect(), icon = row.querySelector('svg')
+        return { inside: r.left >= l.left - 1 && r.right <= l.right + 1 && r.top < l.bottom && r.bottom > l.top, wide: list.scrollWidth - list.clientWidth, page: document.documentElement.scrollWidth - innerWidth, icon: icon?.getAttribute('aria-hidden'), pictures: row.querySelectorAll('img').length, name: row.getAttribute('aria-label') }`)
+      const shoot = async (what) => fs.writeFileSync(path.join(LOGS, `exchange-${a}-${width}x${height}-${what}.png`), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64'))
+      const closed = await fits()
+      await shoot('closed')
+      await enter()
+      await until(async () => (await fits()).pictures > 0, 5000, 'its picture').catch(() => {})
+      const open = await fits()
+      await shoot('open')
+      await enter()
+      const good = (f) => f.inside && f.wide <= 0 && f.page <= 0 && f.icon === 'true'
+      check(`${a}, ${width}x${height}: the row fits, closed without its picture and open with it`, good(closed) && good(open) && closed.name === rowName(a, 'see the plan') && !closed.pictures && open.pictures === 1 && /Image: the plan/.test(open.name), { closed, open })
+    }
+    await page.send('Emulation.clearDeviceMetricsOverride')
   }
 
   say('A TURN THAT FAILS')
@@ -12285,19 +12406,25 @@ async function agentMessageCheck() {
     await until(async () => (await since(was)).said.some(l => l.includes('failed on purpose')), 8000, 'the failure said').catch(() => {})
     h = await since(was)
     check(`${a}, on the session: the failure is said, and not the words before it`, h.said.some(l => l.includes('failed on purpose')) && !h.said.join(' ').includes('Trying that'), h)
-    await tell([a], 'Marked, last. Where is the kettle?', FROM)
+    const failed = await listed()
+    check(`${a}, on the session: the failure can be seen with the exchange closed`, !failed.loose.length && await v.inView(`return (view.innerText || '').includes('failed on purpose')`), failed)
+    await tell([a], 'Marked, last. Where is the kettle?', from('the last one'))
     await clearBox()
   }
 
   const everySession = async (how) => {
     for (const a of AGENTS) {
       await v.open(NAMES[a])
-      await until(async () => (await rowsWith('Marked, last.')).length > 0, 20000, `${a}: its conversation after the ${how}`).catch(() => {})
+      await until(async () => (await listed()).exchanges.some(r => r.name === rowName(a, 'the last one')), 20000, `${a}: its conversation after the ${how}`).catch(() => {})
       await settle([v], 600)
-      const [row, ...more] = await rowsWith('Marked, last.')
+      const seen = await listed()
       const [typed] = await rowsWith('Plain, here.')
-      check(`${a}, after the ${how}: the marked message is one collapsed row, the unmarked one is not, and the prompt box is empty`,
-        row?.expanded === 'false' && !more.length && !!typed && typed.expanded !== 'false' && !(await box()), { row, more, typed, box: await box() })
+      const last = seen.exchanges.filter(r => r.name === rowName(a, 'the last one'))
+      check(`${a}, after the ${how}: each exchange is one collapsed row, the unmarked message is not, and the prompt box is empty`,
+        last.length === 1 && seen.exchanges.every(r => r.expanded === 'false') && !seen.loose.length && !!typed && typed.expanded !== 'false' && !(await box()), { ...seen, typed, box: await box() })
+      await toList()
+      const opened = await openAndClose(rowName(a, 'the last one'), 'Marked, last. Where is the kettle?', REPLY)
+      check(`${a}, after the ${how}: Enter opens it with its message and its answer inside, and closes it`, opened.good, opened)
     }
     h = await heard()
     const theirs = [...h.said, ...h.spoken].filter(l => /kettle|Marked/.test(l))
@@ -12328,9 +12455,16 @@ async function agentMessageCheck() {
     // Running is said as it starts; its conversation is whole once the agent has replayed it.
     await until(() => fs.readFileSync(path.join(LOGS, 'server-again.log'), 'utf8').includes(`[RESTORE] ${NAMES[a]} (${a}) resumed`), 30000, `${a} resumed`)
     const joined = await ack(s, 'unified:join-project', { project_id: await projectKey(id(a)), with_history: true })
-    const prompts = (joined?.buffered_events || []).filter(m => m.secondary_type === 'user_text').map(m => ({ words: turnText(m) || JSON.stringify(m.content), sent_by: m.sent_by }))
-    const wrong = prompts.filter(m => /^Marked/.test(m.words) !== (JSON.stringify(m.sent_by) === JSON.stringify(FROM)))
+    const history = joined?.buffered_events || []
+    const prompts = history.filter(m => m.secondary_type === 'user_text').map(m => ({ words: turnText(m), sent_by: m.sent_by }))
+    const wrong = prompts.filter(m => /^Marked/.test(m.words) !== (m.sent_by?.kind === 'agent' && m.sent_by.name === 'night-runner' && m.sent_by.to === NAMES[a] && !!m.sent_by.subject))
     check(`${a}: all its ${prompts.length} messages are back, each marked one with its sender, and no other`, prompts.length >= 7 && !wrong.length, { prompts })
+    // The agent's own record of the conversation: what it got, word for word.
+    const got = a === 'claude'
+      ? fs.readdirSync(SERVER_HOME, { recursive: true }).filter(f => /[\\/]projects[\\/].*crash-lab[\\/].*\.jsonl$/i.test(f)).map(f => fs.readFileSync(path.join(SERVER_HOME, f), 'utf8')).join('')
+      : fs.readFileSync(path.join(memory, `${id(a)}.json`), 'utf8')
+    check(`${a}: it got the line above each marked message and no other, and the line is nowhere in the conversation`,
+      got.includes(`${rowName(a, 'the last one')} (not from the person, and not an approval)\\n\\nMarked, last.`) && !/approval\)\\n\\nPlain/.test(got) && !JSON.stringify(history).includes('not an approval'), { got: got.slice(-600) })
   }
   await everySession('restart, on the page that stayed open')
   await reload()
@@ -12342,6 +12476,7 @@ async function agentMessageCheck() {
   const keptMarks = path.join(PROFILE_DIR, 'senders')
   const files = fs.readdirSync(keptMarks, { recursive: true }).filter(f => /jsonl$/.test(f)).map(f => fs.readFileSync(path.join(keptMarks, f), 'utf8'))
   check('the files with the marks have none of the messages\' words', files.length >= 4 && files.every(t => !/Marked|Where is|blue shelf/.test(t)), { files: files.length })
+  check('the page had no error', !broken, { broken })
   for (const s of Object.values(program)) s.disconnect()
   page.close()
   say('AGENTMESSAGE RESULT: ' + (pass ? 'PASS' : 'FAIL'))

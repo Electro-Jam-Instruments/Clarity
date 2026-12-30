@@ -63,6 +63,7 @@ import { issuePass } from '../sessionPass.js';
 import { pluginLaunchOptions, pluginProjectSettings } from '../plugins.js';
 import { stoppedSession } from '../sessionRecord.js';
 import { readSentBy } from '../sentBy.js';
+import { isUnattended } from '../../../shared/config/sentBy.js';
 
 /**
  * Every registered ACP provider, in ACP_SESSION_TYPES order.
@@ -120,6 +121,12 @@ function uhLog(tag, msg, data = {}) {
   console.log(`[UH ${ts}] [${tag}]${msg ? ' ' + msg : ''}${extra}`);
 }
 
+/** This server's own project of this key, from the store, or null. */
+function ownProject(project_id) {
+  const own = `${serverIdentity().server_id}:`;
+  return (typeof project_id === 'string' && project_id.startsWith(own) && projectStore[project_id.slice(own.length)]) || null;
+}
+
 /**
  * A project's folder, agent and launch settings, from the project store BY ID.
  *
@@ -137,10 +144,7 @@ function uhLog(tag, msg, data = {}) {
  * @returns {{ok: true, working_dir: string, acpType: string, launch: Object} | {ok: false, error: string}}
  */
 function resolveAcpProject(project_id, providers) {
-  const own = `${serverIdentity().server_id}:`;
-  const cfg = typeof project_id === 'string' && project_id.startsWith(own)
-    ? projectStore[project_id.slice(own.length)]
-    : null;
+  const cfg = ownProject(project_id);
   if (!cfg || !cfg.working_dir) return { ok: false, error: `Unknown project: ${project_id}` };
   if (cfg.launch_error) return { ok: false, error: `Project "${project_id}" will not start: ${cfg.launch_error}` };
   const acpType = cfg.session_type || 'claude';
@@ -743,7 +747,10 @@ export function attachUnifiedHandlers(io, providers = {}) {
       // The sender's own id for this prompt, carried back on it (a short string
       // or nothing - it is only ever compared, never shown).
       const ownId = typeof clientMessageId === 'string' && clientMessageId.length <= 100 ? clientMessageId : null;
-      const sender = readSentBy(sentBy);
+      let sender = readSentBy(sentBy);
+      // Who it is to, by the project's name: said in its row and to its agent (#148).
+      const to = isUnattended(sender) && ownProject(provider.sessions?.get?.(target)?.project_id)?.name;
+      if (to) sender = { ...sender, to };
       provider.sendPrompt(target, prompt, { client_message_id: ownId, ...(sender ? { sent_by: sender } : {}) }).then(
         (result) => uhLog('RCV', 'send-message turn over', { session_id: target, stop_reason: result?.stop_reason }),
         (err) => uhLog('RCV', 'send-message turn FAILED', { session_id: target, error: err.message })

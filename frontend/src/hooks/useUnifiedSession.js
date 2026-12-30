@@ -1506,6 +1506,7 @@ export function useUnifiedSession({
     streamingContent,
     streamingType,
     streamingUnattended: isUnattended(streamingTypeRef.current?.turn_sent_by),
+    streamingTurnSentBy: streamingTypeRef.current?.turn_sent_by || null,   // whose exchange it is inside (#148)
     takeTurnToTell,
     // Context use for the status bar: the last known value, kept after a
     // turn ends (it is still the context the next turn starts from).

@@ -1,4 +1,5 @@
 import { isSubagentStart } from '@shared/utils/rowKinds.js'
+import { isExchangeRow } from '@shared/config/sentBy.js'
 import { tokens } from '@fluentui/react-components'
 
 /**
@@ -112,6 +113,7 @@ const isSubagentDisplay = (message) =>
 // Wrapper (border/background) key: user/thinking win over the SUBAGENT
 // override — same precedence as the original branch chain
 const wrapperKey = (message) => {
+  if (isExchangeRow(message)) return 'DEFAULT'   // not the person's own (#148)
   if (message.type === 'user' || message.type === 'thinking') return message.type
   if (isSubagentDisplay(message)) return 'SUBAGENT'
   return message.type
@@ -141,13 +143,16 @@ export const getOptionBorderStyle = (message, isCopied) => {
 }
 
 // Helper: Get content div style
-export const getContentStyle = (message) => ({
-  whiteSpace: 'pre-wrap',
-  fontFamily: MONOSPACE_TYPES.has(message.type) ? 'monospace' : 'inherit',
-  fontSize: tokens.fontSizeBase300,
-  lineHeight: '1.5',
-  padding: tokens.spacingVerticalXS,
-  background: pick(message.type, 'contentBackground'),
-  borderRadius: tokens.borderRadiusMedium,
-  color: pick(message.type, 'contentColor')
-})
+export const getContentStyle = (message) => {
+  const key = isExchangeRow(message) ? 'DEFAULT' : message.type
+  return {
+    whiteSpace: 'pre-wrap',
+    fontFamily: MONOSPACE_TYPES.has(message.type) ? 'monospace' : 'inherit',
+    fontSize: tokens.fontSizeBase300,
+    lineHeight: '1.5',
+    padding: tokens.spacingVerticalXS,
+    background: pick(key, 'contentBackground'),
+    borderRadius: tokens.borderRadiusMedium,
+    color: pick(key, 'contentColor')
+  }
+}

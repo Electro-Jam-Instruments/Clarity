@@ -27,6 +27,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { isInsideFolder } from './insideFolder.js';
+import { wordsForAgent } from '../../shared/config/sentBy.js';
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;   // a file an agent names; a sent one is bounded by the socket
 const MAX_FILES = 10;                      // pictures one reply can name
@@ -117,7 +118,7 @@ const recordFile = ({ project_id: key, conversation_id: conversation }) =>
 // Agents replay the spaces between a message's pieces in their own ways.
 const USER = 'user_text', REPLY = 'assistant_text';
 const bare = (text) => String(text || '').replace(/\s+/g, '');
-const keyOf = (m) => (m.secondary_type === USER || m.secondary_type === REPLY ? `${m.secondary_type}:${bare(m.text_content)}` : null);
+const keyOf = (m) => (m.secondary_type === USER || m.secondary_type === REPLY ? `${m.secondary_type}:${bare(wordsForAgent(m))}` : null);
 const NO_WORDS = `${USER}:`;
 
 /**
@@ -186,8 +187,8 @@ export function restorePictures(history, where) {
         message.images = message.images.map(p => withWords(p, where.project_id));
         const i = findNth(list, key, nth);
         if (i >= 0) {
-            const { images, content, text_content } = message;
-            list[i] = { ...list[i], images, ...(message.secondary_type === USER ? { content, text_content } : {}) };
+            const { images, content, text_content, sent_by } = message;
+            list[i] = { ...list[i], images, ...(message.secondary_type === USER ? { content, text_content, ...(sent_by ? { sent_by } : {}) } : {}) };
         } else if (key === NO_WORDS) putBack(list, line);
     }
     return list;

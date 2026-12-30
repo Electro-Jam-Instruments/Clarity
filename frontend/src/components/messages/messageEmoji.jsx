@@ -2,9 +2,10 @@ import {
   Wrench16Regular, Person20Regular, Lightbulb20Regular, Wrench20Regular, Checkmark20Regular,
   HourglassHalf20Regular, Info20Regular, ErrorCircle20Regular, Bot20Regular, FlagCheckered20Regular,
   CheckmarkCircle20Regular, FolderSearch20Regular, TaskListLtr20Regular, Target20Regular,
-  GlobeSearch20Regular, Accessibility20Regular, Bug20Regular, BotSparkle20Regular
+  GlobeSearch20Regular, Accessibility20Regular, Bug20Regular, BotSparkle20Regular, ArrowSwap20Regular
 } from '@fluentui/react-icons'
 import { isSubagentStart } from '@shared/utils/rowKinds.js'
+import { isExchangeRow } from '@shared/config/sentBy.js'
 
 /**
  * ONE home for message → emoji resolution.
@@ -39,6 +40,7 @@ export const getSubagentEmoji = (message) => {
 
 // Helper: Get emoji for message type
 export const getMessageEmoji = (message, { asString = false } = {}) => {
+  if (isExchangeRow(message)) return ''   // its words say it all: "A2A, ..." (#148)
   if (message.type === 'user') return '👤'
   if (message.type === 'thinking') return '💭'
   if (message.type === 'tool_call' && !['Task', 'Agent'].includes(message.metadata?.tool_name)) return '🔧'
@@ -94,6 +96,7 @@ const iconStyle = { fontSize: '1.25em', flexShrink: 0 }
 
 /** The line icon for a message (or a progress group's done mark), as React. */
 export const getMessageIcon = (message, { done = false } = {}) => {
+  if (isExchangeRow(message)) return <ArrowSwap20Regular aria-hidden="true" style={iconStyle} />
   const emoji = done ? '✅' : getMessageEmoji(message, { asString: true })
   let Icon = ICON_BY_EMOJI[emoji]
   if (!Icon) {

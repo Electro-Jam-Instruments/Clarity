@@ -472,6 +472,17 @@ describe('unified-handlers', () => {
       expect(ack.mock.calls).toEqual([[{ ok: true }], [{ ok: true }]]);
     });
 
+    it('says who an agent\'s message is to, by the project\'s name, and never takes that from the program (#148)', async () => {
+      const socket = ns.simulateConnection();
+      const FROM = { kind: 'agent', name: 'night-runner', to: 'budget-tracker' };
+      projectStore.p1 = { project_id: 'p1', name: 'recipe-book', working_dir: '/project', session_type: 'copilot' };
+      provider.sessions.set('s1', { id: 's1', project_id: P1 });
+      await socket.trigger('unified:send-message', { session_id: 's1', prompt: 'Hi', sent_by: FROM }, jest.fn());
+      await socket.trigger('unified:send-message', { session_id: 's1', prompt: 'Hi', sent_by: { ...FROM, kind: 'person' } }, jest.fn());
+      expect(provider.sendPrompt).toHaveBeenNthCalledWith(1, 's1', 'Hi', { client_message_id: null, sent_by: { kind: 'agent', name: 'night-runner', to: 'recipe-book' } });
+      expect(provider.sendPrompt).toHaveBeenNthCalledWith(2, 's1', 'Hi', { client_message_id: null, sent_by: { kind: 'person', name: 'night-runner' } });
+    });
+
     it('passes the sender\'s client_message_id on, and nothing that is not a short string', async () => {
       const socket = ns.simulateConnection();
       await socket.trigger('unified:send-message', { session_id: 's1', prompt: 'Hi', client_message_id: 'c-1' }, jest.fn());

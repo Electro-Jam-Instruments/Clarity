@@ -103,6 +103,7 @@ export function SessionUI({
   streamingMessageId = null,
   streamingContent = '',
   streamingType = null,
+  streamingTurnSentBy = null,
   // The status bar: context use { used, size, at } - last known, kept
   // after a turn ends; null when the agent has not reported any - and the
   // view's lifecycle state (Claude sessionStatus / ACP sessionState).
@@ -330,6 +331,7 @@ export function SessionUI({
             streamingMessageId={streamingMessageId}
             streamingContent={streamingContent}
             streamingType={streamingType}
+            streamingTurnSentBy={streamingTurnSentBy}
             onExitBottom={() => promptRef.current?.focus()}
             emptyText={loading ? LOAD_WORDS.list : undefined}
             scrollToTop={shouldScrollToTop}

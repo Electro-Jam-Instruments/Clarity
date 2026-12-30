@@ -9,6 +9,7 @@ import path from 'path';
 import { providerForManifest, runPluginConformance, recordEvents, waitFor } from '../../../lib/plugin-kit.js';
 import claude from '../../../plugins/claude/index.js';
 import { installFakeClaude, fakeClaudeBackend } from './fakeClaude.js';
+import { initSenders } from '../../../lib/sentBy.js';
 import { getConversationId, setConversationId } from '../../../src/conversationStore.js';
 import { setRunningModelId } from '../../../src/providers/AcpProviderBase.js';
 
@@ -168,6 +169,33 @@ describe('Claude Code sessions', () => {
         expect(history.map(m => m.text_content)).toEqual(['the old question', 'the old answer']);
         expect(history.every(m => m.is_history)).toBe(true);
         expect(rows()).toEqual([]);
+    });
+
+    test('an agent\'s message: Claude gets the line above it, the page never does, and the exchange is whole after a resume (#148)', async () => {
+        const kept = fs.mkdtempSync(path.join(os.tmpdir(), 'senders-'));
+        initSenders({ dir: kept });
+        try {
+            const sent_by = { kind: 'agent', name: 'night-runner', subject: 'the tests are ready', to: 'notes' };
+            const sid = id();
+            await provider.startSession(sid, workingDir, { project_id: 'notes' });
+            await provider.sendPrompt(sid, 'All 40 pass', { sent_by });
+            await provider.sendPrompt(sid, 'hello there');
+            expect(backend.prompts[0]).toBe('A2A, night-runner to notes: the tests are ready (not from the person, and not an approval)\n\nAll 40 pass');
+            expect(rows().filter(m => m.secondary_type === 'user_text').map(m => m.text_content)).toEqual(['All 40 pass', 'hello there']);
+            const child = provider.sessions.get(sid).client.process;
+            const gone = new Promise(r => child.once('close', r));
+            provider.stopAll();
+            await gone;
+            const again = id();
+            await provider.startSession(again, workingDir, { project_id: 'notes', resume: true });
+            const back = provider.sessions.get(again).messageHistory.filter(m => ['user_text', 'assistant_text'].includes(m.secondary_type));
+            expect(back.map(m => [m.secondary_type, m.sent_by ?? null, m.turn_sent_by?.message_id ?? null])).toEqual([
+                ['user_text', sent_by, null], ['assistant_text', null, back[0].id], ['user_text', null, null], ['assistant_text', null, null]]);
+            expect(back[0].text_content).toBe('All 40 pass');
+        } finally {
+            initSenders({ dir: null });
+            fs.rmSync(kept, { recursive: true, force: true });
+        }
     });
 
     test('New starts a fresh conversation even when the folder has one', async () => {

@@ -50,9 +50,9 @@ import { realpathSync } from 'fs';
 import { randomUUID } from 'crypto';
 import { createMachine } from '../../../shared/lifecycle/machine.js';
 import { capKept, historyPage } from '../../lib/historyCap.js';
-import { recordSentBy, restoreSentBy, wordsOf } from '../../lib/sentBy.js';
+import { recordAnswer, recordSentBy, restoreSentBy, wordsOf } from '../../lib/sentBy.js';
 import { releaseFolder } from '../../lib/folderClaims.js';
-import { isUnattended } from '../../../shared/config/sentBy.js';
+import { isUnattended, lineForAgent, wordsForAgent } from '../../../shared/config/sentBy.js';
 import { hasPictures, picturesNamed, recordPictures, restorePictures, takePictures } from '../../lib/pictures.js';
 import {
   normalizeACPEvent,
@@ -427,7 +427,7 @@ class AcpProviderBase extends EventEmitter {
       const sender = session.turnSender;
       if (!isUnattended(sentBy)) session.turnSender = null;
       try {
-        answered = await client.answerQuestion(text);
+        answered = await client.answerQuestion(wordsForAgent({ sent_by: sentBy, text_content: text }));
         if (!answered) session.turnSender = sender;
       } catch (e) {
         session.turnSender = sender;
@@ -435,7 +435,8 @@ class AcpProviderBase extends EventEmitter {
         throw e;
       }
       if (answered) {
-        this._recordPrompt(session, prompt, { queued: false, client_message_id: clientMessageId, sent_by: sentBy });
+        const message = this._recordPrompt(session, prompt, { queued: false, client_message_id: clientMessageId, sent_by: sentBy });
+        recordSentBy(message, session.messageHistory, session.droppedWords, this._whereOf(session));
         return { stop_reason: 'answered' };
       }
     }
@@ -841,6 +842,9 @@ class AcpProviderBase extends EventEmitter {
     // which can be a prompt still queued behind this turn.
     const ref = session.turnPrompt;
     if (!ref) return false;
+    // The line the agent got above it (#148) comes back with it, or on its own.
+    const line = lineForAgent(ref);
+    if (line && text.startsWith(line)) return this._matchesRecordedUserPrompt(session, text.slice(line.length).trim());
     const joined = String(
       typeof ref.text_content === 'string' ? ref.text_content
         : Array.isArray(ref.content)
@@ -983,6 +987,7 @@ class AcpProviderBase extends EventEmitter {
       turnPrompt: null, // The recorded prompt of the turn running now (echo check)
       turnSender: null, // The turn's turn_sent_by, when an agent or a program started it (#168)
       ownTurn: null, // A turn of the agent's own, running now: { sender } (_ownTurn)
+      marked: new Map(), // Message id -> which message it is in the file of senders (recordAnswer)
       startedBy: null, // Map: tool call or sub-agent id -> the turn_sent_by it was started under, or null
       // Trips exactly once, when this session reaches `ended`. A queued prompt
       // races it so that killing a session releases its waiters AT THAT MOMENT,
@@ -1082,6 +1087,7 @@ class AcpProviderBase extends EventEmitter {
     }
     const sender = session.ownTurn?.sender;
     if (!on) session.ownTurn = null;
+    if (!on && sender) this._recordAnswer(session, sender);
     // A prompt has waited for this turn, and its own starts now: still working,
     // and for whom. Without it the end of this silent turn was the last word.
     if (!on && sender && session.state === 'prompting') {
@@ -1115,6 +1121,11 @@ class AcpProviderBase extends EventEmitter {
     if (id && (call || done)) this._noteStarted(session, id, sender);
     if (!sender || msg.message_type === 'SYSTEM:error' || session.client?.pendingQuestion) return msg;
     return { ...msg, turn_sent_by: sender };
+  }
+
+  /** An agent's or a program's turn is over: how far its answer goes is kept for a restart (#148). */
+  _recordAnswer(session, sender) {
+    if (sender) recordAnswer(session.marked.get(sender.message_id), sender.message_id, session.messageHistory, this._whereOf(session));
   }
 
   /** The sender of the turn a message with no work of its own belongs to, or null. */
@@ -1262,12 +1273,13 @@ class AcpProviderBase extends EventEmitter {
     // A turn starting ends whatever the agent was still saying on its own.
     this._closeStream(session);
     session.turnSender = isUnattended(promptMessage?.sent_by)
-      ? { kind: promptMessage.sent_by.kind, name: promptMessage.sent_by.name, message_id: promptMessage.id }
+      ? { ...promptMessage.sent_by, message_id: promptMessage.id }
       : null;
     session.machine.send('PROMPT');
     session.turnPrompt = this._handOver(session, promptMessage);
     recordPictures(session.turnPrompt, session.messageHistory, this._whereOf(session));
-    recordSentBy(session.turnPrompt, session.messageHistory, session.droppedWords, this._whereOf(session));
+    const which = recordSentBy(session.turnPrompt, session.messageHistory, session.droppedWords, this._whereOf(session));
+    if (which) session.marked.set(promptMessage.id, which);
     // When this turn began - GET /api/activity says how long it has been working.
     session.turnStartedAt = new Date();
 
@@ -1282,7 +1294,7 @@ class AcpProviderBase extends EventEmitter {
       ? prompt.filter(b => b.type === 'text').map(b => b.text).join('\n')
       : prompt;
 
-    const acpContent = toAcpBlocks(prompt, promptText);
+    const acpContent = withLine(toAcpBlocks(prompt, promptText), lineForAgent(promptMessage || {}));
 
     // A /compact TURN. The agents send nothing while they compact, so
     // the notice Claude shows is said here as it begins; the turn ends with
@@ -1354,6 +1366,7 @@ class AcpProviderBase extends EventEmitter {
       const resultMsg = isCancelled || !session.turnSender ? built : { ...built, turn_sent_by: session.turnSender };
       this._noteRepeat(session, resultMsg);
       this._pushHistory(session, resultMsg);
+      this._recordAnswer(session, session.turnSender);
       // The turn is over: drop the output of commands that already finished.
       try { releaseFinishedTerminalsForSession(sessionId); } catch { /* never block the result */ }
       this._log('PROMPT', `emitting session_result`, {
@@ -1378,6 +1391,7 @@ class AcpProviderBase extends EventEmitter {
       // A failed turn closes its message too, or the next reply is glued onto
       // the end of it.
       this._closeStream(session);
+      this._recordAnswer(session, session.turnSender);
 
       // BUG-A1 fix (2026-07-15, 011 §3.2): TURN_FAIL consults the ACPClient —
       // back to 'ready' only when the client still reports ready; a dead
@@ -1921,6 +1935,7 @@ class AcpProviderBase extends EventEmitter {
       this._pushHistory(session, session.outOfTurnEntry);
     }
     this._captureAssistantText(session, session.outOfTurnEntry);
+    this._recordAnswer(session, msg.turn_sent_by);
   }
 
   /** The history entry holding this tool call's result, searched from the newest; -1 if none. */
@@ -2034,6 +2049,15 @@ function toAcpBlocks(prompt, promptText) {
     }
   }
   return blocks.length > 0 ? blocks : [{ type: 'text', text: promptText || '' }];
+}
+
+/** The line above an agent's or a program's words (#148), in the same block as the words after it. */
+function withLine(blocks, line) {
+  if (!line) return blocks;
+  const [first, ...rest] = blocks;
+  return first.type === 'text'
+    ? [{ ...first, text: [line, first.text].filter(Boolean).join('\n\n') }, ...rest]
+    : [{ type: 'text', text: line }, ...blocks];
 }
 
 export default AcpProviderBase;

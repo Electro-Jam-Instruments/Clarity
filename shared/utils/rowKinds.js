@@ -13,9 +13,11 @@
 //   subagent_child  a sub-agent's own message: inside its launch's row
 //   todo            only the session's own newest todo list is a row
 //   none            never a row (tool output, noise progress, hidden types, a
-//                   turn's end that only repeats its reply)
+//                   turn's end that only repeats its reply, what is inside an
+//                   exchange between agents: its message is the row, #148)
 
 import { getMessageTypeConfig } from '../config/messageTypeConfig.js'
+import { isInExchange } from '../config/sentBy.js'
 
 // A sub-agent's launch (the row its own messages belong to). Agent is the 2026 name of Task.
 export const isSubagentStart = (message) =>
@@ -97,7 +99,7 @@ export function isShownKind(message, show = {}) {
 
 /** The kind of row a message makes (the keys above). */
 export function rowKind(message) {
-  const n = isNoiseProgress(message) ? null : needs(message)
+  const n = isNoiseProgress(message) || isInExchange(message) ? null : needs(message)
   if (!n) return 'none'
   if (isSubagentChild(message)) return 'subagent_child'
   if (isTodo(message)) return 'todo'

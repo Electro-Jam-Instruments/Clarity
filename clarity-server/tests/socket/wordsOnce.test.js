@@ -102,7 +102,7 @@ describe('wordsOnce', () => {
     // A kind that folds and starts to take its name from text_content must be on the list.
     it.each(Object.entries(MESSAGE_TYPE_CONFIG).filter(([, c]) => c.visual.expandable && c.getShortSummary).map(([key]) => key))('a folded %s has the same name', (key) => {
         const [primary_category, secondary_type] = key.split(':');
-        const message = { primary_category, secondary_type, content: REPLY, text_content: REPLY, metadata: {} };
+        const message = { primary_category, secondary_type, content: REPLY, text_content: REPLY, metadata: {}, sent_by: { kind: 'agent', name: 'night-runner' } };
         const name = MESSAGE_TYPE_CONFIG[key].getShortSummary;
         expect(name(wordsOnce(message), '')).toBe(name(message, ''));
     });
