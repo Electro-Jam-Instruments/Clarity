@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **You no longer hear a line each time a program or an agent acts on a session,** such as "home-server: night-runner typed into recipe-book." To hear them, turn on "Say when a program or agent acts on a session" in Settings, Accessibility. A project deleted with its folder, and changes to who can use a server, are always said. (Issue #181.)
 
 ### Fixed
+- **An archived project is said by its name.** When a program archived a project, its internal id was said in place of its name. If a project has no name, you hear "a project". (Issue #132.)
 - **The token count includes a Codex session whose project folder was moved.** Its main session was left out. (Issue #180.)
 - **The session list stays still while Clarity reconnects.** When a connection dropped and came back, running sessions moved down to their server and up again, one by one, and a screen reader lost its place. Each row now stays where it was until its server has answered. A reply cut off by the drop no longer counts as a new one. (Issue #170.)
 

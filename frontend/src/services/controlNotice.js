@@ -54,7 +54,7 @@ export function describeControlNotice(serverName, notice = {}) {
   const verb = VERBS[notice.action] || `did ${notice.action || 'something'} to`
   const target = SERVER_ACTIONS.has(notice.action)
     ? 'this server'
-    : (notice.project_name || notice.project_id || 'a session')
+    : (notice.project_name || (!notice.project_id ? 'a session' : 'a project'))   // an id is never said
   const key = notice.key_name ? `, with key ${notice.key_name}` : ''
   return `${serverName}: ${who} ${verb} ${target}${key}.`
 }

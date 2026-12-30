@@ -1459,7 +1459,8 @@ router.post('/api/projects/:project_id/archive', async (req, res) => {
     // Only its own: another project may share the folder.
     const stopped = sessionStopper?.({ project_id: projectId }) ?? 0;
     loadProjectsFromConfig();
-    recordControl('project-archive', callerFromRequest(req), { project_id: projectId });
+    // Recorded with the name it had (it is off the list now).
+    recordControl('project-archive', callerFromRequest(req), { project_id: projectId, project_name: project.name });
     console.log(`[PROJECTS] Archived "${project.name}" (${projectId})${stopped ? `, its session stopped` : ''}`);
     res.json({ success: true, project_id: projectId });
   } catch (error) {

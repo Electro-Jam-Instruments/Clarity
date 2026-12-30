@@ -1024,6 +1024,14 @@
       "approved_by": "Brett",
       "date": "2026-12-30",
       "note": "2026-12-29: \"yes\", to \"May I build, test and merge these nine pieces?\", with pinning named as written on its issue: these words and this menu (#169)"
+    },
+    {
+      "id": "32c7f3ee13eb",
+      "file": "frontend/src/services/controlNotice.js",
+      "summary": "the wording: frontend/src/services/controlNotice.js line 57: now \": (notice.project_name || (!notice.project_id ? 'a session' : 'a project'))\" and 2 more lines, was \": (notice.project_name || notice.project_id || 'a session')\"",
+      "approved_by": "Brett",
+      "date": "2026-12-30",
+      "note": "2026-12-29: \"yes\", to \"May I build, test and merge these nine pieces?\". The page said of this one: only the name changes, and with no name it says \"a project\" (#132). The same words for a session with no known name are a small choice that follows from it (#190)."
     }
   ]
 }

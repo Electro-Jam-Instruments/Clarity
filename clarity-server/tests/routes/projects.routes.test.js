@@ -1211,6 +1211,31 @@ describe('project changes are recorded with who made them', () => {
   });
 });
 
+// A project leaves the list before its notice is made, so its name is taken
+// first (issue #132: an archive was said as the project's internal id).
+describe('a project that leaves the list is still named', () => {
+  test.each([
+    ['project-archive', 'POST', '/api/projects/recipe-site/archive'],
+    ['project-remove', 'DELETE', '/api/projects/recipe-site'],
+    ['project-delete', 'DELETE', '/api/projects/recipe-site?deleteFiles=true']
+  ])('%s: the notice and the control log carry its name', async (action, method, route) => {
+    const { initControlLog, __resetControlLogForTests } = await import('../../lib/controlLog.js');
+    const file = path.join(parentDir, `control-${action}.jsonl`);
+    const told = [];
+    initControlLog({ file, broadcast: (event, data) => told.push(data), project_name: (id) => projectStore[id]?.name || null });
+    try {
+      makeProjectDir('recipe-site');
+      writeProjectsJson([{ project_id: 'recipe-site', name: 'Recipe Site', relative_path: 'recipe-site' }]);
+      loadProjectsFromConfig();
+      expect((await api(method, route)).status).toBe(200);
+      expect(told).toEqual([expect.objectContaining({ action, project_name: 'Recipe Site' })]);
+      expect(JSON.parse(fs.readFileSync(file, 'utf8').trim())).toMatchObject({ action, project_name: 'Recipe Site' });
+    } finally {
+      __resetControlLogForTests();
+    }
+  });
+});
+
 // ---------- AGENT GROUPS (Brett, 2026-11-01; docs/research/024) ----------
 describe('PUT /api/projects/:id/group', () => {
   const setup = () => {

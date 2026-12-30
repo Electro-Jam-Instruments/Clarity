@@ -11148,6 +11148,8 @@ async function pictureWordsRealCheck() {
  * turn; archive it through the API - its row leaves the rail, by itself;
  * restore it - the row comes back, by itself; a message is answered and the
  * server says the conversation came back (resumed).
+ * With "Say when a program or agent acts on a session" on, the page names the
+ * project archived, and one removed and one deleted the same way (#132).
  */
 async function archiveCheck() {
   const PROJECT = ensureAcpProject()
@@ -11157,8 +11159,18 @@ async function archiveCheck() {
   const { ok } = await startStack({ env: { FAKE_ACP_SCRIPT: scriptFile } })
   if (!ok) throw new Error('stack did not come up')
   const page = await startEdge()
+  await page.send('Page.enable')
+  await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('clarity_accessibility', JSON.stringify({ program_actions: true }))` })
   const a = await acpViewer(page, 'A')
-  const api = (method, route) => fetch(`http://127.0.0.1:3002${route}`, { method }).then(async r => ({ status: r.status, body: await r.json().catch(() => null) }))
+  const api = (method, route, body) => fetch(`http://127.0.0.1:3002${route}`, { method, ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) })
+    .then(async r => ({ status: r.status, body: await r.json().catch(() => null) }))
+  // Whether the page has said that a program did this to the project of this name.
+  const named = async (words) => {
+    const line = `something other than the app ${words}.`
+    let heard = false
+    await until(async () => (heard = (await a.said()).some(s => s.endsWith(line))), 15000, `"${line}"`).catch(e => say('  ' + e.message))
+    return heard
+  }
   const rowThere = () => page.evaluate(`!![...document.querySelectorAll('[role=treeitem]')].find(e => /ACP Lab/.test(e.getAttribute('aria-label') || ''))`)
 
   const first = await acpTurn(a, [a], ...ACP_TURNS[0])
@@ -11175,12 +11187,30 @@ async function archiveCheck() {
   const second = await acpTurn(a, [a], ...ACP_TURNS[0])
   const after = ((await api('GET', '/api/projects')).body?.projects || []).find(p => p.project_id === PROJECT) || {}
   say(`  restored: ${restored.status}; row back: ${rowBack}; answered: ${second.pages.A.reached}; session ${JSON.stringify(after.session)}`)
+
+  const archiveNamed = await named('archived ACP Lab')
+  // Removed keeps the folder; it is cleared here so the same project can be made again.
+  const goneFolder = path.join(ROOT, 'gone-lab')
+  fs.rmSync(goneFolder, { recursive: true, force: true })
+  const goneMade = async () => (await api('POST', '/api/projects', { name: 'Gone Lab', directory: 'gone-lab' })).body?.project?.project_id
+  const toRemove = await goneMade()
+  const removed = await api('DELETE', `/api/projects/${toRemove}`)
+  const removeNamed = await named('removed Gone Lab')
+  fs.rmSync(goneFolder, { recursive: true, force: true })
+  const toDelete = await goneMade()
+  const deleted = await api('DELETE', `/api/projects/${toDelete}?deleteFiles=true`)
+  const deleteNamed = await named('deleted with its folder Gone Lab')
+  const notices = (await a.said()).filter(s => s.includes('something other than the app'))
+  say(`  removed: ${removed.status}; deleted: ${deleted.status}; said: ${JSON.stringify(notices)}`)
   page.close()
   const checks = {
     firstTurnAnswered: !!first.pages.A.reached,
     archivedOffTheList: archived.status === 200 && rowGone && (found.body?.projects || []).some(p => p.project_id === PROJECT),
     restoredOnTheList: restored.status === 200 && rowBack,
-    rememberedAfterRestore: !!second.pages.A.reached && after.session?.memory === 'resumed' && after.session?.conversation_id === 'conv-archive'
+    rememberedAfterRestore: !!second.pages.A.reached && after.session?.memory === 'resumed' && after.session?.conversation_id === 'conv-archive',
+    archiveSaidByName: archiveNamed,
+    removeSaidByName: removed.status === 200 && removeNamed,
+    deleteSaidByName: deleted.status === 200 && deleteNamed
   }
   say(`  ${JSON.stringify(checks)}`)
   say('ARCHIVE RESULT: ' + (Object.values(checks).every(Boolean) ? 'PASS' : 'FAIL'))

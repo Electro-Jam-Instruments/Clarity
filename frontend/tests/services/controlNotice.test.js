@@ -23,7 +23,7 @@ describe('describeControlNotice', () => {
 
   it('names no key when none was used (an unlocked server)', () => {
     expect(describeControlNotice('Server-A', { action: 'unified:send-message', project_id: 'srv:recipebook' }))
-      .toBe('Server-A: something other than the app typed into srv:recipebook.')
+      .toBe('Server-A: something other than the app typed into a project.')
   })
 
   it('a server-wide action names the server, not a session', () => {
@@ -98,5 +98,11 @@ describe('project actions are said by name', () => {
     ['project-delete', 'Server-C: something other than the app deleted with its folder no-prior-memory, with key fleet.']
   ])('%s', (action, said) => {
     expect(describeControlNotice('Server-C', { action, project_name: 'no-prior-memory', key_name: 'fleet' })).toBe(said)
+  })
+
+  it.each(['project-archive', 'project-remove', 'project-delete'])('%s with no name says "a project", never its id', (action) => {
+    const said = describeControlNotice('Server-C', { action, project_id: 'recipe-site', project_name: null })
+    expect(said).toMatch(/ a project\.$/)
+    expect(said).not.toContain('recipe-site')
   })
 })
