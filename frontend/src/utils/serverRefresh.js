@@ -36,3 +36,15 @@ export function serversNeedingRefetch(previous, current, projects) {
   }
   return urls
 }
+
+/**
+ * The servers a project can be made on: in use and connected. While its list is
+ * asked for again a connected server's status says "connecting" for a moment;
+ * its socket (isConnected) says that it is there all the same.
+ */
+export function serversForNewProject(servers, serverStatus, isConnected) {
+  return (servers || [])
+    .filter(srv => srv.enabled !== false)
+    .filter(srv => { const st = serverStatus[srv.url]?.status; return st === 'connected' || (st === 'connecting' && isConnected(srv.url)) })
+    .map(srv => ({ url: srv.url, name: serverStatus[srv.url]?.server_name || srv.name || srv.url }))
+}

@@ -42,7 +42,8 @@ import { stopWords, reconnectWords } from '../utils/sessionMenuWords.js'
 import { createGlobalEscapeHandler } from '../utils/escapeOwnership.js'
 import { returnFocusAfterMenu } from '../hooks/useMenuFocusOnOpen.js'
 import { loadModelCatalog, getModelShortName } from '../services/modelCatalog.js'
-import { serversNeedingRefetch } from '../utils/serverRefresh.js'
+import { serversForNewProject, serversNeedingRefetch } from '../utils/serverRefresh.js'
+import { isServerConnected } from '../services/socketConnection.js'
 import { loadAgents, saveProjectSettings, saveProjectGroup } from '../services/agents.js'
 import { removeServer as removeFleetServer, removalPreview } from '../services/fleet.js'
 import { RemoveMemberDialog, ForgetDialog } from './Settings/RemoveServerDialogs.jsx'
@@ -545,9 +546,7 @@ export const AppWithSidebar = () => {
   const movedRowRef = useRef(null)   // { key, from, to }: a row moved by To group or Remove from group (setGroup)
 
   // The servers a project can be made on: connected and in use.
-  const addProjectServers = (servers || [])
-    .filter(srv => srv.enabled !== false && serverStatus[srv.url]?.status === 'connected')
-    .map(srv => ({ url: srv.url, name: serverStatus[srv.url]?.server_name || srv.name || srv.url }))
+  const addProjectServers = serversForNewProject(servers, serverStatus, isServerConnected)
 
   // "Add project": on the server of the session you are on; else the first one that is connected.
   // Cancelled, focus goes back to what opened it: returnFocus (a menu's row), else the focused element.

@@ -4,7 +4,7 @@
  * list is fetched again.
  */
 
-import { serversNeedingRefetch } from '../../src/utils/serverRefresh.js'
+import { serversForNewProject, serversNeedingRefetch } from '../../src/utils/serverRefresh.js'
 
 const A = 'http://workstation:3001'
 const B = 'http://office-server:3001'
@@ -66,5 +66,23 @@ describe('serversNeedingRefetch', () => {
   test('survives missing inputs', () => {
     expect(serversNeedingRefetch(undefined, undefined, undefined)).toEqual([])
     expect(serversNeedingRefetch(null, { [A]: { status: 'connected' } }, null)).toEqual([A])
+  })
+})
+
+// Seen live: Add project right after one was created said "No server is connected
+// to add a project to", while the list of the only server was being asked for again.
+describe('the servers a project can be made on', () => {
+  const servers = [{ url: 'http://home-server:3002', name: 'home-server' }, { url: 'http://laptop:3002', name: 'laptop' }]
+  const names = (status, connected = []) => serversForNewProject(servers, status, (url) => connected.includes(url)).map(s => s.name)
+
+  it('keeps a connected server while its list is asked for again', () => {
+    expect(names({ 'http://home-server:3002': { status: 'connecting' } }, ['http://home-server:3002'])).toEqual(['home-server'])
+  })
+  it('leaves out one that is only being tried, and one that needs a key', () => {
+    expect(names({ 'http://home-server:3002': { status: 'connecting' }, 'http://laptop:3002': { status: 'needs-key' } }, ['http://laptop:3002'])).toEqual([])
+  })
+  it('leaves out one that is switched off, and says each by its own name', () => {
+    const list = serversForNewProject([{ ...servers[0], enabled: false }, servers[1]], { 'http://home-server:3002': { status: 'connected' }, 'http://laptop:3002': { status: 'connected', server_name: 'workstation' } }, () => true)
+    expect(list).toEqual([{ url: 'http://laptop:3002', name: 'workstation' }])
   })
 })
