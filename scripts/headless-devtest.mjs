@@ -10963,6 +10963,8 @@ async function picturesCheck() {
   await press('Enter', 13, 0, '\r'); steps.push(await reach(/^img: Sales/))
   // A picture bigger than the window, to see that it shrinks to leave room for the line under it.
   await page.evaluate(`(async () => { const i = document.querySelector('[role=dialog] img'); i.src = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="4000" height="3000"/>'); await i.decode() })()`)
+  // Its full size: the dialog grows as it opens.
+  await page.evaluate(`Promise.all(document.querySelector('[role=dialog]').getAnimations({ subtree: true }).map(a => a.finished)).then(() => true)`)
   const box = await page.evaluate(`(() => { const d = document.querySelector('[role=dialog]'), [title, close] = [d.querySelector('h2'), [...d.querySelectorAll('button')].at(-1)].map(e => e.getBoundingClientRect()), img = d.querySelector('img').getBoundingClientRect(); return { oneLine: title.top < close.bottom && close.top < title.bottom, below: img.bottom <= Math.min(title.top, close.top), fits: close.bottom <= innerHeight && img.top >= 0 && d.scrollHeight <= d.clientHeight, share: Math.round(100 * img.height / innerHeight) } })()`)
   say(`  layout: ${JSON.stringify(box)}`)
   await press('Escape', 27); steps.push(await reach(/^button: Sales/))
