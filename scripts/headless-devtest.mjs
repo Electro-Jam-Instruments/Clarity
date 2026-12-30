@@ -2856,12 +2856,13 @@ async function focusedStaysCheck() {
         const lb = list.getBoundingClientRect(), rb = row && row.getBoundingClientRect()
         window.__rec.push({ t: Math.round(performance.now() - t0), id, top: rb ? Math.round(rb.top) : null,
           inView: !!rb && rb.top >= lb.top - 1 && rb.top < lb.bottom, rows: list.querySelectorAll('[role="option"]').length,
+          got: [...list.querySelectorAll('[role="option"]')].some(o => (o.innerText || '').includes('Another prompt ${i}')),
           last: ([...list.querySelectorAll('[role="option"]')].pop() || {}).innerText?.slice(0, 40) || '',
           overflow: list.scrollHeight - list.clientHeight, scrollTop: Math.round(list.scrollTop),
           focus: document.activeElement === list ? 'list' : (document.activeElement && document.activeElement.tagName) })
         if (performance.now() - t0 < 4000) requestAnimationFrame(tick)
       }
-      requestAnimationFrame(tick)
+      tick()   // the first record is from before the prompt is sent
     })()`)
     await sendInput(a, S, `Another prompt ${i}`)
     await sleep(4500)
@@ -2870,7 +2871,8 @@ async function focusedStaysCheck() {
     const steps = rec.filter((r, k) => k === 0 || r.id !== rec[k - 1].id || r.top !== rec[k - 1].top || r.rows !== rec[k - 1].rows || r.last !== rec[k - 1].last || r.focus !== rec[k - 1].focus)
     say(`  prompt ${i}: rows ${first.rows} -> ${rec[rec.length - 1].rows}; frames where the focused row moved or lost focus: ${moved.length} of ${rec.length}`)
     say(`    steps: ${JSON.stringify(steps.slice(0, 10))}`)
-    const arrived = rec.some(r => r.last !== first.last)
+    // By the prompt's own words: every reply is "ok", and one frame can bring both.
+    const arrived = !first.got && rec.some(r => r.got)
     if (!arrived) say('    the new output never reached the page')
     // The list must be long enough to scroll, or nothing could move anyway.
     if (first.overflow <= 0) say('    the list does not scroll: the check proves nothing')
@@ -7808,6 +7810,8 @@ async function c2cCheck() {
   const link = (pair.out.match(/(http:\/\/\S+#pair=\S+)/) || [])[1]
   const page = await startEdge()
   await page.send('Page.enable')
+  // What a program or agent does is said only when it is turned on (#181).
+  await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('clarity_accessibility', JSON.stringify({ program_actions: true }))` })
   await pairOnLinkPage(page, link)   // opening a link uses nothing: Pair does (5.5)
   let row = null
   for (let i = 0; i < 30 && !/, connected/.test(row || ''); i++) { await sleep(1000); row = await serverRowLabel(page, a.id) }
@@ -11379,6 +11383,8 @@ const CLAUDE_REPLY = 'The fake reply is here.'
  */
 async function fleetOfTwo({ auth, label, projects = null, warm = [[3002, 'crash-lab'], [3003, 'echo-b']], cliEnv = {}, envB = {} }) {
   const writeRoot = (root, list) => {
+    // A run that was killed leaves its claims on these scratch folders (#199).
+    fs.rmSync(path.join(root, '.clarity', 'sessions'), { recursive: true, force: true })
     for (const p of list) fs.mkdirSync(path.join(root, p.project_id), { recursive: true })
     fs.writeFileSync(path.join(root, 'projects.json'), JSON.stringify({ version: '1.0', projects: list }, null, 2))
   }
