@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **You no longer hear a line each time a program or an agent acts on a session,** such as "home-server: night-runner typed into recipe-book." To hear them, turn on "Say when a program or agent acts on a session" in Settings, Accessibility. A project deleted with its folder, and changes to who can use a server, are always said. (Issue #181.)
 
 ### Fixed
+- **Less to load on a page with many sessions.** Each finished reply was sent with its words twice. A program that listens for messages reads the words in `content`, as before. (Issues #130 and #72.)
 - **"Completed" always comes before "sent" when a message was queued.** Both come at the same moment, and "sent" was often said first. (Issue #131.)
 - **An archived project is said by its name.** When a program archived a project, its internal id was said in place of its name. If a project has no name, you hear "a project". (Issue #132.)
 - **The token count includes a Codex session whose project folder was moved.** Its main session was left out. (Issue #180.)

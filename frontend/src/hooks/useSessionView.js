@@ -416,8 +416,8 @@ export function useSessionView({
         isSynthetic: msg.isSynthetic,
         primary_category: msg.primary_category,
         secondary_type: msg.secondary_type,
-        textLength: (msg.text_content || '').length,
-        textPreview: (msg.text_content || '').substring(0, 100)
+        textLength: String(msg.text_content ?? msg.content ?? '').length,
+        textPreview: String(msg.text_content ?? msg.content ?? '').substring(0, 100)
       })
     }
 

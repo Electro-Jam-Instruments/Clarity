@@ -238,6 +238,7 @@ The session core emits these to the page. A plugin doesn't emit them itself. The
 - **session-started:** `{ session_id, project_id, working_dir, acp_session_id, available_commands, provider }`. `provider` is the plugin's id. With `model` and `model_refused` when `configure` reported a model.
 - **session-output:** `{ session_id, event }`, one normalized message. The `event` has `id`, `message_type`, `secondary_type`, `content`, `text_content`, `timestamp` and `metadata`.
   - `secondary_type` is `assistant_text`, `thinking`, `user_text`, `tool_call`, `tool_result`, a sub-agent type, `copilot_plan`, `system_notification`, `session_result` or `unknown_event`.
+  - `content` and `text_content` both hold the message's words. The page is sent `text_content` only when it differs from `content`, or when the message is `thinking`, `subagent_prompt`, `subagent_result`, `subagent_complete` or `system_quiet`.
   - `metadata.source` is the connector's `source`.
   - A streamed message ends with one message holding its whole text, with `metadata.is_final` true.
   - Each turn ends with a `session_result` message, whose `metadata.stop_reason` is the turn's stop reason.

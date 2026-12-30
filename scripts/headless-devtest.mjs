@@ -1507,7 +1507,7 @@ async function copilotResume() {
   const log = fs.readFileSync(path.join(LOGS, 'server.log'), 'utf-8')
   const nativeLoad = /resuming via ACP session\/load/.test(log)
   const injected = /injected resume context/.test(log)
-  const blobShown = msgs.some(m => /CONVERSATION HISTORY FROM PREVIOUS/i.test(String(m?.text_content || '')))
+  const blobShown = msgs.some(m => /CONVERSATION HISTORY FROM PREVIOUS/i.test(turnText(m)))
   say(`STEP 4 — server log: native session/load used: ${nativeLoad}; old history injection used: ${injected}`)
   say(`  any pasted-history block reached the conversation: ${blobShown}`)
 

@@ -1,3 +1,5 @@
+import { wordsOnce } from './wordsOnce.js';
+
 /**
  * tagHistory — THE one replay-tagging function (docs/research/011 inv5 / P6,
  * 2026-07-15; closes 009 M7).
@@ -21,8 +23,9 @@ export function tagHistory(events, extra = {}) {
 
 /**
  * A HISTORY PAGE AS A CLIENT IS SENT IT - every replay path's one shape:
- * the page's events tagged as history, with where it sits in the session's
- * history: start, older, older_counts, total (lib/historyCap.js historyPage).
+ * the page's events tagged as history, each with its words once (wordsOnce.js),
+ * with where it sits in the session's history: start, older, older_counts,
+ * total (lib/historyCap.js historyPage).
  * Every path that hands a client a session's history sends its newest page
  * this way (join-project, start-session, join-session and their /unified
  * counterparts), and older pages come by get-history.
@@ -30,7 +33,7 @@ export function tagHistory(events, extra = {}) {
  * @param {Object} [extra] - merged onto every event, as for tagHistory
  */
 export function pageAnswer(page, extra = {}) {
-    return { ...page, events: tagHistory(page.events, extra) };
+    return { ...page, events: tagHistory(page.events.map(wordsOnce), extra) };
 }
 
 export default { tagHistory, pageAnswer };

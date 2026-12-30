@@ -53,6 +53,7 @@ import { serverIdentity } from '../serverIdentity.js';
 import { safeOn } from './safeOn.js';
 import { addSessionLookup } from '../controlLog.js';
 import { pageAnswer } from './tagHistory.js';
+import { wordsOnce } from './wordsOnce.js';
 import { historyPage } from '../historyCap.js';
 import { logLevelAtLeast } from '../../src/logLevel.js';
 import { launchModel, modelsReady } from './launchModel.js';
@@ -370,7 +371,7 @@ function wireProviderEvents(provider, unifiedNs) {
     // WHOSE IT IS, ON EVERY MESSAGE (#104): one connection may follow many
     // sessions, and the agents' own events often carry no id at all.
     unifiedNs.to(`unified-${data.session_id}`).emit('unified:message', {
-      ...data.event,
+      ...wordsOnce(data.event),
       session_id: data.session_id,
       project_id: provider.sessions?.get?.(data.session_id)?.project_id ?? null
     });

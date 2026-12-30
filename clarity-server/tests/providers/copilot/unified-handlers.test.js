@@ -10,6 +10,7 @@ import { EventEmitter } from 'events';
 
 const { attachUnifiedHandlers } = await import('../../../lib/socket/unified-handlers.js');
 const { historyPage } = await import('../../../lib/historyCap.js');
+const { wordsOnce } = await import('../../../lib/socket/wordsOnce.js');
 const { readFileSync } = await import('fs');
 // 400 entries of a real Codex history (SongSketch, 2026-11-18), words replaced.
 const LONG = JSON.parse(readFileSync(new URL('../../fixtures/codex-long-history.json', import.meta.url), 'utf8')).events;
@@ -587,7 +588,7 @@ describe('unified-handlers', () => {
     it('a long session opens with its newest 50 and the total - not all 400', () => {
       const { joined } = open();
       expect(joined.buffered_events).toHaveLength(50);
-      expect(joined.buffered_events[49]).toEqual({ ...LONG[399], is_history: true });
+      expect(joined.buffered_events[49]).toEqual({ ...wordsOnce(LONG[399]), is_history: true });
       expect(joined).toMatchObject({ start: 350, older: 350, total: 400 });
       expect(Buffer.byteLength(JSON.stringify(joined))).toBeLessThan(100 * 1024);
     });
@@ -604,7 +605,7 @@ describe('unified-handlers', () => {
         got.unshift(...page.events);
         start = page.start;
       }
-      expect(got).toEqual(LONG.slice(0, 350).map(e => ({ ...e, is_history: true })));
+      expect(got).toEqual(LONG.slice(0, 350).map(e => ({ ...wordsOnce(e), is_history: true })));
     });
 
     it('refuses a socket that has not joined the session, and gives nothing', () => {
@@ -617,7 +618,7 @@ describe('unified-handlers', () => {
     // EVERY PATH THAT HANDS OVER A HISTORY sends its newest page the same way.
     const newestPage = (answer) => {
       expect(answer.buffered_events).toHaveLength(50);
-      expect(answer.buffered_events[49]).toEqual({ ...LONG[399], is_history: true });
+      expect(answer.buffered_events[49]).toEqual({ ...wordsOnce(LONG[399]), is_history: true });
       expect(answer).toMatchObject({ start: 350, older: 350, total: 400 });
       expect(Object.values(answer.older_counts).reduce((a, b) => a + b, 0)).toBe(350);
       expect(Buffer.byteLength(JSON.stringify(answer))).toBeLessThan(100 * 1024);
