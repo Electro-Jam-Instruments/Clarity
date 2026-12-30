@@ -14,9 +14,10 @@ const all = (on) => Object.fromEntries(NOTICES.map(n => [n.id, on]))
 
 afterEach(() => { localStorage.clear(); setAccessibilityPrefs(Object.fromEntries(NOTICES.map(n => [n.id, n.on]))) })
 
-it('"Still waiting" starts off; every other notice starts on', () => {
-  expect(isSaid('still_waiting')).toBe(false)
-  for (const n of NOTICES.filter(n => n.id !== 'still_waiting')) expect(isSaid(n.id)).toBe(true)
+it('"Still waiting" and what programs do start off; every other notice starts on', () => {
+  const off = ['still_waiting', 'program_actions']
+  for (const id of off) expect(isSaid(id)).toBe(false)
+  for (const n of NOTICES.filter(n => !off.includes(n.id))) expect(isSaid(n.id)).toBe(true)
 })
 
 it('a choice is kept for this browser', () => {

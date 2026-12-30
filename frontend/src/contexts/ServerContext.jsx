@@ -675,7 +675,7 @@ export function ServerProvider({ children }) {
   }, [setUpdating, updateServerStatus])
 
   // SOMETHING OTHER THAN THE APP acted on a session or a server (stage 1).
-  // Nothing is blocked yet; it is said, so nothing is silent.
+  // Nothing is blocked yet. Which ones are said: services/controlNotice.js.
   useEffect(() => {
     const speak = controlNoticeSpeaker((text) => announce(text, { assertive: true }))
     const onControl = (e) => {

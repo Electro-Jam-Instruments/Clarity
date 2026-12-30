@@ -4608,6 +4608,7 @@ async function settingsTabsCheck() {
   const { ok } = await startStack()
   const page = await startEdge()
   await page.send('Page.enable')
+  await recordSpeech(page)
   await page.send('Page.navigate', { url: 'http://localhost:5174/' })
   await sleep(2500)
   await page.evaluate("localStorage.removeItem('clarity_settings_tab')")
@@ -4661,6 +4662,20 @@ async function settingsTabsCheck() {
   const listOk = /^option Say when a server is slow to answer selected=false$/.test(list[0][1]) && /^option Say when a server goes offline selected=true$/.test(list[1][1]) &&
     /^option Say when a server goes offline selected=false$/.test(list[2][1]) && !/^option /.test(list[3][1]) && /^option Say when a server goes offline/.test(list[4][1]) &&
     /"server_offline":false/.test(kept || '')
+  // WHAT A PROGRAM DOES (#181): not said at first; said once its notice is ticked. Each time the page has had the server's notice first.
+  await page.evaluate("window.__byProgram = 0; window.addEventListener('clarity-control-by-unknown', () => window.__byProgram++)")
+  const { io } = createRequire(path.join(REPO, 'frontend', 'package.json'))('socket.io-client')
+  const program = io('http://127.0.0.1:3002/unified', { transports: ['websocket'], auth: { client_name: 'night-runner' } })
+  await new Promise(r => program.on('connect', r))
+  const programSaid = []
+  for (const times of [1, 2]) {
+    program.emit('unified:send-message', { session_id: 'none', message: 'hello' }, () => {})
+    await until(() => page.evaluate(`window.__byProgram >= ${times}`), 5000, 'the notice about the program')
+    programSaid.push((await saidOn(page)).filter(t => /night-runner/.test(t)))
+    if (times === 1) await page.evaluate("[...document.querySelectorAll('[role=option]')].find(o => o.getAttribute('aria-label') === 'Say when a program or agent acts on a session').click()")
+  }
+  program.close()
+  const programOk = programSaid[0].length === 0 && programSaid[1].length === 1 && /: night-runner typed into /.test(programSaid[1][0])
   page.close()
   say(`  landed on: ${landed}`)
   say(`  tabs: ${tabs}`)
@@ -4670,9 +4685,10 @@ async function settingsTabsCheck() {
   say(`  remembered: ${stored}`)
   for (const [k, f] of list) say(`    Accessibility ${k}: ${f}`)
   say(`  Accessibility list: ${listOk ? 'ok' : 'WRONG'}`)
+  say(`  a program types: off ${JSON.stringify(programSaid[0])}, on ${JSON.stringify(programSaid[1])}: ${programOk ? 'ok' : 'WRONG'}`)
   // Each Right arrow lands on the next tab, in order, and shows that tab's own page.
   const inOrder = seen.slice(1).every(([t, p], i) => t === TABS[i + 1] && p.startsWith(TABS[i + 1] + ': '))
-  const pass = ok && /^tab Appearance.* in Settings group$/.test(landed) && /Appearance\*/.test(tabs) && /^Appearance: Keyboard$/.test(seen[0][1]) && seen.length === TABS.length && inOrder && /^Accessibility: $/.test(seen[1][1]) && /^Projects: All projects \+ Add or reload$/.test(seen[2][1]) && /^Voice: $/.test(seen[6][1]) && listOk && /Clarity app .*\d+\.\d+\.\d+/.test(about) && stored === 'about'
+  const pass = ok && /^tab Appearance.* in Settings group$/.test(landed) && /Appearance\*/.test(tabs) && /^Appearance: Keyboard$/.test(seen[0][1]) && seen.length === TABS.length && inOrder && /^Accessibility: $/.test(seen[1][1]) && /^Projects: All projects \+ Add or reload$/.test(seen[2][1]) && /^Voice: $/.test(seen[6][1]) && listOk && programOk && /Clarity app .*\d+\.\d+\.\d+/.test(about) && stored === 'about'
   const copyOk = /^Clarity app [^\n]+\n.+: /.test(copied || '')
   say('SETTINGSTABS RESULT: ' + (pass && copyOk ? 'PASS' : 'FAIL'))
 }

@@ -11,6 +11,7 @@
  *     A stop then a start is "restarted". No timer: the event is the batch.
  */
 import { sessionControlSpeaker, describeSwitch, describeActions } from '../../src/services/sessionControlNotice.js'
+import { setAccessibilityPrefs } from '../../src/services/accessibilityPrefs.js'
 import * as notice from '../../src/services/sessionControlNotice.js'
 
 const act = (words, project_name = 'PhotoSorter') => ({ words, project_name })
@@ -45,6 +46,19 @@ describe('restarts for passes', () => {
 })
 
 describe('a session acting with its pass', () => {
+  beforeEach(() => setAccessibilityPrefs({ program_actions: true }))
+  afterEach(() => { localStorage.clear(); setAccessibilityPrefs({ program_actions: false }) })
+
+  it('is said only when the person chose to hear it; the switch is always said (#181)', () => {
+    setAccessibilityPrefs({ program_actions: false })
+    const said = []
+    const speak = sessionControlSpeaker((t) => said.push(t))
+    expect(speak('WORKSTATION', 'control-by-session', { session_name: 'GardenApp', actions: [act('sent a message to')] })).toBe(true)
+    expect(said).toEqual([])
+    speak('WORKSTATION', 'session-control-changed', { session_control: false, passes_cancelled: 3 })
+    expect(said).toEqual(['Off. 3 passes cancelled.'])
+  })
+
   it("is one sentence per notice - the server's batch for one connection - said at once, with no timer", () => {
     const said = []
     const speak = sessionControlSpeaker((t) => said.push(t))

@@ -12,9 +12,13 @@
 //                               clarity-control command), sent by the server once
 //                               that connection closes, with its actions: one
 //                               sentence, "GardenApp restarted PhotoSorter on WORKSTATION."
+//                               Only when the person chose to hear it ("program_actions"
+//                               in accessibilityPrefs.js, off at first).
 //
 // No timer and nothing gathered here: each event already is the batch (Brett's
 // rule - no timers as fixes; this replaced a 3-second page-side delay).
+
+import { isSaid } from './accessibilityPrefs.js'
 
 export const SESSION_CONTROL_EVENTS = ['session-control-changed', 'session-restarted-for-pass', 'control-by-session']
 
@@ -76,7 +80,7 @@ export function sessionControlSpeaker(say) {
       return true
     }
     if (event === 'control-by-session') {
-      if (Array.isArray(data.actions) && data.actions.length) say(describeActions(data.session_name, serverName, data.actions))
+      if (isSaid('program_actions') && Array.isArray(data.actions) && data.actions.length) say(describeActions(data.session_name, serverName, data.actions))
       return true
     }
     return false

@@ -2,8 +2,8 @@
 //
 // WHAT IS SAID, CHOSEN FOR THIS BROWSER (Brett, 2026-12-21): one switch for
 // each kind of notice about servers, sessions and startup. Errors and failures
-// have no switch: they are always said. "Still waiting" starts off; the rest
-// start on.
+// have no switch: they are always said. "Still waiting" and what programs and
+// agents do to sessions start off; the rest start on.
 //
 // Read at the moment a notice would be said (isSaid), so a change applies at
 // once, in every open session.
@@ -23,7 +23,8 @@ export const NOTICES = [
   { id: 'server_updates', on: true, name: 'Say how server updates go', hint: 'Each step of an update, and "home-server updated". A failed update is always said.' },
   { id: 'session_connection', on: true, name: 'Say when your session loses its server during a reply', hint: '"Lost home-server, reconnecting." and "Reconnected to home-server." Only the session you are in.' },
   { id: 'project_free', on: true, name: 'Say when a project in use elsewhere is free', hint: '"notes is free now. You can start it here."' },
-  { id: 'sessions_resumed', on: true, name: 'Say which sessions resumed at startup', hint: '"home-server is back: 2 sessions resumed". A session that could not resume is always said.' }
+  { id: 'sessions_resumed', on: true, name: 'Say which sessions resumed at startup', hint: '"home-server is back: 2 sessions resumed". A session that could not resume is always said.' },
+  { id: 'program_actions', on: false, name: 'Say when a program or agent acts on a session', hint: '"home-server: night-runner typed into recipe-book." A project deleted with its folder is always said.' }
 ]
 
 const DEFAULTS = Object.fromEntries(NOTICES.map(n => [n.id, n.on]))

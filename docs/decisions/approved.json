@@ -1000,6 +1000,14 @@
       "approved_by": "Brett",
       "date": "2026-12-29",
       "note": "Brett 2026-12-29: \"yes and yes\", to the words \"Answered, 2 still running\" while background work still runs, and to merging them (#167)"
+    },
+    {
+      "id": "88d89b30ab0a",
+      "file": "frontend/src/services/accessibilityPrefs.js",
+      "summary": "what is shown: frontend/src/services/accessibilityPrefs.js line 18: now \"{ id: 'still_waiting', on: false, name: 'Say when a server is slow to answer', hint: '\"Still wait...\" and 9 more lines",
+      "approved_by": "Brett",
+      "date": "2026-12-30",
+      "note": "2026-12-29: \"i need thos tpe of messages put on a checkbox optoin and ot ahve that off by default\". Then \"yes\", after hearing the checkbox's name, that it is off by default, and which four are always said."
     }
   ]
 }

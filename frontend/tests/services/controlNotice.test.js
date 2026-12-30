@@ -3,8 +3,10 @@
  * agent's script holding the key - stops, starts or types into a session, the
  * page says so in one sentence: which server, what it did, to which session,
  * and with which key. The same notice twice in a row is said once, so an agent
- * typing message after message is news once, not a stream.
+ * typing message after message is news once, not a stream. What a program does
+ * to a session is said only when the person chose to hear it (#181).
  */
+import { setAccessibilityPrefs } from '../../src/services/accessibilityPrefs.js'
 import { describeControlNotice, controlNoticeSpeaker } from '../../src/services/controlNotice.js'
 
 describe('describeControlNotice', () => {
@@ -46,7 +48,35 @@ describe('describeControlNotice', () => {
 })
 
 describe('controlNoticeSpeaker', () => {
+  afterEach(() => { localStorage.clear(); setAccessibilityPrefs({ program_actions: false }) })
+  const heard = (...actions) => {
+    const said = []
+    const speak = controlNoticeSpeaker((t) => said.push(t))
+    for (const action of actions) speak('home-server', { action, project_name: 'recipe-book', client_name: 'night-runner' })
+    return said
+  }
+
+  it('at first, what a program does to a session or project is not said (#181)', () => {
+    expect(heard('unified:send-message', 'unified:start-session', 'unified:stop-session', 'unified:cancel', 'unified:set-model', 'unified:set-effort',
+      'project-create', 'project-change', 'project-remove', 'project-group', 'project-ungroup', 'project-archive', 'project-restore')).toEqual([])
+  })
+
+  it('a deleted project, an action on the server and an unknown one are always said (#181)', () => {
+    expect(heard('project-delete', 'update', 'key-retire', 'pair-code-issued', 'pair-code-redeemed', 'new-thing')).toHaveLength(6)
+  })
+
+  it('turned on, it is said from the next one, also when the same one came before (#181)', () => {
+    const said = []
+    const speak = controlNoticeSpeaker((t) => said.push(t))
+    const typed = { action: 'unified:send-message', project_name: 'recipe-book', client_name: 'night-runner' }
+    speak('home-server', typed)
+    setAccessibilityPrefs({ program_actions: true })
+    speak('home-server', typed)
+    expect(said).toEqual(['home-server: night-runner typed into recipe-book.'])
+  })
+
   it('says a repeat of the last notice once, and a different one again', () => {
+    setAccessibilityPrefs({ program_actions: true })
     const said = []
     const speak = controlNoticeSpeaker((t) => said.push(t))
     const typed = { action: 'unified:send-message', project_name: 'SampleApp', key_name: 'fleet' }
