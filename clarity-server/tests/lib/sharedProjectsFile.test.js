@@ -37,9 +37,15 @@ beforeEach(() => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), 'clarity-shared-root-'));
 });
 
-afterEach(() => {
-    for (const c of children.splice(0)) c.kill();
-    fs.rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+afterEach(async () => {
+    // A server that has not ended still holds the folder: its exit is the sign to delete it.
+    await Promise.all(children.splice(0).map((c) => {
+        if (c.exitCode !== null || c.signalCode !== null) return null;
+        const ended = new Promise((resolve) => c.once('exit', resolve));
+        c.kill();
+        return ended;
+    }));
+    fs.rmSync(root, { recursive: true, force: true });
 });
 
 describe('two servers saving projects.json at the same time', () => {
