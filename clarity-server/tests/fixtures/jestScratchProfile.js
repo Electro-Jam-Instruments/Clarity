@@ -14,6 +14,9 @@ import path from 'path';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clarity-jest-profile-'));
 process.env.USERPROFILE = dir;
 process.env.HOME = dir;
+// os.homedir() asks Windows, not the variables above: jest gives a test a copy of process.env.
+// Without this a test read, and wrote in, the account's real agent folders (~/.grok/sessions).
+os.homedir = () => dir;
 // And its own empty ProgramData: no real machine settings file (lib/machineEnv.js) is read.
 process.env.ProgramData = path.join(dir, 'ProgramData');
 // And its own AppData: nothing a test does lands in the account's real
