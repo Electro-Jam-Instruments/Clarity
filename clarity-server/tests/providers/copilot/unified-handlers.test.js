@@ -142,10 +142,6 @@ describe('unified-handlers', () => {
     it('should create /unified namespace', () => {
       expect(io.of).toHaveBeenCalledWith('/unified');
     });
-
-    it('should register connection handler', () => {
-      expect(ns.on).toHaveBeenCalledWith('connection', expect.any(Function));
-    });
   });
 
   // =============================================

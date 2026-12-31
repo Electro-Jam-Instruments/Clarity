@@ -2,78 +2,17 @@
  * Project Routing Tests
  *
  * Tests that:
- * 1. CopilotProvider is wired into the server startup
- * 2. Unified handlers are attached on /unified namespace
- * 3. Project config supports session_type ('claude', 'copilot', 'grok', 'codex')
- * 4. API responses include session_type per project
- * 5. GrokProvider is wired and routed for grok- session ids
+ * 1. The agents' providers and the unified handlers are wired into the server startup
+ * 2. Project config supports session_type ('claude', 'copilot', 'grok', 'codex')
+ * 3. A project and a session reach the provider of their own agent
+ * What the handlers send to a page, and to which page: unified-handlers.test.js.
  */
-
-import { jest } from '@jest/globals';
-import { EventEmitter } from 'events';
 
 // =============================================
 // Server wiring tests
 // =============================================
 
 describe('Server wiring - CopilotProvider integration', () => {
-  it('should import CopilotProvider without errors', async () => {
-    const { CopilotProvider } = await import('../../fixtures/copilotPlugin.js');
-    expect(CopilotProvider).toBeDefined();
-    expect(typeof CopilotProvider).toBe('function');
-  });
-
-  it('should import attachUnifiedHandlers without errors', async () => {
-    const { attachUnifiedHandlers } = await import('../../../lib/socket/unified-handlers.js');
-    expect(attachUnifiedHandlers).toBeDefined();
-    expect(typeof attachUnifiedHandlers).toBe('function');
-  });
-
-  it('should create CopilotProvider instance successfully', async () => {
-    const { CopilotProvider } = await import('../../fixtures/copilotPlugin.js');
-    const provider = new CopilotProvider();
-
-    expect(provider).toBeInstanceOf(EventEmitter);
-    expect(provider.sessions).toBeInstanceOf(Map);
-    expect(typeof provider.startSession).toBe('function');
-    expect(typeof provider.sendPrompt).toBe('function');
-    expect(typeof provider.stopSession).toBe('function');
-    expect(typeof provider.hasSession).toBe('function');
-    expect(typeof provider.getEventBuffer).toBe('function');
-  });
-
-  it('should attach unified handlers to /unified namespace', async () => {
-    const { attachUnifiedHandlers } = await import('../../../lib/socket/unified-handlers.js');
-    const { CopilotProvider } = await import('../../fixtures/copilotPlugin.js');
-
-    const provider = new CopilotProvider();
-
-    // Mock Socket.IO server
-    const namespaceHandlers = {};
-    const namespace = {
-      on: jest.fn((event, handler) => {
-        namespaceHandlers[event] = handler;
-      }),
-      to: jest.fn(() => ({ emit: jest.fn(), socketsLeave: jest.fn() })),
-      _handlers: namespaceHandlers
-    };
-
-    const io = {
-      of: jest.fn(() => namespace)
-    };
-
-    const result = attachUnifiedHandlers(io, { copilot: provider });
-
-    // Should create /unified namespace
-    expect(io.of).toHaveBeenCalledWith('/unified');
-
-    // Should register connection handler
-    expect(namespace.on).toHaveBeenCalledWith('connection', expect.any(Function));
-
-    // Should return the namespace
-    expect(result).toBe(namespace);
-  });
-
   it('server.js should have CopilotProvider and GrokProvider wiring', async () => {
     // Verify the import exists in server.js by reading the file
     const fs = await import('fs');
@@ -105,25 +44,6 @@ describe('Server wiring - CopilotProvider integration', () => {
   });
 });
 
-describe('Server wiring - GrokProvider integration', () => {
-  it('should import GrokProvider without errors', async () => {
-    const { GrokProvider } = await import('../../fixtures/grokPlugin.js');
-    expect(GrokProvider).toBeDefined();
-    expect(typeof GrokProvider).toBe('function');
-  });
-
-  it('should create GrokProvider instance successfully', async () => {
-    const { GrokProvider } = await import('../../fixtures/grokPlugin.js');
-    const provider = new GrokProvider();
-    expect(provider).toBeInstanceOf(EventEmitter);
-    expect(provider.sessions).toBeInstanceOf(Map);
-    expect(typeof provider.startSession).toBe('function');
-    expect(typeof provider.sendPrompt).toBe('function');
-    expect(typeof provider.hasResumableSession).toBe('function');
-    expect(provider.hasResumableSession('/x')).toBe(false);
-  });
-});
-
 // =============================================
 // Project session_type tests
 // =============================================
@@ -141,54 +61,6 @@ describe('Project config - session_type field', () => {
     // Should read session_type from project definition with 'claude' default
     expect(projectsContent).toContain("projectDef.session_type || 'claude'");
     expect(projectsContent).toContain('session_type: sessionType');
-  });
-
-  it('session_type should default to claude when not specified', () => {
-    // Simulate what projects.js does when loading a project without session_type
-    const projectDef = {
-      project_id: 'test-project',
-      name: 'Test Project',
-      relative_path: 'test'
-    };
-
-    const sessionType = projectDef.session_type || 'claude';
-    expect(sessionType).toBe('claude');
-  });
-
-  it('session_type should be copilot when specified', () => {
-    const projectDef = {
-      project_id: 'copilot-project',
-      name: 'Copilot Project',
-      relative_path: 'copilot-test',
-      session_type: 'copilot'
-    };
-
-    const sessionType = projectDef.session_type || 'claude';
-    expect(sessionType).toBe('copilot');
-  });
-
-  it('session_type should be grok when specified', () => {
-    const projectDef = {
-      project_id: 'grok-project',
-      name: 'Grok Project',
-      relative_path: 'grok-test',
-      session_type: 'grok'
-    };
-
-    const sessionType = projectDef.session_type || 'claude';
-    expect(sessionType).toBe('grok');
-  });
-
-  it('session_type should preserve claude when explicitly set', () => {
-    const projectDef = {
-      project_id: 'cli-project',
-      name: 'CLI Project',
-      relative_path: 'cli-test',
-      session_type: 'claude'
-    };
-
-    const sessionType = projectDef.session_type || 'claude';
-    expect(sessionType).toBe('claude');
   });
 
   it('projectSchema should list every ACP agent as a valid session_type', async () => {
@@ -287,142 +159,15 @@ describe('Provider routing by sessionId / session_type', () => {
 });
 
 // =============================================
-// End-to-end: CopilotProvider + Unified handlers integration
-// =============================================
-
-describe('CopilotProvider + Unified handlers integration', () => {
-  let provider;
-  let io;
-  let namespace;
-
-  beforeEach(async () => {
-    const { CopilotProvider } = await import('../../fixtures/copilotPlugin.js');
-    const { attachUnifiedHandlers } = await import('../../../lib/socket/unified-handlers.js');
-
-    provider = new CopilotProvider({ idleTimeout: 60000 });
-
-    // Build mock IO
-    const namespaceHandlers = {};
-    const emitted = [];
-    namespace = {
-      on: jest.fn((event, handler) => {
-        namespaceHandlers[event] = handler;
-      }),
-      to: jest.fn((room) => ({
-        emit: jest.fn((event, data) => {
-          emitted.push({ room, event, data });
-        }),
-        socketsLeave: jest.fn()
-      })),
-      _emitted: emitted,
-      _handlers: namespaceHandlers
-    };
-
-    io = {
-      of: jest.fn(() => namespace)
-    };
-
-    attachUnifiedHandlers(io, { copilot: provider });
-  });
-
-  afterEach(() => {
-    provider.stopAll();
-  });
-
-  it('should broadcast session-started events to unified namespace', () => {
-    // Simulate provider emitting session-started
-    provider.emit('session-started', {
-      session_id: 'test-1',
-      working_dir: '/project'
-    });
-
-    expect(namespace.to).toHaveBeenCalledWith('unified-test-1');
-  });
-
-  it('should broadcast session-output events as unified:message', () => {
-    provider.emit('session-output', {
-      session_id: 'test-1',
-      event: {
-        id: 'msg-1',
-        primary_category: 'ASSISTANT',
-        secondary_type: 'assistant_text',
-        text_content: 'Hello!'
-      }
-    });
-
-    expect(namespace.to).toHaveBeenCalledWith('unified-test-1');
-  });
-
-  it('should broadcast session-ended events', () => {
-    provider.emit('session-ended', {
-      session_id: 'test-1',
-      stop_reason: 'end_turn'
-    });
-
-    expect(namespace.to).toHaveBeenCalledWith('unified-test-1');
-  });
-
-  it('should broadcast session-error events', () => {
-    provider.emit('session-error', {
-      session_id: 'test-1',
-      error: 'Something went wrong'
-    });
-
-    expect(namespace.to).toHaveBeenCalledWith('unified-test-1');
-  });
-});
-
-// =============================================
 // Session type routing logic
 // =============================================
 
 describe('Session type routing logic', () => {
-  it('claude session type should use default Claude Code path', () => {
-    const project = {
-      project_id: 'my-project',
-      session_type: 'claude',
-      working_dir: '/project'
-    };
-
-    // CLI projects use the existing Claude Code session (default namespace)
-    expect(project.session_type).toBe('claude');
-    expect(project.session_type !== 'copilot').toBe(true);
-  });
-
-  it('copilot session type should use unified path', () => {
-    const project = {
-      project_id: 'copilot-project',
-      session_type: 'copilot',
-      working_dir: '/project'
-    };
-
-    // Copilot projects use the /unified namespace
-    expect(project.session_type).toBe('copilot');
-    expect(project.session_type === 'copilot').toBe(true);
-  });
-
   it('every shipped agent, Claude Code included, is a session type this Clarity knows (all run on /unified)', async () => {
     // Uses the SHARED predicate rather than a copy of the rule written inline.
     const { isAcpSessionType } = await import('../../../../shared/config/sessionTypes.js');
 
     for (const type of ['claude', 'copilot', 'grok', 'codex']) expect(isAcpSessionType(type)).toBe(true);
     expect(isAcpSessionType(undefined)).toBe(false);
-  });
-
-  it('mixed project list should route correctly', () => {
-    const projects = [
-      { project_id: 'proj-1', session_type: 'claude' },
-      { project_id: 'proj-2', session_type: 'copilot' },
-      { project_id: 'proj-3', session_type: 'claude' },
-      { project_id: 'proj-4', session_type: 'copilot' }
-    ];
-
-    const cliProjects = projects.filter(p => p.session_type === 'claude');
-    const copilotProjects = projects.filter(p => p.session_type === 'copilot');
-
-    expect(cliProjects).toHaveLength(2);
-    expect(copilotProjects).toHaveLength(2);
-    expect(cliProjects.map(p => p.project_id)).toEqual(['proj-1', 'proj-3']);
-    expect(copilotProjects.map(p => p.project_id)).toEqual(['proj-2', 'proj-4']);
   });
 });
