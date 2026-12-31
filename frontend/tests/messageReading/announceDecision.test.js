@@ -3,9 +3,8 @@
  *
  * H2 (useSessionView) LANDED: the old Claude view and SessionView
  * (ACP: Copilot + Grok) now share ONE decideAnnouncement — the historical
- * 'root' / 'copilot' variant split is gone. The `variant` label kept in these
- * tests is documentation: both labels exercise the SAME implementation, and
- * the duplicated matrix snapshots prove the two providers can no longer drift.
+ * 'root' / 'copilot' variant split is gone, so each case runs once. The matrix
+ * snapshots keep both labels: they prove the two providers can no longer drift.
  *
  * The "DRIFT" describe block below records each pre-H2 drift and the side it
  * was DELIBERATELY resolved to (one comment per test). The full rationale
@@ -187,9 +186,9 @@ describe('decideAnnouncement guards', () => {
   // (The pre-H2 "unknown variant throws" guard is gone with the variant split:
   // decideAnnouncement is ONE implementation and ignores ctx.variant.)
 
-  test.each(['root', 'copilot'])('%s: null / category-less message decides nothing', (variant) => {
+  test('null / category-less message decides nothing', () => {
     for (const msg of [null, undefined, { id: 'x', text_content: 'no category' }]) {
-      const d = decideAnnouncement(msg, ctx(variant, { lastAssistantNormalized: 'prev' }))
+      const d = decideAnnouncement(msg, ctx('root', { lastAssistantNormalized: 'prev' }))
       expect(d.route).toBe(ROUTE_NONE)
       expect(d.appendToPrompt).toBe(false)
       expect(d.lastAssistantNormalized).toBe('prev') // untouched
@@ -227,21 +226,21 @@ describe('decision matrix snapshots (category × voiceMode × focus × variant)'
 // ---------------------------------------------------------------------------
 
 describe('root ↔ copilot parity (same behavior today)', () => {
-  test.each(['root', 'copilot'])('%s: plain assistant_text announces full text via live region when focused', (variant) => {
-    const d = decideAnnouncement(FIXTURES.assistant_text, ctx(variant))
+  test('plain assistant_text announces full text via live region when focused', () => {
+    const d = decideAnnouncement(FIXTURES.assistant_text, ctx('root'))
     expect(d.route).toBe(ROUTE_LIVE_REGION)
     expect(d.announcement).toBe(FIXTURES.assistant_text.text_content)
     expect(d.appendToPrompt).toBe(false)
   })
 
-  test.each(['root', 'copilot'])('%s: BRIEF SUMMARY assistant_text switches to summary mode', (variant) => {
-    const d = decideAnnouncement(FIXTURES.assistant_text_brief_summary, ctx(variant))
+  test('BRIEF SUMMARY assistant_text switches to summary mode', () => {
+    const d = decideAnnouncement(FIXTURES.assistant_text_brief_summary, ctx('root'))
     expect(d.announcement).toBe('Fixed the login bug.')
   })
 
-  test.each(['root', 'copilot'])('%s: session_result already spoken as assistant_text collapses to "Completed"', (variant) => {
+  test('session_result already spoken as assistant_text collapses to "Completed"', () => {
     // 1) assistant_text arrives and is announced (live region — focused SR)
-    const first = decideAnnouncement(FIXTURES.assistant_text, ctx(variant))
+    const first = decideAnnouncement(FIXTURES.assistant_text, ctx('root'))
     expect(first.lastAssistantNormalized)
       .toBe(normalizeForSessionCompleteComparison(FIXTURES.assistant_text.text_content))
     // CORRECTION 2026-07 (audible-path dedup): the store now records WHERE the
@@ -255,7 +254,7 @@ describe('root ↔ copilot parity (same behavior today)', () => {
       ...FIXTURES.session_result,
       text_content: FIXTURES.assistant_text.text_content
     }
-    const second = decideAnnouncement(result, ctx(variant, {
+    const second = decideAnnouncement(result, ctx('root', {
       lastAssistantNormalized: first.lastAssistantNormalized,
       lastAssistantRoute: first.lastAssistantRoute
     }))
@@ -264,8 +263,8 @@ describe('root ↔ copilot parity (same behavior today)', () => {
     expect(second.lastAssistantRoute).toBeNull()
   })
 
-  test.each(['root', 'copilot'])('%s: NEW session_result announces summary + ". Completed"', (variant) => {
-    const d = decideAnnouncement(FIXTURES.session_result, ctx(variant))
+  test('NEW session_result announces summary + ". Completed"', () => {
+    const d = decideAnnouncement(FIXTURES.session_result, ctx('root'))
     expect(d.announcement).toBe('Fixed the login bug. Completed')
     expect(d.lastAssistantNormalized).toBeNull()
   })
@@ -283,14 +282,14 @@ describe('root ↔ copilot parity (same behavior today)', () => {
     expect(end({ background_running: 2 }).appendText).toBe(FIXTURES.session_result.text_content)
   })
 
-  test.each(['root', 'copilot'])('%s: session_result fills the prompt box (desktop)', (variant) => {
-    const d = decideAnnouncement(FIXTURES.session_result, ctx(variant))
+  test('session_result fills the prompt box (desktop)', () => {
+    const d = decideAnnouncement(FIXTURES.session_result, ctx('root'))
     expect(d.appendToPrompt).toBe(true)
     expect(d.appendText).toBe(FIXTURES.session_result.text_content)
   })
 
-  test.each(['root', 'copilot'])('%s: iOS skips the session_result prompt fill but keeps question prompts', (variant) => {
-    const result = decideAnnouncement(FIXTURES.session_result, ctx(variant, { isIOS: true }))
+  test('iOS skips the session_result prompt fill but keeps question prompts', () => {
+    const result = decideAnnouncement(FIXTURES.session_result, ctx('root', { isIOS: true }))
     expect(result.appendToPrompt).toBe(false)
 
     const question = {
@@ -298,36 +297,36 @@ describe('root ↔ copilot parity (same behavior today)', () => {
       id: 'm-question',
       text_content: 'Please answer: which database should I target, dev or prod?'
     }
-    const q = decideAnnouncement(question, ctx(variant, { isIOS: true }))
+    const q = decideAnnouncement(question, ctx('root', { isIOS: true }))
     expect(q.appendToPrompt).toBe(true)
     expect(q.appendText).toBe(question.text_content)
   })
 
-  test.each(['root', 'copilot'])('%s: synthetic compact summary never fills the prompt box', (variant) => {
+  test('synthetic compact summary never fills the prompt box', () => {
     const compact = { ...FIXTURES.session_result, id: 'm-compact', isSynthetic: true }
-    const d = decideAnnouncement(compact, ctx(variant))
+    const d = decideAnnouncement(compact, ctx('root'))
     expect(d.appendToPrompt).toBe(false)
   })
 
-  test.each(['root', 'copilot'])('%s: history session_init announces nothing', (variant) => {
-    const d = decideAnnouncement(FIXTURES.session_init_history, ctx(variant))
+  test('history session_init announces nothing', () => {
+    const d = decideAnnouncement(FIXTURES.session_init_history, ctx('root'))
     expect(d.route).toBe(ROUTE_NONE)
     expect(d.appendToPrompt).toBe(false)
   })
 
-  test.each(['root', 'copilot'])('%s: realtime session_init is not read ("sent" comes from the shared path)', (variant) => {
-    const d = decideAnnouncement(FIXTURES.session_init_realtime, ctx(variant))
+  test('realtime session_init is not read ("sent" comes from the shared path)', () => {
+    const d = decideAnnouncement(FIXTURES.session_init_realtime, ctx('root'))
     expect(d.route).toBe(ROUTE_NONE)
   })
 
-  test.each(['root', 'copilot'])('%s: subagent results are silent on this path (UnifiedMessageDisplay announces groups)', (variant) => {
-    const d = decideAnnouncement(FIXTURES.subagent_result, ctx(variant))
+  test('subagent results are silent on this path (UnifiedMessageDisplay announces groups)', () => {
+    const d = decideAnnouncement(FIXTURES.subagent_result, ctx('root'))
     expect(d.route).toBe(ROUTE_NONE)
     expect(d.appendToPrompt).toBe(false) // only the end of a turn fills it
   })
 
-  test.each(['root', 'copilot'])('%s: speak route carries the message id for cross-tab dedup', (variant) => {
-    const d = decideAnnouncement(FIXTURES.assistant_text, ctx(variant, {
+  test('speak route carries the message id for cross-tab dedup', () => {
+    const d = decideAnnouncement(FIXTURES.assistant_text, ctx('root', {
       voiceSettings: { voiceMode: 'tts' }
     }))
     expect(d.route).toBe(ROUTE_SPEAK)
@@ -338,27 +337,26 @@ describe('root ↔ copilot parity (same behavior today)', () => {
 // ---------------------------------------------------------------------------
 // DRIFT RESOLUTIONS — pre-H2, Root and Copilot genuinely differed on each of
 // these. useSessionView (research 006 H2) resolved every drift to ONE behavior;
-// each test names the surviving side. Both variant labels now assert the SAME
-// resolved behavior.
+// each test names the surviving side.
 // ---------------------------------------------------------------------------
 
 describe('DRIFT resolutions (H2 useSessionView — one behavior per drift)', () => {
   // RESOLVED → ROOT: gating the dedup store on the voice-category flag is what
   // silenced replies in screen-reader mode (root's in-code comment documented
   // the fix); the flag gates the TTS/speak path only.
-  test.each(['root', 'copilot'])('D3 resolved (root): %s stores the assistant_text dedup content even when the voice category is disabled', (variant) => {
+  test('D3 resolved (root): stores the assistant_text dedup content even when the voice category is disabled', () => {
     const settings = { voiceMode: 'screenReader', assistant: { enabled: false } }
     const msg = FIXTURES.assistant_text
     const normalized = normalizeForSessionCompleteComparison(msg.text_content)
 
-    const d = decideAnnouncement(msg, ctx(variant, { voiceSettings: settings }))
+    const d = decideAnnouncement(msg, ctx('root', { voiceSettings: settings }))
     expect(d.lastAssistantNormalized).toBe(normalized)
   })
 
   // RESOLVED → SHARED IMPL (root's side of D5): sessionCompleteUi's local
   // own rule was deleted; a bare type === 'session_result' on a non-SESSION
   // message is not the end of a turn for the prompt copy.
-  test.each(['root', 'copilot'])('D5 resolved (shared impl): %s announces the hybrid as session_result but does NOT fill the prompt', (variant) => {
+  test('D5 resolved (shared impl): announces the hybrid as session_result but does NOT fill the prompt', () => {
     const msg = {
       id: 'm-hybrid',
       type: 'session_result',
@@ -366,7 +364,7 @@ describe('DRIFT resolutions (H2 useSessionView — one behavior per drift)', () 
       secondary_type: 'assistant_text',
       text_content: 'Result body here. Done.'
     }
-    const d = decideAnnouncement(msg, ctx(variant))
+    const d = decideAnnouncement(msg, ctx('root'))
 
     // Announcement: session_result detection keys on type OR secondaryType
     expect(d.announcement).toMatch(/Completed$/)
@@ -376,7 +374,7 @@ describe('DRIFT resolutions (H2 useSessionView — one behavior per drift)', () 
 
   // RESOLVED → COPILOT: the normalizer emits secondaryType === 'session_result';
   // keying on the legacy `type` literal alone missed real session results.
-  test.each(['root', 'copilot'])('detection resolved (copilot): %s gives secondaryType-only session_result the full "Completed" treatment', (variant) => {
+  test('detection resolved (copilot): gives secondaryType-only session_result the full "Completed" treatment', () => {
     const msg = {
       id: 'm-sec-only',
       type: 'result', // NOT the legacy literal
@@ -384,7 +382,7 @@ describe('DRIFT resolutions (H2 useSessionView — one behavior per drift)', () 
       secondary_type: 'session_result',
       text_content: 'All wrapped up.\nExtra detail line.'
     }
-    const d = decideAnnouncement(msg, ctx(variant, { lastAssistantNormalized: 'prev' }))
+    const d = decideAnnouncement(msg, ctx('root', { lastAssistantNormalized: 'prev' }))
 
     expect(d.announcement).toBe('All wrapped up. Completed')
     expect(d.lastAssistantNormalized).toBeNull() // dedup state cleared after checking
@@ -401,7 +399,7 @@ describe('DRIFT resolutions (H2 useSessionView — one behavior per drift)', () 
 
   // RESOLVED → ROOT: silence on an empty reply leaves a screen-reader user
   // hanging — the explicit '[No content]' fallback survives.
-  test.each(['root', 'copilot'])("empty body resolved (root): %s announces '[No content]'", (variant) => {
+  test("empty body resolved (root): announces '[No content]'", () => {
     const msg = {
       id: 'm-empty',
       type: 'assistant',
@@ -409,7 +407,7 @@ describe('DRIFT resolutions (H2 useSessionView — one behavior per drift)', () 
       secondary_type: 'assistant_text'
       // no textContent, no content
     }
-    const d = decideAnnouncement(msg, ctx(variant))
+    const d = decideAnnouncement(msg, ctx('root'))
     expect(d.route).toBe(ROUTE_LIVE_REGION)
     expect(d.announcement).toBe('[No content]')
   })
@@ -417,7 +415,7 @@ describe('DRIFT resolutions (H2 useSessionView — one behavior per drift)', () 
   // RESOLVED → COPILOT: dedup normalizes the SAME extracted text that is
   // announced. Root normalized message.textContent only and stored '' for
   // content-only messages, breaking its own assistant_text ↔ session_result dedup.
-  test.each(['root', 'copilot'])('dedup source resolved (copilot): %s stores the announced text for a content-only message', (variant) => {
+  test('dedup source resolved (copilot): stores the announced text for a content-only message', () => {
     const msg = {
       id: 'm-content-only',
       type: 'assistant',
@@ -425,14 +423,14 @@ describe('DRIFT resolutions (H2 useSessionView — one behavior per drift)', () 
       secondary_type: 'assistant_text',
       content: 'Same body text.' // string content, NO textContent
     }
-    const d = decideAnnouncement(msg, ctx(variant))
+    const d = decideAnnouncement(msg, ctx('root'))
     expect(d.announcement).toBe('Same body text.')
     expect(d.lastAssistantNormalized).toBe('same body text.')
   })
 
   // RESOLVED → COPILOT: a cancelled turn's "Stopped" confirmation is an
   // acknowledgement, not content — root auto-copying it into the prompt box was a bug.
-  test.each(['root', 'copilot'])("cancelled-stop resolved (copilot): %s announces 'Stopped' but never copies it into the prompt", (variant) => {
+  test("cancelled-stop resolved (copilot): announces 'Stopped' but never copies it into the prompt", () => {
     const msg = {
       id: 'm-stop',
       type: 'session_result',
@@ -441,7 +439,7 @@ describe('DRIFT resolutions (H2 useSessionView — one behavior per drift)', () 
       metadata: { stop_reason: 'cancelled' },
       text_content: 'Stopped'
     }
-    const d = decideAnnouncement(msg, ctx(variant))
+    const d = decideAnnouncement(msg, ctx('root'))
     // Just "Stopped": the session is still running - only the turn
     // ended - so not "Completed". Same words as a stopped Claude turn.
     expect(d.announcement).toBe('Stopped')
@@ -450,15 +448,15 @@ describe('DRIFT resolutions (H2 useSessionView — one behavior per drift)', () 
 
   // RESOLVED → COPILOT: the decision double-checks isHistory itself
   // (the process-once effect never sends history here either).
-  test.each(['root', 'copilot'])('history guard resolved (copilot): %s refuses the prompt copy for a history message', (variant) => {
+  test('history guard resolved (copilot): refuses the prompt copy for a history message', () => {
     const msg = { ...FIXTURES.session_result, id: 'm-hist', is_history: true }
-    const d = decideAnnouncement(msg, ctx(variant))
+    const d = decideAnnouncement(msg, ctx('root'))
     expect(d.appendToPrompt).toBe(false)
   })
 
   // RESOLVED → COPILOT: buildSessionCompleteAnnouncement trims and falls back
   // to a bare 'Completed' — announcing raw whitespace + suffix was a bug.
-  test.each(['root', 'copilot'])('whitespace session_result resolved (copilot): %s announces a clean "Completed"', (variant) => {
+  test('whitespace session_result resolved (copilot): announces a clean "Completed"', () => {
     const msg = {
       id: 'm-blank',
       type: 'session_result',
@@ -466,7 +464,7 @@ describe('DRIFT resolutions (H2 useSessionView — one behavior per drift)', () 
       secondary_type: 'session_result',
       text_content: '   '
     }
-    const d = decideAnnouncement(msg, ctx(variant))
+    const d = decideAnnouncement(msg, ctx('root'))
     expect(d.announcement).toBe('Completed')
   })
 
@@ -475,9 +473,9 @@ describe('DRIFT resolutions (H2 useSessionView — one behavior per drift)', () 
   // announcer, message.wasStreamed from the ACP hook) and STORES the normalized
   // content so the following session_result still collapses to
   // 'Completed' (root's skip left the ref untouched and re-read the reply).
-  test.each(['root', 'copilot'])('streaming dedup resolved: %s skips the finalized re-announce and stores the dedup content (flag input)', (variant) => {
+  test('streaming dedup resolved: skips the finalized re-announce and stores the dedup content (flag input)', () => {
     const msg = FIXTURES.assistant_text
-    const d = decideAnnouncement(msg, ctx(variant, {
+    const d = decideAnnouncement(msg, ctx('root', {
       streamingDedupPending: true,
       lastAssistantNormalized: 'prev'
     }))
@@ -491,9 +489,9 @@ describe('DRIFT resolutions (H2 useSessionView — one behavior per drift)', () 
     expect(d.trace.map(t => t.name)).toEqual(['a11y_announce.streaming_dedup'])
   })
 
-  test.each(['root', 'copilot'])('streaming dedup resolved: %s skips a wasStreamed assistant_text/thinking message (ACP input)', (variant) => {
+  test('streaming dedup resolved: skips a wasStreamed assistant_text/thinking message (ACP input)', () => {
     const streamedReply = { ...FIXTURES.assistant_text, id: 'm-streamed', wasStreamed: true }
-    const d = decideAnnouncement(streamedReply, ctx(variant))
+    const d = decideAnnouncement(streamedReply, ctx('root'))
     expect(d.route).toBe(ROUTE_NONE)
     expect(d.clearStreamingDedupFlag).toBe(false) // no hook flag to reset
     expect(d.lastAssistantNormalized)
@@ -501,7 +499,7 @@ describe('DRIFT resolutions (H2 useSessionView — one behavior per drift)', () 
     expect(d.lastAssistantRoute).toBe(ROUTE_LIVE_REGION) // CORRECTION 2026-07
 
     const streamedThinking = { ...FIXTURES.thinking, id: 'm-streamed-think', wasStreamed: true }
-    const t = decideAnnouncement(streamedThinking, ctx(variant, { lastAssistantNormalized: 'prev' }))
+    const t = decideAnnouncement(streamedThinking, ctx('root', { lastAssistantNormalized: 'prev' }))
     expect(t.route).toBe(ROUTE_NONE)
     expect(t.lastAssistantNormalized).toBe('prev') // thinking never touches the dedup store
     expect(t.lastAssistantRoute).toBeNull()
@@ -525,15 +523,15 @@ describe('CORRECTION 2026-07: session_result collapses ONLY for a body heard on 
   const body = FIXTURES.assistant_text.text_content
   const resultWithBody = { ...FIXTURES.session_result, text_content: body }
 
-  test.each(['root', 'copilot'])('%s: streamed body never audible on the TTS path → completion READS the summary body', (variant) => {
+  test('streamed body never audible on the TTS path → completion READS the summary body', () => {
     // ACP reply streamed while everything routes to speak(); the assistant
     // voice category is not enabled → phrases were dropped, nothing was heard.
     const tts = { voiceSettings: { voiceMode: 'tts' } }
     const streamed = { ...FIXTURES.assistant_text, id: 'm-str-tts', wasStreamed: true }
-    const first = decideAnnouncement(streamed, ctx(variant, tts))
+    const first = decideAnnouncement(streamed, ctx('root', tts))
     expect(first.lastAssistantRoute).toBeNull() // stored as NOT audible
 
-    const second = decideAnnouncement(resultWithBody, ctx(variant, {
+    const second = decideAnnouncement(resultWithBody, ctx('root', {
       ...tts,
       lastAssistantNormalized: first.lastAssistantNormalized,
       lastAssistantRoute: first.lastAssistantRoute
@@ -544,13 +542,13 @@ describe('CORRECTION 2026-07: session_result collapses ONLY for a body heard on 
     expect(second.trace.map(t => t.name)).toContain('a11y_announce.session_result_new')
   })
 
-  test.each(['root', 'copilot'])('%s: streamed body genuinely spoken on Kokoro (assistant category enabled) → completion collapses', (variant) => {
+  test('streamed body genuinely spoken on Kokoro (assistant category enabled) → completion collapses', () => {
     const tts = { voiceSettings: { voiceMode: 'tts', assistant: { enabled: true } } }
     const streamed = { ...FIXTURES.assistant_text, id: 'm-str-heard', wasStreamed: true }
-    const first = decideAnnouncement(streamed, ctx(variant, tts))
+    const first = decideAnnouncement(streamed, ctx('root', tts))
     expect(first.lastAssistantRoute).toBe(ROUTE_SPEAK)
 
-    const second = decideAnnouncement(resultWithBody, ctx(variant, {
+    const second = decideAnnouncement(resultWithBody, ctx('root', {
       ...tts,
       lastAssistantNormalized: first.lastAssistantNormalized,
       lastAssistantRoute: first.lastAssistantRoute
@@ -559,13 +557,13 @@ describe('CORRECTION 2026-07: session_result collapses ONLY for a body heard on 
     expect(second.trace.map(t => t.name)).toContain('a11y_announce.session_result_duplicate')
   })
 
-  test.each(['root', 'copilot'])('%s: body heard via live region, completion via TTS (user tabbed away) → completion READS the summary body', (variant) => {
+  test('body heard via live region, completion via TTS (user tabbed away) → completion READS the summary body', () => {
     // Body announced while focused (live region)…
-    const first = decideAnnouncement(FIXTURES.assistant_text, ctx(variant))
+    const first = decideAnnouncement(FIXTURES.assistant_text, ctx('root'))
     expect(first.lastAssistantRoute).toBe(ROUTE_LIVE_REGION)
 
     // …completion arrives after the browser lost focus → speak/Kokoro path.
-    const second = decideAnnouncement(resultWithBody, ctx(variant, {
+    const second = decideAnnouncement(resultWithBody, ctx('root', {
       browserHasFocus: false,
       lastAssistantNormalized: first.lastAssistantNormalized,
       lastAssistantRoute: first.lastAssistantRoute
