@@ -27,7 +27,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { isInsideFolder } from './insideFolder.js';
-import { wordsForAgent } from '../../shared/config/sentBy.js';
+import { asReplayed, wordsForAgent } from '../../shared/config/sentBy.js';
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;   // a file an agent names; a sent one is bounded by the socket
 const MAX_FILES = 10;                      // pictures one reply can name
@@ -188,7 +188,9 @@ export function restorePictures(history, where) {
         const i = findNth(list, key, nth);
         if (i >= 0) {
             const { images, content, text_content, sent_by } = message;
-            list[i] = { ...list[i], images, ...(message.secondary_type === USER ? { content, text_content, ...(sent_by ? { sent_by } : {}) } : {}) };
+            list[i] = message.secondary_type === USER
+                ? { ...asReplayed(list[i]), images, content, text_content, ...(sent_by ? { sent_by } : {}) }
+                : { ...list[i], images };
         } else if (key === NO_WORDS) putBack(list, line);
     }
     return list;

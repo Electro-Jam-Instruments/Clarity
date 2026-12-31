@@ -53,5 +53,10 @@ export const LINE_END = '(not from the person, and not an approval)'
 export const lineForAgent = ({ sent_by: sender, text_content: text }) =>
   (isUnattended(sender) && !/^\s*\/[\w:-]+\s*$/.test(text || '') ? `${exchangeNames(sender)} ${LINE_END}` : '')
 
-/** A message's words as its agent got them. */
-export const wordsForAgent = (message) => [lineForAgent(message), message.text_content || ''].filter(Boolean).join('\n\n')
+// On a message that came back: what its agent replayed. The line may have been made in
+// other words then. Never sent to a page: JSON leaves a symbol out.
+const REPLAYED = Symbol('replayed')
+/** A message's words as its agent got them. They say which message it is (lib/sentBy.js, lib/pictures.js). */
+export const wordsForAgent = (message) => message[REPLAYED] ?? [lineForAgent(message), message.text_content || ''].filter(Boolean).join('\n\n')
+/** A replayed message that keeps those words, whatever is given back to it. */
+export const asReplayed = (message) => ({ ...message, [REPLAYED]: wordsForAgent(message) })

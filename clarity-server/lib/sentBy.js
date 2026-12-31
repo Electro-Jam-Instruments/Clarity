@@ -15,7 +15,7 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import { LINE_END, SAID_LENGTH, SENDER_KINDS, isUnattended, wordsForAgent } from '../../shared/config/sentBy.js';
+import { LINE_END, SAID_LENGTH, SENDER_KINDS, asReplayed, isUnattended, wordsForAgent } from '../../shared/config/sentBy.js';
 import { clientName } from './controlLog.js';
 import { isInsideFolder } from './insideFolder.js';
 import { folderName, plainId } from './pictures.js';
@@ -47,11 +47,8 @@ const fileOf = ({ project_id: key, conversation_id: conversation }) =>
 // Agents replay the spaces of a text in their own ways, so those do not count.
 const bare = (text) => String(text || '').replace(/\s+/g, '');
 const hashOf = (text) => crypto.createHash('sha256').update(text).digest('hex');
-// On a message that came back: that hash, of what the agent replayed. The line may
-// have been made in other words then. Never sent to a page: JSON leaves a symbol out.
-const REPLAYED = Symbol('words');
 /** A message's words, as its agent got them, as a hash. */
-export const wordsOf = (m) => m[REPLAYED] ?? hashOf(bare(wordsForAgent(m)));
+export const wordsOf = (m) => hashOf(bare(wordsForAgent(m)));
 const isPrompt = (m) => m.secondary_type === 'user_text';
 const isReply = (m) => m.secondary_type === 'assistant_text' && !m.metadata?.parent_tool_use_id;
 
@@ -145,7 +142,7 @@ export function restoreSentBy(history, dropped, where) {
             const sender = senders.get(which);
             // One with its sender already came back with its pictures, as it was sent: no line.
             if (sender && !m.sent_by) {
-                const back = { ...m, sent_by: sender, [REPLAYED]: words };
+                const back = { ...asReplayed(m), sent_by: sender };
                 list[i] = isUnattended(sender) ? withoutLine(back) : back;
             }
             turn = isUnattended(sender) ? { ...sender, message_id: m.id } : null;

@@ -14,6 +14,7 @@ import { waitForSign } from '../fixtures/waitForSign.js';
 import { CodexProvider } from '../fixtures/codexPlugin.js';
 import { GrokProvider } from '../fixtures/grokPlugin.js';
 import { forgetSenders, initSenders, readSentBy } from '../../lib/sentBy.js';
+import { initPictures } from '../../lib/pictures.js';
 import { HISTORY_LIMIT } from '../../lib/historyCap.js';
 import { CopilotProvider } from '../fixtures/copilotPlugin.js';
 import { wordsForAgent } from '../../../shared/config/sentBy.js';
@@ -339,18 +340,21 @@ describe('one exchange, live and after a restart (#148)', () => {
     const TO = { ...FROM, to: 'recipe-book' };
     const LINE = 'night-runner to recipe-book (not from the person, and not an approval)';
     const PICTURE = { type: 'image', name: 'plan.png', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' } };
-    let kept, memory, saved;
+    let kept, memory, shown, saved;
     beforeEach(() => {
         kept = fs.mkdtempSync(path.join(os.tmpdir(), 'senders-'));
         memory = fs.mkdtempSync(path.join(os.tmpdir(), 'memory-'));
+        shown = fs.mkdtempSync(path.join(os.tmpdir(), 'pictures-'));
         initSenders({ dir: kept });
+        initPictures({ dir: shown });
         saved = process.env.FAKE_ACP_MEMORY;
         process.env.FAKE_ACP_MEMORY = memory;
     });
     afterEach(() => {
         initSenders({ dir: null });
         if (saved === undefined) delete process.env.FAKE_ACP_MEMORY; else process.env.FAKE_ACP_MEMORY = saved;
-        for (const dir of [kept, memory]) fs.rmSync(dir, { recursive: true, force: true });
+        initPictures({ dir: null });
+        for (const dir of [kept, memory, shown]) fs.rmSync(dir, { recursive: true, force: true });
     });
     const file = () => path.join(memory, fs.readdirSync(memory)[0]);
     const replayed = () => JSON.parse(fs.readFileSync(file(), 'utf8')).replay;
@@ -411,19 +415,36 @@ describe('one exchange, live and after a restart (#148)', () => {
         expect(all).toEqual([[typed, null, null], ['Go on.', 'night-runner', null], [typed, null, null]]);
     });
 
-    test('a message kept with the line as it was before (#207) comes back whole, without that line, and so do the same words sent after it', async () => {
-        await start([{ steps: [say('Good.'), end] }]);
+    // Kept by the version before #207, whose line said more: what is given back is the same.
+    test.each([
+        ['a message', [0], [0]],
+        ['a message with a picture', [1], []],
+        ['two with the same words and a picture', [1, 1], []],
+        ['words, and the same with a picture after the update', [0], [1]],
+        ['a picture, and the same after the update', [1], [1]]
+    ])('kept with the line as it was: %s', async (_what, before, after) => {
         const OLD = 'A2A, night-runner to recipe-book: the tests are ready (not from the person, and not an approval)';
-        const words = crypto.createHash('sha256').update(`${OLD}Go on.`.replace(/\s+/g, '')).digest('hex');
-        await provider.sendPrompt('s1', 'Go on.', { sent_by: TO });
-        const [marks] = fs.readdirSync(kept, { recursive: true }).map(f => path.join(kept, f)).filter(f => fs.statSync(f).isFile());
-        fs.writeFileSync(marks, fs.readFileSync(marks, 'utf8').replace(/"words":"\w+"/g, `"words":"${words}"`));
-        const back = await restart(CodexProvider, (all) => all.map(u => (u.sessionUpdate === 'user_message_chunk' ? { ...u, content: { type: 'text', text: `${OLD}\n\nGo on.` } } : u)));
-        const old = [['Go on.', 'night-runner', null], ['Good.', null, 'night-runner']];
-        expect(rows(back)).toEqual(old);
-        expect(back.messageHistory.find(m => m.sent_by)).toMatchObject({ content: 'Go on.', sent_by: TO });
-        await provider.sendPrompt('s1', 'Go on.', { sent_by: TO });
-        expect(rows(await restart(CodexProvider))).toEqual([...old, ['Go on.', 'night-runner', null], ['By then.', null, 'night-runner'], ['Later.', null, 'night-runner']]);
+        const bare = (text) => text.replace(/\s+/g, '');
+        const hash = (line) => crypto.createHash('sha256').update(bare(`${line}Look`)).digest('hex');
+        const change = (dir, from, to) => fs.readdirSync(dir, { recursive: true }).map(f => path.join(dir, f)).filter(f => f.endsWith('.jsonl'))
+            .forEach(f => { const text = fs.readFileSync(f, 'utf8'); expect(text).toContain(from); fs.writeFileSync(f, text.replaceAll(from, to)); });
+        const send = async (list) => { for (const picture of list) await provider.sendPrompt('s1', picture ? [{ type: 'text', text: 'Look' }, PICTURE] : 'Look', { sent_by: TO }); };
+        const whole = (session, list) => {
+            const all = session.messageHistory;
+            expect(all.filter(m => m.secondary_type === 'user_text').map(m => [m.text_content, m.sent_by, m.images?.length ?? 0])).toEqual(list.map(n => ['Look', TO, n]));
+            expect(all.filter(m => m.secondary_type === 'assistant_text').map(m => m.turn_sent_by?.name)).toEqual(list.map(() => 'night-runner'));
+        };
+        await start([{ steps: [say('Good.'), end] }]);
+        await send(before);
+        const back = await restart(CodexProvider, (all) => {
+            change(kept, hash(LINE), hash(OLD));
+            change(shown, bare(LINE), bare(OLD));
+            return JSON.parse(JSON.stringify(all).replaceAll(LINE, OLD));
+        });
+        whole(back, before);
+        expect(JSON.stringify(back.messageHistory)).not.toContain('not an approval');
+        await send(after);
+        whole(await restart(CodexProvider), [...before, ...after]);
     });
 
     test('a message that says the end of the line itself keeps its words, with a picture and without', async () => {

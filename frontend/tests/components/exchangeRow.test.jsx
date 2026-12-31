@@ -100,6 +100,13 @@ test.each([
   }
 })
 
+test('open, with no subject: the names, and the message once', async () => {
+  render(view(exchange('u1', { ...FROM, subject: undefined })))
+  await goTo('u1')
+  await key('Enter')
+  expect(names()).toEqual(['night-runner to recipe-book\n\nAll 40 pass.', '🤖 Good work.'])
+})
+
 test('closed, it has room for two whole lines at any text size, and the rest is cut; open, for all of it', async () => {
   render(view(exchange('u1')))
   const { style } = rowOf('u1').querySelector('.message-visual').parentElement
