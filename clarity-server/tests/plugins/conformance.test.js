@@ -9,8 +9,7 @@ import { providerForManifest, fakeAcpBackend, runPluginConformance } from '../..
 import copilot from '../../plugins/copilot/index.js';
 import codex from '../../plugins/codex/index.js';
 import grok from '../../plugins/grok/index.js';
-
-const jestApi = { describe, test, expect };
+import { conformanceApi as jestApi } from '../fixtures/conformanceApi.js';
 
 const harnessFor = (manifest, extra = {}) => ({
   name: manifest.id,

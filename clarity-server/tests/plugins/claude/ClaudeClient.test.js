@@ -8,6 +8,7 @@ import os from 'os';
 import path from 'path';
 import { providerForManifest, runPluginConformance, recordEvents, waitFor } from '../../../lib/plugin-kit.js';
 import claude from '../../../plugins/claude/index.js';
+import { conformanceApi } from '../../fixtures/conformanceApi.js';
 import { installFakeClaude, fakeClaudeBackend } from './fakeClaude.js';
 import { initSenders } from '../../../lib/sentBy.js';
 import { getConversationId, setConversationId } from '../../../src/conversationStore.js';
@@ -25,9 +26,12 @@ runPluginConformance({
     name: 'claude',
     create() {
         const backend = fakeClaudeBackend(fake.root);
-        return { provider: providerForManifest(claude), backend };
+        const provider = providerForManifest(claude);
+        // What Node says when it can't start, or stop, the program.
+        backend.crash = () => [...provider.sessions.values()].at(-1).client.process.emit('error', new Error('the agent crashed'));
+        return { provider, backend };
     },
-}, { describe, test, expect });
+}, conformanceApi);
 
 describe('Claude Code sessions', () => {
     let provider, backend, seen, workingDir, unquiet;
