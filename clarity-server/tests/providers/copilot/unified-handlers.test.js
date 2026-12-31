@@ -11,6 +11,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { __resetControlLogForTests, initControlLog } from '../../../lib/controlLog.js';
+import { waitForSign } from '../../fixtures/waitForSign.js';
 
 const { attachUnifiedHandlers } = await import('../../../lib/socket/unified-handlers.js');
 const { historyPage } = await import('../../../lib/historyCap.js');
@@ -117,6 +118,10 @@ function createMockProvider() {
   return provider;
 }
 
+/** The server has answered the page; a second is plenty, and a dead connection fails at once. */
+const answered = (ack) => waitForSign(() => ack.mock.calls.length, 'the answer to the page', 1000);
+const ask = async (socket, event, data) => { const ack = jest.fn(); await socket.trigger(event, data, ack); await answered(ack); };
+
 describe('unified-handlers', () => {
   let io, provider, ns;
 
@@ -168,6 +173,7 @@ describe('unified-handlers', () => {
 
       const emitted = ns._emitted.find(e => e.event === 'unified:message');
       expect(emitted).toBeDefined();
+      expect(emitted.room).toBe('unified-s1');
       expect(emitted.data.text_content).toBe('Hello');
     });
 
@@ -197,6 +203,7 @@ describe('unified-handlers', () => {
 
       const emitted = ns._emitted.find(e => e.event === 'unified:session-ended');
       expect(emitted).toBeDefined();
+      expect(emitted.room).toBe('unified-s1');
       expect(emitted.data.stop_reason).toBe('end_turn');
     });
 
@@ -214,6 +221,7 @@ describe('unified-handlers', () => {
 
       const emitted = ns._emitted.find(e => e.event === 'unified:error');
       expect(emitted).toBeDefined();
+      expect(emitted.room).toBe('unified-s1');
       expect(emitted.data.error).toBe('Something failed');
     });
   });
@@ -232,8 +240,7 @@ describe('unified-handlers', () => {
 
       await socket.trigger('unified:start-session', { project_id: P1 }, ack);
 
-      // Wait for async handler
-      await new Promise(r => setTimeout(r, 10));
+      await answered(ack);
 
       const mintedId = provider.startSession.mock.calls[0][0];
       // Unique per run, and NOT derivable from the project.
@@ -254,10 +261,8 @@ describe('unified-handlers', () => {
       // replacement — the whole reason the run-counter workaround is gone.
       const socket = ns.simulateConnection();
 
-      await socket.trigger('unified:start-session', { project_id: P1 }, jest.fn());
-      await new Promise(r => setTimeout(r, 10));
-      await socket.trigger('unified:start-session', { project_id: P1 }, jest.fn());
-      await new Promise(r => setTimeout(r, 10));
+      await ask(socket, 'unified:start-session', { project_id: P1 });
+      await ask(socket, 'unified:start-session', { project_id: P1 });
 
       const first = provider.startSession.mock.calls[0][0];
       const second = provider.startSession.mock.calls[1][0];
@@ -274,8 +279,7 @@ describe('unified-handlers', () => {
       const socket = localNs.simulateConnection();
 
       setProject('grok');
-      await socket.trigger('unified:start-session', { project_id: P1 }, jest.fn());
-      await new Promise(r => setTimeout(r, 10));
+      await ask(socket, 'unified:start-session', { project_id: P1 });
 
       expect(grok.startSession).toHaveBeenCalledWith(
         expect.stringMatching(/^grok-[0-9a-f-]{36}$/), '/project', expect.any(Object)
@@ -296,8 +300,7 @@ describe('unified-handlers', () => {
       const socket = localNs.simulateConnection();
 
       setProject('codex');
-      await socket.trigger('unified:start-session', { project_id: P1 }, jest.fn());
-      await new Promise(r => setTimeout(r, 10));
+      await ask(socket, 'unified:start-session', { project_id: P1 });
 
       expect(codex.startSession).toHaveBeenCalledWith(
         expect.stringMatching(/^codex-[0-9a-f-]{36}$/), '/project', expect.any(Object)
@@ -316,8 +319,7 @@ describe('unified-handlers', () => {
       const socket = localNs.simulateConnection();
 
       setProject('codex');
-      await socket.trigger('unified:start-session', { project_id: P1, context: 'long_context' }, jest.fn());
-      await new Promise(r => setTimeout(r, 10));
+      await ask(socket, 'unified:start-session', { project_id: P1, context: 'long_context' });
 
       const opts = codex.startSession.mock.calls[0][2];
       expect(opts.context).toBeUndefined();
@@ -335,8 +337,7 @@ describe('unified-handlers', () => {
       const socket = localNs.simulateConnection();
 
       projectStore.p1 = { project_id: 'p1', working_dir: '/project', session_type: 'copilot', agent: 'helper' };
-      await socket.trigger('unified:start-session', { project_id: P1, context: 'long_context' }, jest.fn());
-      await new Promise(r => setTimeout(r, 10));
+      await ask(socket, 'unified:start-session', { project_id: P1, context: 'long_context' });
 
       const opts = copilot.startSession.mock.calls[0][2];
       expect(opts.context).toBe('long_context');
@@ -355,15 +356,13 @@ describe('unified-handlers', () => {
       const socket = localNs.simulateConnection();
 
       projectStore.p1 = { project_id: 'p1', working_dir: '/project', session_type: 'grok', always_approve: false, sandbox: 'strict' };
-      await socket.trigger('unified:start-session', { project_id: P1 }, jest.fn());
-      await new Promise(r => setTimeout(r, 10));
+      await ask(socket, 'unified:start-session', { project_id: P1 });
       const grokOpts = grok.startSession.mock.calls[0][2];
       expect(grokOpts.alwaysApprove).toBe(false);
       expect(grokOpts.sandbox).toBe('strict');
 
       projectStore.p1 = { project_id: 'p1', working_dir: '/project2', session_type: 'copilot', always_approve: false, sandbox: 'strict' };
-      await socket.trigger('unified:start-session', { project_id: P1 }, jest.fn());
-      await new Promise(r => setTimeout(r, 10));
+      await ask(socket, 'unified:start-session', { project_id: P1 });
       const copilotOpts = copilot.startSession.mock.calls[0][2];
       expect(copilotOpts.alwaysApprove).toBeUndefined();
       expect(copilotOpts.sandbox).toBeUndefined();
@@ -382,8 +381,7 @@ describe('unified-handlers', () => {
       const socket = localNs.simulateConnection();
 
       projectStore.p1 = { project_id: 'p1', working_dir: '/locked', session_type: 'claude', skip_permissions: false, continue: false, cli_args: ['--add-dir', 'docs'], chrome: true };
-      await socket.trigger('unified:start-session', { project_id: P1 }, jest.fn());
-      await new Promise(r => setTimeout(r, 10));
+      await ask(socket, 'unified:start-session', { project_id: P1 });
       const locked = claude.startSession.mock.calls[0][2];
       expect(locked.alwaysApprove).toBe(false);
       expect(locked.continue).toBe(false);
@@ -391,8 +389,7 @@ describe('unified-handlers', () => {
       expect(locked.plugin).toEqual({ chrome: true });
 
       projectStore.p1 = { project_id: 'p1', working_dir: '/open', session_type: 'claude', always_approve: false };
-      await socket.trigger('unified:start-session', { project_id: P1 }, jest.fn());
-      await new Promise(r => setTimeout(r, 10));
+      await ask(socket, 'unified:start-session', { project_id: P1 });
       const open = claude.startSession.mock.calls[1][2];
       expect(open.alwaysApprove).toBe(true);
       expect(open.agentArgs).toBeUndefined();
@@ -409,7 +406,7 @@ describe('unified-handlers', () => {
 
       setProject('codex');
       await socket.trigger('unified:start-session', { project_id: P1 }, ack);
-      await new Promise(r => setTimeout(r, 10));
+      await answered(ack);
 
       expect(copilot.startSession).not.toHaveBeenCalled();
       expect(ack).toHaveBeenCalledWith(expect.objectContaining({ error: expect.stringMatching(/runs codex/) }));
@@ -420,7 +417,7 @@ describe('unified-handlers', () => {
       const ack = jest.fn();
 
       await socket.trigger('unified:start-session', {}, ack);
-      await new Promise(r => setTimeout(r, 10));
+      await answered(ack);
 
       expect(ack).toHaveBeenCalledWith(expect.objectContaining({
         error: expect.stringContaining('Unknown project')
@@ -433,8 +430,7 @@ describe('unified-handlers', () => {
       const ack = jest.fn();
 
       await socket.trigger('unified:start-session', { project_id: P1 }, ack);
-
-      await new Promise(r => setTimeout(r, 10));
+      await answered(ack);
 
       expect(ack).toHaveBeenCalledWith(expect.objectContaining({
         error: 'gh not found'
@@ -453,8 +449,7 @@ describe('unified-handlers', () => {
         session_id: 's1',
         prompt: 'Hello'
       }, ack);
-
-      await new Promise(r => setTimeout(r, 10));
+      await answered(ack);
 
       expect(provider.sendPrompt).toHaveBeenCalledWith('s1', 'Hello', { client_message_id: null });
       expect(ack).toHaveBeenCalledWith({ ok: true });
@@ -510,7 +505,7 @@ describe('unified-handlers', () => {
       const ack = jest.fn();
 
       await socket.trigger('unified:send-message', { session_id: 'rested-1', prompt: 'Back again' }, ack);
-      await new Promise(r => setTimeout(r, 20));
+      await answered(ack);
 
       expect(provider.startSession).toHaveBeenCalledWith(expect.any(String), '/project', expect.objectContaining({ resume: true, project_id: P1 }));
       const woken = provider.startSession.mock.calls[0][0];
@@ -540,10 +535,12 @@ describe('unified-handlers', () => {
 
       page.trigger('unified:start-session', { project_id: P1, resume: true }, pageAck);
       program.trigger('unified:send-message', { session_id: 'rested-2', prompt: 'Back again' }, programAck);
-      for (let i = 0; i < 20 && !finishStart; i++) await new Promise(r => setTimeout(r, 5));
+      await waitForSign(() => finishStart, 'the start');
+      // A second start would come now; there is no sign for one that does not come.
       await new Promise(r => setTimeout(r, 20));
       finishStart();
-      await new Promise(r => setTimeout(r, 30));
+      await answered(pageAck);
+      await answered(programAck);
 
       expect(provider.startSession).toHaveBeenCalledTimes(1);
       const one = provider.startSession.mock.calls[0][0];
@@ -559,7 +556,7 @@ describe('unified-handlers', () => {
       const socket = ns.simulateConnection();
       const ack = jest.fn();
       await socket.trigger('unified:send-message', { session_id: 'gone-1', prompt: 'Hello?' }, ack);
-      await new Promise(r => setTimeout(r, 10));
+      await answered(ack);
       expect(provider.startSession).not.toHaveBeenCalled();
       expect(ack).toHaveBeenCalledWith(expect.objectContaining({ error: 'Session gone-1 not found' }));
     });
@@ -569,7 +566,7 @@ describe('unified-handlers', () => {
       const ack = jest.fn();
 
       await socket.trigger('unified:send-message', { session_id: 's1' }, ack);
-      await new Promise(r => setTimeout(r, 10));
+      await answered(ack);
 
       expect(ack).toHaveBeenCalledWith(expect.objectContaining({
         error: expect.stringContaining('required')
