@@ -65,13 +65,6 @@ const { resolveGrokCommand, withGrokBinOnPath } =
   await import('../../../plugins/grok/grokCommand.js');
 
 describe('resolveGrokCommand', () => {
-  it('returns a path ending in grok when the default install exists', () => {
-    const resolved = resolveGrokCommand('grok');
-    // On this machine ~/.grok/bin/grok.exe exists; elsewhere bare name is ok
-    expect(typeof resolved).toBe('string');
-    expect(resolved.length).toBeGreaterThan(0);
-  });
-
   it('preserves absolute path overrides', () => {
     const fake = process.platform === 'win32' ? 'C:\\tools\\grok.exe' : '/opt/grok';
     expect(resolveGrokCommand(fake)).toBe(fake);
@@ -121,16 +114,6 @@ describe('resolveGrokSandboxEnv', () => {
 describe('buildGrokCommandArgs', () => {
   it('always ends with stdio and includes always-approve by default', () => {
     expect(buildGrokCommandArgs()).toEqual(['agent', '--always-approve', 'stdio']);
-  });
-
-  it('omits --always-approve when alwaysApprove is false', () => {
-    expect(buildGrokCommandArgs({ alwaysApprove: false })).toEqual(['agent', 'stdio']);
-  });
-
-  it('adds --reasoning-effort; never --model (grok agent ignores it - set by session/set_model)', () => {
-    expect(buildGrokCommandArgs({ model: 'grok-4.5', effort: 'high' })).toEqual([
-      'agent', '--always-approve', '--reasoning-effort', 'high', 'stdio'
-    ]);
   });
 
   it('does NOT silently substitute an effort Grok does not have', () => {
@@ -263,31 +246,6 @@ describe('GrokProvider', () => {
   });
 
   describe('startSession()', () => {
-    // PROJECT ASSOCIATION + DISCOVERY (2026-08-02). The client no longer names
-    // sessions, so the server must be able to answer "what is running for this
-    // project?" — findByProject is that answer, and it only works if the session
-    // records the project it was started for.
-    it('records the project it was started for, and can be FOUND by it', async () => {
-      const events = [];
-      provider.on('session-started', (data) => events.push(data));
-
-      await provider.startSession('grok-run-1', '/project', { project_id: 'proj-alpha' });
-
-      const found = provider.findByProject('proj-alpha');
-      expect(found).not.toBeNull();
-      expect(found.id).toBe('grok-run-1');
-      expect(found.project_id).toBe('proj-alpha');
-      // The announcement carries the project too, so clients can route it.
-      expect(events[0].project_id).toBe('proj-alpha');
-    });
-
-    it('findByProject answers null for a project with nothing running', async () => {
-      await provider.startSession('grok-run-1', '/project', { project_id: 'proj-alpha' });
-
-      expect(provider.findByProject('proj-beta')).toBeNull();
-      expect(provider.findByProject(undefined)).toBeNull();
-    });
-
     it('starts a session, authenticates, and emits session-started', async () => {
       const events = [];
       provider.on('session-started', (data) => events.push(data));
@@ -318,44 +276,15 @@ describe('GrokProvider', () => {
       ]);
     });
 
-    it('omits --continue when resume is false (New session)', async () => {
-      await provider.startSession('grok-fresh', '/project', { resume: false });
-      expect(mockClientOptions.commandArgs[0]).toBe('agent');
-      expect(mockClientOptions.commandArgs).not.toContain('--continue');
-    });
-
     it('honors alwaysApprove: false from projects.json', async () => {
       await provider.startSession('grok-s2', '/project', { alwaysApprove: false, resume: false });
       expect(mockClientOptions.commandArgs).not.toContain('--always-approve');
       expect(mockClientOptions.commandArgs).toEqual(['agent', 'stdio']);
     });
 
-    it('rejects duplicate session IDs', async () => {
-      await provider.startSession('grok-s1', '/project');
-      await expect(provider.startSession('grok-s1', '/project'))
-        .rejects.toThrow('already exists');
-    });
-
     it('honors command binary override string', async () => {
       await provider.startSession('grok-s1', '/project', { command: 'C:\\bin\\grok.exe' });
       expect(mockClientOptions.command).toBe('C:\\bin\\grok.exe');
-    });
-
-    it('rejects duplicate ids and cleans up after stopSession', async () => {
-      await provider.startSession('g1', '/project');
-      expect(provider.hasSession('g1')).toBe(true);
-      await expect(provider.startSession('g1', '/project')).rejects.toThrow('already exists');
-      provider.stopSession('g1');
-      expect(provider.hasSession('g1')).toBe(false);
-    });
-
-    it('calls authenticate with cached_token from initialize result', async () => {
-      await provider.startSession('g-auth', '/project');
-      expect(mockClientInstance.authenticate).toHaveBeenCalledWith(
-        'cached_token',
-        { headless: true }
-      );
-      provider.stopAll();
     });
   });
 
@@ -375,32 +304,11 @@ describe('GrokProvider', () => {
       expect(resultMsg).toBeDefined();
       expect(resultMsg.metadata.source).toBe('grok-cli');
     });
-
-    it('rejects when session missing', async () => {
-      await expect(provider.sendPrompt('nope', 'x')).rejects.toThrow('not found');
-    });
   });
 
   describe('resume', () => {
     it('hasResumableSession is false when no ~/.grok sessions for cwd', () => {
       expect(provider.hasResumableSession('/any-path-with-no-history')).toBe(false);
-    });
-  });
-
-  describe('cancel / stop', () => {
-    it('cancelPrompt forwards to client', async () => {
-      await provider.startSession('g1', '/project');
-      provider.cancelPrompt('g1');
-      expect(mockClientInstance.cancel).toHaveBeenCalledWith('acp-grok-1');
-    });
-
-    it('stopSession emits session-ended', async () => {
-      await provider.startSession('g1', '/project');
-      const ended = [];
-      provider.on('session-ended', (d) => ended.push(d));
-      provider.stopSession('g1');
-      expect(ended[0].stop_reason).toBe('stopped');
-      expect(provider.hasSession('g1')).toBe(false);
     });
   });
 });

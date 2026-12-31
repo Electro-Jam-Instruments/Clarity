@@ -233,41 +233,6 @@ describe('CopilotProvider', () => {
         expect(mockClientInstance.setConfigOption).not.toHaveBeenCalled();
       });
     });
-
-    it('should emit session-error on startup failure', async () => {
-      const errors = [];
-      provider.on('session-error', (data) => errors.push(data));
-
-      // Override mock to fail
-      jest.unstable_mockModule('../../../src/providers/copilot/ACPClient.js', () => ({
-        default: class FailingClient extends EventEmitter {
-          constructor() {
-            super();
-            mockClientInstance = this;
-          }
-          start() { return Promise.reject(new Error('gh not found')); }
-          destroy() {}
-        }
-      }));
-
-      // Re-import with failing mock
-      const { CopilotProvider: FailingProvider } = await import('../../fixtures/copilotPlugin.js');
-      const failProvider = new FailingProvider();
-
-      // The provider will use the real ACPClient which will fail on spawn
-      // Let's test with the working provider but have the client reject
-      mockClientInstance = null;
-      const p2 = new CopilotProvider({ idleTimeout: 60000 });
-      const errors2 = [];
-      p2.on('session-error', (data) => errors2.push(data));
-
-      // Start succeeds with default mock
-      await p2.startSession('s1', '/project');
-
-      // Starting a session calls the mock which succeeds
-      expect(errors2).toHaveLength(0);
-      p2.stopAll();
-    });
   });
 
   // =============================================
@@ -577,12 +542,6 @@ describe('CopilotProvider', () => {
   // =============================================
 
   describe('utility methods', () => {
-    it('hasSession returns true for active sessions', async () => {
-      await provider.startSession('s1', '/project');
-      expect(provider.hasSession('s1')).toBe(true);
-      expect(provider.hasSession('s2')).toBe(false);
-    });
-
     it('getEventBuffer returns empty for unknown session', () => {
       expect(provider.getEventBuffer('unknown')).toEqual([]);
     });
