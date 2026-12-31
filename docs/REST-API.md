@@ -446,6 +446,7 @@ Body: `{ tag, data }`. Writes one line to the server's log, for diagnostics from
 - It always answers 204.
 - The tag is cut to 60 characters, and the data to 2,000.
 - At most 120 entries a minute are written.
+- Clarity's own page writes a `page-load` line here each time it loads. See [Why a page loaded](TROUBLESHOOTING.md#why-a-page-loaded).
 
 ### POST /api/client-view/request
 

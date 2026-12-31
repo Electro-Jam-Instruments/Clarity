@@ -65,6 +65,8 @@
 //   pins  pinned sessions (issue #169), by keyboard: pin, up, down, unpin, a group, a new
 //          reply, a reload; the order, focus and the one line said after each. Then the pin
 //          against the server's symbol, light and dark, five sizes (fake CLI, free)
+//   whyloaded  the server's log says why each page loaded (issue #202): a plain load,
+//          a reload, a page frozen and woken, and one the browser threw away (no claude)
 //   comeback  what the page keeps and loses when you come back to it (issue #176): connection
 //          restored, page reloaded, server restarted, each from the message list, a session
 //          row and the prompt box. Shows today's losses; PASS = all were read (fake CLI, free)
@@ -11750,6 +11752,80 @@ async function pinsCheck() {
 }
 
 /**
+ * THE BROWSER THROWS THE PAGE AWAY itself, as it does to a tab not looked at when memory is short: asked
+ * on its own page for that, edge://discards. It never does so to a tab being debugged, so the harness
+ * lets go of it, and takes hold of it again once the browser has loaded it.
+ */
+async function throwAway(page) {
+  const browser = `http://127.0.0.1:${lanePort(9333)}/json`
+  const own = `localhost:${lanePort(3002)}`
+  const tab = await (await fetch(`${browser}/new?edge://discards`, { method: 'PUT' })).json()
+  const tabs = await cdpConnect(tab.webSocketDebuggerUrl)
+  const row = `[...document.querySelector('discards-main').shadowRoot.querySelector('discards-tab').shadowRoot.querySelectorAll('#tab-discards-info-table-body tr')].find(r => r.textContent.includes('${own}'))`
+  const state = async () => ((await tabs.evaluate(`(${row} || {}).innerText`)) || '').replace(/\s+/g, ' ')
+  const press = (name) => tabs.evaluate(`[...${row}.querySelectorAll('.actions-cell div')].find(e => e.textContent.trim() === '[${name}]').click()`)
+  await until(async () => / hidden loaded /.test(await state()), 10000, 'the tab in the list of tabs')
+  page.close()
+  await press('Urgent Discard')
+  await until(async () => / unloaded discarded /.test(await state()), 10000, 'the tab put away')
+  say('  the browser says: ' + (await state()).match(/hidden unloaded discarded \(\w+\)/)?.[0])
+
+  await until(() => tabs.evaluate(`![...${row}.querySelectorAll('.actions-cell div')].find(e => e.textContent.trim() === '[Load]').hasAttribute('disabled')`), 10000, 'Load can be pressed')
+  await press('Load')
+  let again = null
+  await until(async () => (again = (await (await fetch(`${browser}/list`)).json()).find(t => t.type === 'page' && t.url.includes(own))), 15000, 'the tab loading again')
+  Object.assign(page, await cdpConnect(again.webSocketDebuggerUrl))
+  await page.send('Page.enable')
+  await page.send('Emulation.setFocusEmulationEnabled', { enabled: true })
+  tabs.close()
+  await fetch(`${browser}/close/${tab.id}`)
+  say('  the page can tell: ' + await page.evaluate(`'document.wasDiscarded is ' + document.wasDiscarded + ', navigation type is ' + performance.getEntriesByType('navigation')[0].type`))
+}
+
+/**
+ * WHYLOADED (issue #202): the server's log says why each page loaded. A plain load, a reload, a page the
+ * browser froze and woke, and a page it really threw away: each gives its own line, once, read from
+ * the server's log. The page thrown away was hidden, and its line says so, how long it was open and its memory.
+ */
+async function whyLoadedCheck() {
+  buildApp()
+  const { ok } = await startDevServer()
+  if (!ok) throw new Error('the server did not come up')
+  const lines = (tag) => fs.readFileSync(path.join(LOGS, 'server.log'), 'utf8').split('\n')
+    .filter(l => l.includes(`[CLIENT] ${tag} `)).map(l => { say('  ' + l.trim()); return JSON.parse(l.slice(l.indexOf('{'), l.lastIndexOf('}') + 1)) })
+  const count = (tag) => fs.readFileSync(path.join(LOGS, 'server.log'), 'utf8').split(`[CLIENT] ${tag} `).length - 1
+  const written = (tag, n) => until(() => count(tag) >= n, 30000, `${tag} line ${n}`)
+
+  const page = await startEdge()
+  await page.send('Page.enable')
+  await page.send('Page.navigate', { url: `http://localhost:${lanePort(3002)}/` })
+  await written('page-load', 1)
+  await page.send('Page.reload', {})
+  await written('page-load', 2)
+  await page.send('Page.setWebLifecycleState', { state: 'frozen' })
+  await page.send('Page.setWebLifecycleState', { state: 'active' })
+  await written('page-woken', 1)
+  await throwAway(page)
+  await written('page-load', 3)
+  // One more load, so that a second line of the one before would be in the log by now.
+  await page.send('Page.reload', {})
+  await written('page-load', 4)
+  page.close()
+
+  const [plain, reload, thrown, last, ...more] = lines('page-load')
+  const woken = lines('page-woken')
+  const checks = {
+    plain: plain.reason === 'plain' && !plain.before,
+    reload: reload.reason === 'reload' && reload.before?.open_seconds >= 0,
+    thrownAway: thrown.reason === 'discarded',
+    pageBefore: thrown.before?.hidden === true && thrown.before.open_seconds >= 0 && thrown.before.js_memory_mb > 0,
+    onceEach: last.reason === 'reload' && more.length === 0 && woken.length === 1
+  }
+  say('  ' + JSON.stringify(checks))
+  say('WHYLOADED RESULT: ' + (Object.values(checks).every(Boolean) ? 'PASS' : 'FAIL'))
+}
+
+/**
  * RAILSTILL (issue #170): the session list stays still while its servers
  * reconnect. Two locked servers, three sessions each (two running), the page
  * from A with focus on a row of B's in the rail. Every order the rail is drawn
@@ -11919,32 +11995,7 @@ async function comeBackCheck() {
         await page.evaluate(`(window.__histories = 0, window.__blocked = false, window.dispatchEvent(new Event('online')))`)
       }
     }
-    // THE BROWSER PUTS THE PAGE AWAY itself, as it does to a tab not looked at when memory is short: asked
-    // on its own page for that, edge://discards. It never does so to a tab being debugged, so the harness
-    // lets go of it, and takes hold of it again once the browser has loaded it.
-    WAYS.discarded = async () => {
-      const tab = await (await fetch(`http://127.0.0.1:${lanePort(9333)}/json/new?edge://discards`, { method: 'PUT' })).json()
-      const tabs = await cdpConnect(tab.webSocketDebuggerUrl)
-      const row = `[...document.querySelector('discards-main').shadowRoot.querySelector('discards-tab').shadowRoot.querySelectorAll('#tab-discards-info-table-body tr')].find(r => r.textContent.includes('localhost:${lanePort(3002)}'))`
-      const state = async () => ((await tabs.evaluate(`(${row} || {}).innerText`)) || '').replace(/\s+/g, ' ')
-      const press = (name) => tabs.evaluate(`[...${row}.querySelectorAll('.actions-cell div')].find(e => e.textContent.trim() === '[${name}]').click()`)
-      await until(async () => / hidden loaded /.test(await state()), 10000, 'the tab in the list of tabs')
-      page.close()
-      await press('Urgent Discard')
-      await until(async () => / unloaded discarded /.test(await state()), 10000, 'the tab put away')
-      say('  the browser says: ' + (await state()).match(/hidden unloaded discarded \(\w+\)/)?.[0])
-
-      await until(() => tabs.evaluate(`![...${row}.querySelectorAll('.actions-cell div')].find(e => e.textContent.trim() === '[Load]').hasAttribute('disabled')`), 10000, 'Load can be pressed')
-      await press('Load')
-      let again = null
-      await until(async () => (again = (await (await fetch(`http://127.0.0.1:${lanePort(9333)}/json/list`)).json()).find(t => t.type === 'page' && t.url.includes(`localhost:${lanePort(3002)}`))), 15000, 'the tab loading again')
-      Object.assign(page, await cdpConnect(again.webSocketDebuggerUrl))
-      await page.send('Page.enable')
-      await page.send('Emulation.setFocusEmulationEnabled', { enabled: true })
-      tabs.close()
-      await fetch(`http://127.0.0.1:${lanePort(9333)}/json/close/` + tab.id)
-      say('  the page can tell: ' + await page.evaluate(`'document.wasDiscarded is ' + document.wasDiscarded + ', navigation type is ' + performance.getEntriesByType('navigation')[0].type`))
-    }
+    WAYS.discarded = () => throwAway(page)
     const only = opt('only', '')
     const shown = []
     for (const [way, comeBack] of Object.entries(WAYS).filter(([w]) => !only || w === only)) {
@@ -15040,6 +15091,8 @@ try {
     await railSettleCheck()
   } else if (mode === 'pins') {
     await pinsCheck()
+  } else if (mode === 'whyloaded') {
+    await whyLoadedCheck()
   } else if (mode === 'comeback') {
     await comeBackCheck()
   } else if (mode === 'railstill') {

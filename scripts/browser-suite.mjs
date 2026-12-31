@@ -102,6 +102,7 @@ export const CHECKS = [
   ['unlockedlink', 'two unlocked servers link the way a person does it (issue #64): Add server says it asked, the other server\'s approve dialog with focus on its text, Approve said once, then both list each other linked and share'],
   ['c2c', 'Clarity to Clarity control: refused when off; restarts and cross-server sends logged and heard; a pass cannot pair or manage access'],
   ['clientlog', "a page's error reaches its locked server's log as a [CLIENT] error line, from another computer"],
+  ['whyloaded', "the server's log says why each page loaded: a plain load, a reload, a page frozen and woken, and one the browser really threw away, each once"],
   ['settings', "a project's saved model and effort start the CLI, whichever device starts it"],
   ['servedstrict', 'two locked members of one set, one pairing link opened at the serving server: both rows connect and load their projects, before and after a reload'],
   ['ownecho', `a prompt sent to Claude and ACP sessions, on the page's own server and another: never read back; the reply once, then "Completed", then Ready`],
@@ -234,10 +235,10 @@ export const MODES_BY_AREA = {
     files: [
       'socketConnection.js', 'loadQueue.js', 'useServerConnections.js', 'useUnifiedSession.js', 'peerTransport.js', 'serverSocket.js', 'safeOn.js',
       'socketAck.js', 'tagHistory.js', 'historyCap.js', 'historyPage.js', 'messageLimit.js', 'wordsOnce.js', 'unified-handlers.js',
-      'conversationStore.js', 'sessionRecord.js', 'folderClaims.js', 'shared/lifecycle/'
+      'conversationStore.js', 'sessionRecord.js', 'folderClaims.js', 'shared/lifecycle/', 'pageLoad.js'
     ],
     modes: [
-      'slowload', 'orderedload', 'slowlink', 'railstill', 'servedstrict', 'realorigins', 'ownecho', 'speechmatrix'
+      'slowload', 'orderedload', 'slowlink', 'railstill', 'servedstrict', 'realorigins', 'ownecho', 'speechmatrix', 'whyloaded'
     ]
   },
   'messages and the prompt box': {

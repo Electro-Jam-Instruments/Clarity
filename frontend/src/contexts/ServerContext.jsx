@@ -16,6 +16,7 @@ import { watchMemberKeys, keyMembersOf, notPairedText, notPairedToSay, sayJoined
 import { watchJoinResults } from '../services/joins.js'
 import { controlNoticeSpeaker } from '../services/controlNotice.js'
 import { noteOwnServerVersion } from '../services/appVersion.js'
+import { pageMayWrite } from '../services/pageLoad.js'
 import { rememberSessionTypes, forgetOtherServers } from '../services/pluginSessionTypes.js'
 import { getApiBase } from '../config/api.js'
 import { isServerConnected, fetchFromServer, SERVER_ANSWER_LIMIT_MS, reviveSockets, holdSockets, noteServerAnswer, SERVER_SOCKET_CONNECTED, SERVER_SOCKET_REFUSED, pageRefusal } from '../services/socketConnection.js'
@@ -585,7 +586,10 @@ export function ServerProvider({ children }) {
             last_seen: new Date().toISOString()
           })
           // It is there: every socket to it whose retries ran out is dialled again.
-          if (!refused && !unknown) reviveSockets({ serverUrl: url })
+          if (!refused && !unknown) {
+            reviveSockets({ serverUrl: url })
+            if (url === getApiBase()) pageMayWrite()
+          }
         } else {
           markHealthFailure(url, `Health: ${data.status}`)
         }

@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **The server's log says why each page loaded.** The browser threw it away, Clarity was updated, it was reloaded, or it was a plain load. Nothing is said or shown. (Issue #202.)
+
 ### Changed
 - **The row of a message between agents says who, to whom, and what was said.** For example: "night-runner to recipe-book: The tests are ready. Two of them were slow." It no longer starts with "A2A" or "Program", and it shows up to two lines. A program can give the name of the one it writes to. (Issue #207.)
 - **Installing and updating are about 20 seconds faster.** Unpacking the package took 25 seconds, and now takes about 4. (Issue #209.)

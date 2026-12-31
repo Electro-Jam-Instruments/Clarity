@@ -9,6 +9,7 @@
 // not tied to one server's version.
 
 import { isServedByServer } from '../config/api.js'
+import { noteUpdateReload } from './pageLoad.js'
 
 // eslint-disable-next-line no-undef
 export const APP_VERSION = typeof __CLARITY_VERSION__ !== 'undefined' ? __CLARITY_VERSION__ : null
@@ -32,9 +33,10 @@ export function noteOwnServerVersion(version, {
 } = {}) {
   if (!served || !appVersion || !version || version === appVersion || offered === version) return false
   offered = version
-  if (isHidden()) { reload(); return true }
+  const reloadForUpdate = () => { noteUpdateReload(); reload() }
+  if (isHidden()) { reloadForUpdate(); return true }
   say(`Clarity on this machine was updated to ${version}. Reload the page to use it - it reloads by itself when you switch away.`)
-  onHidden(reload)
+  onHidden(reloadForUpdate)
   return true
 }
 

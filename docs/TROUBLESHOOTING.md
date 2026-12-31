@@ -118,6 +118,36 @@ For more detail, add the line `LOG_LEVEL=debug` to the `.env` file at the instal
 
 Pairings, removals and session control are also recorded in a file named for the port, such as `control-log-3001.jsonl`. It's in the `.clarity-server` folder of the Windows account that runs Clarity.
 
+## Why a page loaded
+
+Each time the Clarity page loads, it writes one line in its own server's log. Search `clarity-server.log` for `[CLIENT] page-load`.
+
+```text
+[CLIENT] page-load {"at":"2026-12-31T18:20:05.000Z","reason":"discarded","navigation":"back_forward","before":{"open_seconds":5400,"hidden":true,"js_memory_mb":310,"noted_seconds_ago":1260}}
+```
+
+`at` is when the page loaded, in UTC. `reason` is one of these:
+
+- **discarded:** the browser had thrown the page away, usually to save memory. Edge and Chrome say so. Other browsers may not.
+- **update:** Clarity loaded the page again by itself, after an update.
+- **reload:** the page was reloaded.
+- **plain:** any other load, such as a new tab.
+
+`navigation` is the browser's own word for the kind of load.
+
+`before` is about the Clarity page that was in the same tab before this one. That page writes a note when it's hidden, frozen or left. The browser gives no sign at the moment it throws a page away, so these are the values from the last note:
+
+- **open_seconds:** how long the page had been open.
+- **hidden:** whether the page was hidden, such as behind another tab.
+- **js_memory_mb:** roughly how much memory the page's scripts used, in megabytes. The whole tab uses more. Only Edge and Chrome say it.
+- **noted_seconds_ago:** how long before this load the note was written.
+
+What isn't known is left out. A new tab has no `before`. A page that crashed while you were looking at it leaves none either.
+
+A `[CLIENT] page-woken` line means the browser had frozen the page and woke it again, without a load. `frozen_seconds` says for how long.
+
+The lines hold no names, addresses or text from your sessions.
+
 ## Reporting a bug
 
 Use the "Bug report" form on GitHub. It asks for:

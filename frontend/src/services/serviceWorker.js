@@ -13,6 +13,7 @@
 // The first worker on a fresh page changes nothing: the page is already new.
 
 import { announce } from './liveRegion'
+import { noteUpdateReload } from './pageLoad.js'
 
 /**
  * Register public/sw.js and handle a newer worker taking over.
@@ -35,7 +36,7 @@ export function registerServiceWorker({
   sw.addEventListener('controllerchange', () => {
     if (!hadController || handled) return
     handled = true
-    if (!touched) { reload(); return }
+    if (!touched) { noteUpdateReload(); reload(); return }
     say('A new version of the Clarity app is ready. Reload the page to use it.')
   })
   const register = () => sw.register('sw.js').catch((e) => console.log('Service Worker registration failed:', e))
