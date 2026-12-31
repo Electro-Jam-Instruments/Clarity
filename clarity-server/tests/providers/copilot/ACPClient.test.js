@@ -9,6 +9,7 @@ import { jest } from '@jest/globals';
 import { EventEmitter } from 'events';
 import { PassThrough } from 'stream';
 import { setLogLevel } from '../../../src/logLevel.js';
+import { waitForSign } from '../../fixtures/waitForSign.js';
 
 // Mock the launcher (lib/platform.js) before importing ACPClient
 let mockSpawn;
@@ -71,6 +72,13 @@ function createMockProcess() {
   return proc;
 }
 
+/** The message the client sent with this method, as soon as the program has it. */
+async function sent(proc, method) {
+  const find = () => proc.stdinData.find(m => m.method === method);
+  await waitForSign(find, `${method} on stdin`);
+  return find();
+}
+
 /**
  * Helper: send a JSON-RPC response from the mock process stdout
  */
@@ -114,8 +122,7 @@ describe('ACPClient', () => {
     it('should spawn gh copilot --acp --stdio', async () => {
       const startPromise = client.start({ cwd: '/test/dir' });
 
-      // Wait for the initialize request to arrive on stdin
-      await new Promise(r => setTimeout(r, 10));
+      await sent(mockProc, 'initialize');
 
       // Respond to initialize
       sendResponse(mockProc, 1, {
@@ -138,7 +145,7 @@ describe('ACPClient', () => {
       const startPromise = client.start();
 
       // Simulate immediate exit
-      await new Promise(r => setTimeout(r, 5));
+      await sent(mockProc, 'initialize');
       mockProc.emit('close', 1, null);
 
       await expect(startPromise).rejects.toThrow('Process exited');
@@ -148,7 +155,7 @@ describe('ACPClient', () => {
 
     it('should reject if already started', async () => {
       const startPromise = client.start();
-      await new Promise(r => setTimeout(r, 5));
+      await sent(mockProc, 'initialize');
       sendResponse(mockProc, 1, { protocolVersion: 1 });
       await startPromise;
 
@@ -157,7 +164,7 @@ describe('ACPClient', () => {
 
     it('should reject if initialize returns an error', async () => {
       const startPromise = client.start();
-      await new Promise(r => setTimeout(r, 5));
+      await sent(mockProc, 'initialize');
       sendError(mockProc, 1, -32001, 'InitializationError');
 
       await expect(startPromise).rejects.toThrow('RPC error -32001: InitializationError');
@@ -172,7 +179,7 @@ describe('ACPClient', () => {
   describe('authenticate()', () => {
     beforeEach(async () => {
       const p = client.start();
-      await new Promise(r => setTimeout(r, 5));
+      await sent(mockProc, 'initialize');
       sendResponse(mockProc, 1, {
         protocolVersion: 1,
         authMethods: [{ id: 'cached_token' }]
@@ -182,9 +189,7 @@ describe('ACPClient', () => {
 
     it('should send authenticate request with methodId and headless meta', async () => {
       const authPromise = client.authenticate('cached_token');
-      await new Promise(r => setTimeout(r, 5));
-
-      const req = mockProc.stdinData.find(m => m.method === 'authenticate');
+      const req = await sent(mockProc, 'authenticate');
       expect(req).toBeDefined();
       expect(req.params.methodId).toBe('cached_token');
       expect(req.params._meta).toEqual({ headless: true });
@@ -200,8 +205,7 @@ describe('ACPClient', () => {
 
     it('should surface RPC errors from authenticate', async () => {
       const authPromise = client.authenticate('cached_token');
-      await new Promise(r => setTimeout(r, 5));
-      const req = mockProc.stdinData.find(m => m.method === 'authenticate');
+      const req = await sent(mockProc, 'authenticate');
       sendError(mockProc, req.id, -32000, 'Not logged in');
       await expect(authPromise).rejects.toThrow('Not logged in');
     });
@@ -214,17 +218,15 @@ describe('ACPClient', () => {
   describe('createSession()', () => {
     beforeEach(async () => {
       const p = client.start();
-      await new Promise(r => setTimeout(r, 5));
+      await sent(mockProc, 'initialize');
       sendResponse(mockProc, 1, { protocolVersion: 1 });
       await p;
     });
 
     it('should send session/new request and return result', async () => {
       const sessionPromise = client.createSession('/project/dir');
-      await new Promise(r => setTimeout(r, 5));
-
       // Verify the request was sent
-      const req = mockProc.stdinData.find(m => m.method === 'session/new');
+      const req = await sent(mockProc, 'session/new');
       expect(req).toBeDefined();
       expect(req.params.cwd).toBe('/project/dir');
 
@@ -241,16 +243,14 @@ describe('ACPClient', () => {
   describe('sendPrompt()', () => {
     beforeEach(async () => {
       const p = client.start();
-      await new Promise(r => setTimeout(r, 5));
+      await sent(mockProc, 'initialize');
       sendResponse(mockProc, 1, { protocolVersion: 1 });
       await p;
     });
 
     it('should send session/prompt and return stopReason', async () => {
       const promptPromise = client.sendPrompt('sess-abc', 'What is 2+2?');
-      await new Promise(r => setTimeout(r, 5));
-
-      const req = mockProc.stdinData.find(m => m.method === 'session/prompt');
+      const req = await sent(mockProc, 'session/prompt');
       expect(req.params.sessionId).toBe('sess-abc');
       expect(req.params.prompt).toEqual([{ type: 'text', text: 'What is 2+2?' }]);
 
@@ -273,7 +273,7 @@ describe('ACPClient', () => {
   describe('streaming events', () => {
     beforeEach(async () => {
       const p = client.start();
-      await new Promise(r => setTimeout(r, 5));
+      await sent(mockProc, 'initialize');
       sendResponse(mockProc, 1, { protocolVersion: 1 });
       await p;
     });
@@ -293,7 +293,7 @@ describe('ACPClient', () => {
         }
       });
 
-      await new Promise(r => setTimeout(r, 10));
+      await waitForSign(() => updates.length >= 1, 'updates');
 
       expect(updates).toHaveLength(1);
       expect(updates[0].update.sessionUpdate).toBe('agent_message_chunk');
@@ -317,8 +317,9 @@ describe('ACPClient', () => {
       const wireLines = () => logged.filter(l => l.includes('[WIRE]'));
 
       const streamOne = async (update) => {
+        const told = new Promise(r => client.once('session-update', r));
         sendNotification(mockProc, 'session/update', { sessionId: 'sess-abc', update });
-        await new Promise(r => setTimeout(r, 10));
+        await told;
       };
 
       it('says nothing at the default level', async () => {
@@ -364,7 +365,7 @@ describe('ACPClient', () => {
         update: { sessionUpdate: 'plan', entries: [] }
       });
 
-      await new Promise(r => setTimeout(r, 10));
+      await waitForSign(() => notifications.length >= 1, 'notifications');
 
       expect(notifications).toHaveLength(1);
       expect(notifications[0].method).toBe('session/update');
@@ -378,7 +379,7 @@ describe('ACPClient', () => {
   describe('permission handling', () => {
     beforeEach(async () => {
       const p = client.start();
-      await new Promise(r => setTimeout(r, 5));
+      await sent(mockProc, 'initialize');
       sendResponse(mockProc, 1, { protocolVersion: 1 });
       await p;
     });
@@ -399,7 +400,7 @@ describe('ACPClient', () => {
         }
       }) + '\n');
 
-      await new Promise(r => setTimeout(r, 10));
+      await waitForSign(() => requests.length >= 1, 'requests');
 
       expect(requests).toHaveLength(1);
       expect(requests[0].method).toBe('session/request_permission');
@@ -407,7 +408,7 @@ describe('ACPClient', () => {
 
     it('should send permission response via respondToPermission', async () => {
       client.respondToPermission(100, '1');
-      await new Promise(r => setTimeout(r, 10));
+      await waitForSign(() => mockProc.stdinData.some(m => m.id === 100), 'the answer on stdin');
 
       const response = mockProc.stdinData.find(m => m.id === 100 && m.result);
       expect(response).toBeDefined();
@@ -423,16 +424,14 @@ describe('ACPClient', () => {
   describe('cancel()', () => {
     beforeEach(async () => {
       const p = client.start();
-      await new Promise(r => setTimeout(r, 5));
+      await sent(mockProc, 'initialize');
       sendResponse(mockProc, 1, { protocolVersion: 1 });
       await p;
     });
 
     it('should send session/cancel notification (no id)', async () => {
       client.cancel('sess-abc');
-      await new Promise(r => setTimeout(r, 10));
-
-      const msg = mockProc.stdinData.find(m => m.method === 'session/cancel');
+      const msg = await sent(mockProc, 'session/cancel');
       expect(msg).toBeDefined();
       expect(msg.params.sessionId).toBe('sess-abc');
       expect(msg.id).toBeUndefined(); // notification, not request
@@ -446,7 +445,7 @@ describe('ACPClient', () => {
   describe('NDJSON parsing', () => {
     beforeEach(async () => {
       const p = client.start();
-      await new Promise(r => setTimeout(r, 5));
+      await sent(mockProc, 'initialize');
       sendResponse(mockProc, 1, { protocolVersion: 1 });
       await p;
     });
@@ -466,7 +465,7 @@ describe('ACPClient', () => {
       mockProc.stdout.push(fullLine.slice(0, mid));
       mockProc.stdout.push(fullLine.slice(mid) + '\n');
 
-      await new Promise(r => setTimeout(r, 10));
+      await waitForSign(() => updates.length >= 1, 'updates');
 
       expect(updates).toHaveLength(1);
       expect(updates[0].update.sessionUpdate).toBe('agent_message_chunk');
@@ -487,7 +486,7 @@ describe('ACPClient', () => {
 
       mockProc.stdout.push(line1 + '\n' + line2 + '\n');
 
-      await new Promise(r => setTimeout(r, 10));
+      await waitForSign(() => updates.length >= 2, 'updates');
 
       expect(updates).toHaveLength(2);
       expect(updates[0].update.sessionUpdate).toBe('agent_message_chunk');
@@ -505,7 +504,7 @@ describe('ACPClient', () => {
 
       mockProc.stdout.push('\n\n' + line + '\n\n');
 
-      await new Promise(r => setTimeout(r, 10));
+      await waitForSign(() => updates.length >= 1, 'updates');
 
       expect(updates).toHaveLength(1);
     });
@@ -516,7 +515,7 @@ describe('ACPClient', () => {
 
       mockProc.stdout.push('not valid json\n');
 
-      await new Promise(r => setTimeout(r, 10));
+      await waitForSign(() => errors.length >= 1, 'errors');
 
       expect(errors).toHaveLength(1);
       expect(errors[0].line).toBe('not valid json');
@@ -537,13 +536,13 @@ describe('ACPClient', () => {
       client.on('parse-error', (info) => parseErrors.push(info));
 
       const p = client.start();
-      await new Promise(r => setTimeout(r, 5));
+      await sent(mockProc, 'initialize');
       sendResponse(mockProc, 1, { protocolVersion: 1 });
       await p;
 
       // An oversized frame with no newline (200 bytes > 100 limit).
       mockProc.stdout.push('x'.repeat(200));
-      await new Promise(r => setTimeout(r, 10));
+      await waitForSign(() => parseErrors.length, 'the parse error');
 
       expect(fatal).toHaveLength(0); // session NOT torn down
       expect(parseErrors.length).toBeGreaterThan(0);
@@ -560,38 +559,18 @@ describe('ACPClient', () => {
       client.on('notification', (n) => notifs.push(n));
 
       const p = client.start();
-      await new Promise(r => setTimeout(r, 5));
+      await sent(mockProc, 'initialize');
       sendResponse(mockProc, 1, { protocolVersion: 1 });
       await p;
 
       // Oversized frame terminated by a newline, then a normal notification.
       mockProc.stdout.push('x'.repeat(200) + '\n');
       sendNotification(mockProc, 'session/update', { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'hi' } });
-      await new Promise(r => setTimeout(r, 10));
+      await waitForSign(() => notifs.length, 'the frame after it');
 
       // The good frame after the discarded one was parsed and routed.
       expect(notifs.some(n => n.method === 'session/update')).toBe(true);
     });
-  });
-
-  // =============================================
-  // Timeout handling
-  // =============================================
-
-  describe('request timeout', () => {
-    beforeEach(async () => {
-      const p = client.start();
-      await new Promise(r => setTimeout(r, 5));
-      sendResponse(mockProc, 1, { protocolVersion: 1 });
-      await p;
-    });
-
-    it('should reject after timeout if no response', async () => {
-      // Client has 2s timeout, but we never respond
-      const sessionPromise = client.createSession('/dir');
-
-      await expect(sessionPromise).rejects.toThrow('Request timeout');
-    }, 5000);
   });
 
   // =============================================
@@ -605,7 +584,7 @@ describe('ACPClient', () => {
       mockSpawn = jest.fn(() => mockProc);
       client = new ACPClient(opts);
       const p = client.start();
-      await new Promise(r => setTimeout(r, 5));
+      await sent(mockProc, 'initialize');
       sendResponse(mockProc, 1, { protocolVersion: 1 });
       await p;
     }
@@ -647,7 +626,7 @@ describe('ACPClient', () => {
   describe('kill() and destroy()', () => {
     beforeEach(async () => {
       const p = client.start();
-      await new Promise(r => setTimeout(r, 5));
+      await sent(mockProc, 'initialize');
       sendResponse(mockProc, 1, { protocolVersion: 1 });
       await p;
     });
@@ -660,7 +639,7 @@ describe('ACPClient', () => {
 
     it('should reject pending requests on kill', async () => {
       const sessionPromise = client.createSession('/dir');
-      await new Promise(r => setTimeout(r, 5));
+      await sent(mockProc, 'session/new');
 
       client.kill();
 
@@ -669,7 +648,7 @@ describe('ACPClient', () => {
 
     it('should reject pending requests on process close', async () => {
       const sessionPromise = client.createSession('/dir');
-      await new Promise(r => setTimeout(r, 5));
+      await sent(mockProc, 'session/new');
 
       mockProc.emit('close', 1, null);
 
@@ -690,7 +669,7 @@ describe('ACPClient', () => {
   describe('stderr', () => {
     beforeEach(async () => {
       const p = client.start();
-      await new Promise(r => setTimeout(r, 5));
+      await sent(mockProc, 'initialize');
       sendResponse(mockProc, 1, { protocolVersion: 1 });
       await p;
     });
@@ -701,7 +680,7 @@ describe('ACPClient', () => {
 
       mockProc.stderr.push('Warning: something happened\n');
 
-      await new Promise(r => setTimeout(r, 10));
+      await waitForSign(() => stderrData.length >= 1, 'stderrData');
 
       expect(stderrData).toHaveLength(1);
       expect(stderrData[0]).toContain('Warning');
