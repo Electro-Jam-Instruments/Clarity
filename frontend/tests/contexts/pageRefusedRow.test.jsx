@@ -18,6 +18,8 @@ import { WIRE_VERSION } from '@shared/config/wireVersion.js'
 import { renderHook, render, act, waitFor, fireEvent, screen } from '@testing-library/react'
 import { FluentProvider, webLightTheme } from '@fluentui/react-components'
 
+jest.mock('@fluentui/react-components', () => require('../setup/fluentInParts').components)
+jest.mock('@fluentui/react-icons', () => require('../setup/fluentInParts').icons)
 jest.mock('../../src/config/api.js', () => ({ getApiBase: () => 'http://localhost:3001', isServedByServer: () => false }))
 jest.mock('../../src/services/liveRegion', () => ({ announce: jest.fn() }))
 jest.mock('../../src/components/PromptEditor', () => {

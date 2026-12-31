@@ -22,6 +22,7 @@
 import React from 'react'
 import { renderHook, render, act, cleanup } from '@testing-library/react'
 
+jest.mock('@fluentui/react-icons', () => require('../setup/fluentInParts').icons)
 jest.mock('socket.io-client', () => ({ io: jest.fn() }))
 jest.mock('../../src/services/liveRegion', () => ({ announce: jest.fn(), setActiveSession: jest.fn(), clear: jest.fn(), resetForNewTurn: jest.fn() }))
 jest.mock('../../src/components/messages/MessageContextMenu', () => ({ MessageContextMenu: () => null }))

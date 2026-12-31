@@ -8,6 +8,7 @@
 import React from 'react'
 import { render, cleanup, fireEvent } from '@testing-library/react'
 
+jest.mock('@fluentui/react-icons', () => require('../setup/fluentInParts').icons)
 jest.mock('../../src/components/messages/MessageContextMenu', () => ({ MessageContextMenu: () => null }))
 jest.mock('../../src/utils/copyText.js', () => ({ copyText: jest.fn(async () => {}) }))
 jest.mock('@fluentui/react-components', () => ({

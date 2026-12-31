@@ -23,6 +23,7 @@
 import React from 'react'
 import { render, cleanup, fireEvent, act } from '@testing-library/react'
 
+jest.mock('@fluentui/react-icons', () => require('../setup/fluentInParts').icons)
 jest.mock('../../src/components/messages/MessageContextMenu', () => ({ MessageContextMenu: () => null }))
 jest.mock('@fluentui/react-components', () => ({
   ...jest.requireActual('@fluentui/react-combobox'),

@@ -26,6 +26,8 @@ import { EffortSwitcher } from '../../src/components/toolbar/EffortSwitcher.jsx'
 let mockModelSwitcher = null
 let mockEffortSwitcher = null
 let mockStatusBar = null
+jest.mock('@fluentui/react-components', () => require('../setup/fluentInParts').components)
+jest.mock('@fluentui/react-icons', () => require('../setup/fluentInParts').icons)
 jest.mock('../../src/components/PromptEditor', () => {
   const R = require('react')
   return { __esModule: true, default: R.forwardRef(() => null) }

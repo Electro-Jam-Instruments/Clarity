@@ -7,6 +7,7 @@
 import React from 'react'
 import { render, screen, cleanup, within } from '@testing-library/react'
 
+jest.mock('@fluentui/react-icons', () => require('../setup/fluentInParts').icons)
 jest.mock('@fluentui/react-components', () => ({
   ...jest.requireActual('@fluentui/react-button'),
   ...jest.requireActual('@fluentui/react-text'),

@@ -13,6 +13,8 @@ import { FluentProvider, webLightTheme } from '@fluentui/react-components'
 
 jest.setTimeout(30000)   // whole pages are drawn, many times: slow on a busy computer
 
+jest.mock('@fluentui/react-components', () => require('../setup/fluentInParts').components)
+jest.mock('@fluentui/react-icons', () => require('../setup/fluentInParts').icons)
 jest.mock('socket.io-client', () => ({ io: jest.fn() }))
 jest.mock('../../src/contexts/ServerContext', () => ({ useServerContext: jest.fn(() => ({})) }))
 jest.mock('../../src/components/SessionUI', () => ({ SessionUI: () => null }))
@@ -131,6 +133,9 @@ beforeEach(async () => {
   localStorage.clear()
   jest.spyOn(console, 'warn').mockImplementation(() => {})
   jest.spyOn(console, 'debug').mockImplementation(() => {})
+  // Each row's tooltip asks on every drawing what scrolls around it, and jsdom walks all
+  // style rules for the answer: half of this file's time. Nothing scrolls without a layout.
+  jest.spyOn(window, 'getComputedStyle').mockReturnValue(document.createElement('div').style)
   sockets = []; pinned = []; drawn = []; downNow = new Set(); seenLive.clear()
   runs = Object.fromEntries(Object.keys(LAST_REPLY).map(k => [k, { working: false }]))
   __resetUnifiedSocketRegistry()

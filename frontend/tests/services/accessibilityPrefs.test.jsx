@@ -10,6 +10,9 @@ import { NOTICES, isSaid, setAccessibilityPrefs } from '../../src/services/acces
 import { AccessibilitySettings } from '../../src/components/Settings/AccessibilitySettings.jsx'
 import { sessionsRestoredWords } from '../../src/services/sessionsRestored.js'
 
+jest.mock('@fluentui/react-components', () => require('../setup/fluentInParts').components)
+jest.mock('@fluentui/react-icons', () => require('../setup/fluentInParts').icons)
+
 const all = (on) => Object.fromEntries(NOTICES.map(n => [n.id, on]))
 
 afterEach(() => { localStorage.clear(); setAccessibilityPrefs(Object.fromEntries(NOTICES.map(n => [n.id, n.on]))) })

@@ -16,6 +16,8 @@ import { loadQueue } from '../../src/services/loadQueue.js'
 
 let mockEditor = null
 let mockList = null
+jest.mock('@fluentui/react-components', () => require('../setup/fluentInParts').components)
+jest.mock('@fluentui/react-icons', () => require('../setup/fluentInParts').icons)
 jest.mock('../../src/components/PromptEditor', () => {
   const R = require('react')
   return { __esModule: true, default: R.forwardRef((p, ref) => { mockEditor = p; return null }) }

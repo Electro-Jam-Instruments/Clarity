@@ -11,6 +11,8 @@
 import React from 'react'
 import { render, screen, fireEvent, act } from '@testing-library/react'
 
+jest.mock('@fluentui/react-components', () => require('../setup/fluentInParts').components)
+jest.mock('@fluentui/react-icons', () => require('../setup/fluentInParts').icons)
 jest.mock('../../src/services/liveRegion', () => ({ announce: jest.fn() }))
 const { announce } = require('../../src/services/liveRegion')
 const { KokoroVoiceDownload, KOKORO_WORDS } = require('../../src/components/KokoroVoiceDownload.jsx')

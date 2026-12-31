@@ -8,6 +8,8 @@ import React from 'react'
 import { render, act } from '@testing-library/react'
 import { FluentProvider, webLightTheme } from '@fluentui/react-components'
 
+jest.mock('@fluentui/react-components', () => require('../setup/fluentInParts').components)
+jest.mock('@fluentui/react-icons', () => require('../setup/fluentInParts').icons)
 jest.mock('../../src/components/PromptEditor', () => {
   const R = require('react')
   return { __esModule: true, default: R.forwardRef((p, ref) => <div role="textbox" tabIndex={0} aria-label="prompt" />) }
