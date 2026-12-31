@@ -5,11 +5,18 @@
 //     service's CLAUDE_CMD_PATH wins - on Server-C a stale .env named another copy,
 //     and the copy sessions run was left on an old version;
 //   - each version is read from the program's own words.
+import { jest } from '@jest/globals';
 import path from 'path';
 import os from 'os';
-import { versionIn, agentsInUse } from '../../lib/agents/inUse.js';
-import { loadPlugins } from '../../lib/plugins.js';
-import { findClaudeCli } from '../../plugins/claude/cli.js';
+import * as childProcess from 'child_process';
+
+// No program of this computer is looked up or started: which are installed is not what is tested, and az alone takes 10 s to say its version.
+const execFile = (...args) => args.at(-1)(new Error('not on this computer'));
+jest.unstable_mockModule('child_process', () => ({ ...childProcess, default: { ...childProcess.default, execFile }, execFile }));
+
+const { versionIn, agentsInUse } = await import('../../lib/agents/inUse.js');
+const { loadPlugins } = await import('../../lib/plugins.js');
+const { findClaudeCli } = await import('../../plugins/claude/cli.js');
 
 describe('what runs', () => {
     it("a version in each program's own words", () => {
@@ -37,5 +44,5 @@ describe('what runs', () => {
         } finally {
             if (was === undefined) delete process.env.CLAUDE_CMD_PATH; else process.env.CLAUDE_CMD_PATH = was;
         }
-    }, 120000);
+    });
 });
