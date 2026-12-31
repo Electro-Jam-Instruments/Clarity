@@ -1,6 +1,6 @@
 /**
- * AN EXCHANGE BETWEEN AGENTS IS ONE ROW (#148): "A2A, night-runner to recipe-book:
- * the tests are ready", collapsed. Enter opens and closes it; the message and what
+ * AN EXCHANGE BETWEEN AGENTS IS ONE ROW (#148): "night-runner to recipe-book:
+ * the tests are ready", collapsed: who, to whom, and what was said (#207). Enter opens and closes it; the message and what
  * its turn brought are inside. What is told in such a turn has a row of its own.
  * The real list; the keys on the active row are checked again in a real browser
  * (headless-devtest.mjs agentmessage).
@@ -26,7 +26,7 @@ const { UnifiedMessageDisplay } = require('../../src/components/messages/Unified
 const { rowKind } = require('../../../shared/utils/rowKinds.js')
 
 const FROM = { kind: 'agent', name: 'night-runner', to: 'recipe-book', subject: 'the tests are ready' }
-const ROW = 'A2A, night-runner to recipe-book: the tests are ready'
+const ROW = 'night-runner to recipe-book: the tests are ready'
 const text = (id, content, more) => ({
   id, type: 'text', role: 'assistant', primary_category: 'ASSISTANT', secondary_type: 'assistant_text',
   message_type: 'ASSISTANT:assistant_text', content, text_content: content, metadata: {}, ...more
@@ -77,17 +77,37 @@ test('one collapsed row with the agreed words; Enter opens it, with the message 
 })
 
 test.each([
-  ['a program', { ...FROM, kind: 'program' }, 'All 40 pass.', 'Program, night-runner to recipe-book: the tests are ready'],
-  ['no subject: the first line', { ...FROM, subject: undefined }, 'All 40 pass.\nGo on.', 'A2A, night-runner to recipe-book: All 40 pass.'],
-  ['no subject, a long line', { ...FROM, subject: undefined }, 'x'.repeat(200), `A2A, night-runner to recipe-book: ${'x'.repeat(77)}...`],
-  ['no subject and no words', { ...FROM, subject: undefined }, '', 'A2A, night-runner to recipe-book']
-])('%s', (_what, sender, words, name) => {
+  ['an agent', FROM, 'All 40 pass.', ROW],
+  ['a program', { ...FROM, kind: 'program' }, 'All 40 pass.', ROW],
+  ['a helper', { ...FROM, name: 'Worker', to: 'night-runner', subject: undefined }, 'The list is done.', 'Worker to night-runner: The list is done.'],
+  ['a subject of 200 letters: all of it', { ...FROM, subject: `${'word '.repeat(39)}words` }, 'All 40 pass.', `night-runner to recipe-book: ${'word '.repeat(39)}words`],
+  ['no subject: the first words', { ...FROM, subject: undefined }, 'All 40 pass.', 'night-runner to recipe-book: All 40 pass.'],
+  ['no subject, two lines', { ...FROM, subject: undefined }, 'The tests are ready.\n\nTwo of them were slow.', 'night-runner to recipe-book: The tests are ready. Two of them were slow.'],
+  ['no subject, a very long line: cut at a whole word', { ...FROM, subject: undefined }, 'slowly '.repeat(60), `night-runner to recipe-book: ${'slowly '.repeat(28).trim()}...`],
+  ['no subject, one very long word', { ...FROM, subject: undefined }, 'x'.repeat(300), `night-runner to recipe-book: ${'x'.repeat(197)}...`],
+  ['no subject, with markdown', { ...FROM, subject: undefined }, '# Ready\n- **All 40** pass, see [the list](list.md)', 'night-runner to recipe-book: Ready All 40 pass, see the list'],
+  ['a subject with markdown', { ...FROM, subject: '**All 40** pass' }, 'Go on.', 'night-runner to recipe-book: All 40 pass'],
+  ['no subject and no words', { ...FROM, subject: undefined }, '', 'night-runner to recipe-book'],
+  ['an old message that does not say to whom', { kind: 'agent', name: 'night-runner' }, 'All 40 pass.', 'night-runner: All 40 pass.']
+])('the closed row of %s, shown as it is spoken', (_what, sender, words, name) => {
   // The server sends a message's words once, in content (wordsOnce).
   for (const text_content of [words, undefined]) {
     render(view([prompt('u1', words, { sent_by: sender, text_content })]))
     expect(names()).toEqual([name])
+    expect(rowOf('u1').querySelector('.message-visual').textContent).toBe(name)
+    expect(rowOf('u1').querySelector('.markdown-text-content').textContent).toBe(name)
     cleanup()
   }
+})
+
+test('closed, it has room for two whole lines at any text size, and the rest is cut; open, for all of it', async () => {
+  render(view(exchange('u1')))
+  const { style } = rowOf('u1').querySelector('.message-visual').parentElement
+  expect([style.maxHeight, style.lineHeight, style.overflow]).toEqual(['3em', '1.5', 'hidden'])
+  await goTo('u1')
+  await key('Enter')
+  const open = rowOf('u1').querySelector('.message-visual').parentElement.style
+  expect([open.maxHeight, open.overflow]).toEqual(['none', 'visible'])
 })
 
 test.each([['nobody', undefined], ['a person', { kind: 'person', name: 'laptop' }]])("words that begin like the row, sent by %s: a person's message, and its answer", (_who, sent_by) => {

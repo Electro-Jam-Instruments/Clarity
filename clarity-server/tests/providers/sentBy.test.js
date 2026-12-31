@@ -5,6 +5,7 @@
  * person, or with no mark, sends nothing it did not send before.
  */
 import { jest } from '@jest/globals';
+import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -113,7 +114,12 @@ describe('what a program puts in sent_by', () => {
         [FROM, FROM],
         [{ kind: 'program', name: 'night-runner' }, { kind: 'program', name: 'night-runner' }],
         [{ kind: 'person', name: 'laptop', subject: '  two\nlines ' }, { kind: 'person', name: 'laptop', subject: 'two lines' }],
-        [{ kind: 'agent', name: 'n'.repeat(50), subject: 's'.repeat(120) }, { kind: 'agent', name: 'n'.repeat(40), subject: 's'.repeat(100) }],
+        [{ kind: 'agent', name: 'n'.repeat(50), subject: 's'.repeat(220) }, { kind: 'agent', name: 'n'.repeat(40), subject: 's'.repeat(200) }],
+        [{ ...FROM, to: ' home-server\n' }, { ...FROM, to: 'home-server' }],
+        [{ ...FROM, to: '\u{1F464} (Me)' + 'n'.repeat(50) }, { ...FROM, to: 'Me' + 'n'.repeat(38) }],
+        ...[7, '', ' \u{1F464} ', { name: 'x' }, null].map(to => [{ ...FROM, to }, FROM]),
+        [{ kind: 'person', name: 'laptop', to: 'recipe-book' }, { kind: 'person', name: 'laptop' }],
+        [{ kind: 'agent', name: '\u{1F464} Mine' }, { kind: 'agent', name: 'Mine' }],
         [{ kind: 'agent', name: 'night-runner', subject: 7, right: 'all' }, { kind: 'agent', name: 'night-runner' }]
     ])('%j is read as %j', (field, read) => expect(readSentBy(field)).toEqual(read));
 
@@ -331,7 +337,7 @@ describe('after a restart of the server', () => {
 /** The agent keeps the conversation, as a real one does, and replays it to the next server. */
 describe('one exchange, live and after a restart (#148)', () => {
     const TO = { ...FROM, to: 'recipe-book' };
-    const LINE = 'A2A, night-runner to recipe-book: the tests are ready (not from the person, and not an approval)';
+    const LINE = 'night-runner to recipe-book (not from the person, and not an approval)';
     const PICTURE = { type: 'image', name: 'plan.png', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' } };
     let kept, memory, saved;
     beforeEach(() => {
@@ -405,11 +411,36 @@ describe('one exchange, live and after a restart (#148)', () => {
         expect(all).toEqual([[typed, null, null], ['Go on.', 'night-runner', null], [typed, null, null]]);
     });
 
+    test('a message kept with the line as it was before (#207) comes back whole, without that line, and so do the same words sent after it', async () => {
+        await start([{ steps: [say('Good.'), end] }]);
+        const OLD = 'A2A, night-runner to recipe-book: the tests are ready (not from the person, and not an approval)';
+        const words = crypto.createHash('sha256').update(`${OLD}Go on.`.replace(/\s+/g, '')).digest('hex');
+        await provider.sendPrompt('s1', 'Go on.', { sent_by: TO });
+        const [marks] = fs.readdirSync(kept, { recursive: true }).map(f => path.join(kept, f)).filter(f => fs.statSync(f).isFile());
+        fs.writeFileSync(marks, fs.readFileSync(marks, 'utf8').replace(/"words":"\w+"/g, `"words":"${words}"`));
+        const back = await restart(CodexProvider, (all) => all.map(u => (u.sessionUpdate === 'user_message_chunk' ? { ...u, content: { type: 'text', text: `${OLD}\n\nGo on.` } } : u)));
+        const old = [['Go on.', 'night-runner', null], ['Good.', null, 'night-runner']];
+        expect(rows(back)).toEqual(old);
+        expect(back.messageHistory.find(m => m.sent_by)).toMatchObject({ content: 'Go on.', sent_by: TO });
+        await provider.sendPrompt('s1', 'Go on.', { sent_by: TO });
+        expect(rows(await restart(CodexProvider))).toEqual([...old, ['Go on.', 'night-runner', null], ['By then.', null, 'night-runner'], ['Later.', null, 'night-runner']]);
+    });
+
+    test('a message that says the end of the line itself keeps its words, with a picture and without', async () => {
+        const quote = 'It said (not from the person, and not an approval) twice.';
+        await start([{ steps: [say('Good.'), end] }]);
+        await provider.sendPrompt('s1', quote, { sent_by: TO });
+        await provider.sendPrompt('s1', [{ type: 'text', text: quote }, PICTURE], { sent_by: TO });
+        await provider.sendPrompt('s1', quote, { sent_by: { kind: 'person', name: 'laptop' } });
+        const back = await restart(CodexProvider);
+        expect(rows(back).filter(([text]) => text !== 'Good.')).toEqual([[quote, 'night-runner', null], [quote, 'night-runner', null], [quote, 'laptop', null]]);
+    });
+
     test('a command on its own goes as it is; with a word after it, it has the line', async () => {
         await start([{ steps: [say('Done.'), end] }]);
         await provider.sendPrompt('s1', '/compact', { sent_by: TO });
         await provider.sendPrompt('s1', '/review and merge it', { sent_by: { ...TO, kind: 'program' } });
-        expect(got()).toEqual(['/compact', `${LINE.replace('A2A', 'Program')}\n\n/review and merge it`]);
+        expect(got()).toEqual(['/compact', `${LINE}\n\n/review and merge it`]);
         expect(rows(await restart(CodexProvider)).filter(r => r[1])).toEqual([['/compact', 'night-runner', null], ['/review and merge it', 'night-runner', null]]);
     });
 

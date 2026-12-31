@@ -15,23 +15,23 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import { SENDER_KINDS, isUnattended, lineForAgent, wordsForAgent } from '../../shared/config/sentBy.js';
+import { LINE_END, SAID_LENGTH, SENDER_KINDS, isUnattended, wordsForAgent } from '../../shared/config/sentBy.js';
 import { clientName } from './controlLog.js';
 import { isInsideFolder } from './insideFolder.js';
 import { folderName, plainId } from './pictures.js';
 
-const SUBJECT_LENGTH = 100;
-
 /**
  * What unified:send-message's sent_by says, or null: a field that cannot be read
  * (another kind, no name) counts as no field, and the message is still taken.
- * @returns {{ kind: string, name: string, subject?: string }|null}
+ * `to` is a name as `name` is; one that cannot be read is left out.
+ * @returns {{ kind: string, name: string, subject?: string, to?: string }|null}
  */
 export function readSentBy(field) {
     const name = clientName(field?.name);
     if (!SENDER_KINDS.includes(field?.kind) || !name) return null;
-    const subject = typeof field.subject === 'string' ? field.subject.replace(/[\s\p{C}]+/gu, ' ').trim().slice(0, SUBJECT_LENGTH).trim() : '';
-    return { kind: field.kind, name, ...(subject ? { subject } : {}) };
+    const subject = typeof field.subject === 'string' ? field.subject.replace(/[\s\p{C}]+/gu, ' ').trim().slice(0, SAID_LENGTH).trim() : '';
+    const to = isUnattended(field) ? clientName(field.to) : null;
+    return { kind: field.kind, name, ...(subject ? { subject } : {}), ...(to ? { to } : {}) };
 }
 
 let root = null;
@@ -47,8 +47,11 @@ const fileOf = ({ project_id: key, conversation_id: conversation }) =>
 // Agents replay the spaces of a text in their own ways, so those do not count.
 const bare = (text) => String(text || '').replace(/\s+/g, '');
 const hashOf = (text) => crypto.createHash('sha256').update(text).digest('hex');
+// On a message that came back: that hash, of what the agent replayed. The line may
+// have been made in other words then. Never sent to a page: JSON leaves a symbol out.
+const REPLAYED = Symbol('words');
 /** A message's words, as its agent got them, as a hash. */
-export const wordsOf = (m) => hashOf(bare(wordsForAgent(m)));
+export const wordsOf = (m) => m[REPLAYED] ?? hashOf(bare(wordsForAgent(m)));
 const isPrompt = (m) => m.secondary_type === 'user_text';
 const isReply = (m) => m.secondary_type === 'assistant_text' && !m.metadata?.parent_tool_use_id;
 
@@ -93,13 +96,17 @@ function readLines(file) {
     return text.split('\n').flatMap(line => { try { return [JSON.parse(line)]; } catch { return []; } }).filter(l => l && typeof l === 'object');
 }
 
-/** A replayed message without the line its agent got above it. */
+/**
+ * A replayed message without the line its agent got above it. The line is known by
+ * how it ends: what comes before that is as it was when the message was sent.
+ */
 function withoutLine(message) {
-    const line = bare(lineForAgent(message));
+    const lineEnd = bare(LINE_END);
     const cut = (text) => {
-        if (!line || !bare(text).startsWith(line)) return text;
+        const start = bare(text).indexOf(lineEnd);
+        if (start < 0) return text;
         let at = 0;
-        for (let seen = 0; seen < line.length; at++) if (/\S/.test(text[at])) seen++;
+        for (let seen = 0; seen < start + lineEnd.length; at++) if (/\S/.test(text[at])) seen++;
         return text.slice(at).trimStart();
     };
     const { content } = message;
@@ -136,7 +143,11 @@ export function restoreSentBy(history, dropped, where) {
             seen.set(words, nth + 1);
             const which = `${words} ${nth}`;
             const sender = senders.get(which);
-            if (sender) list[i] = withoutLine({ ...m, sent_by: sender });
+            // One with its sender already came back with its pictures, as it was sent: no line.
+            if (sender && !m.sent_by) {
+                const back = { ...m, sent_by: sender, [REPLAYED]: words };
+                list[i] = isUnattended(sender) ? withoutLine(back) : back;
+            }
             turn = isUnattended(sender) ? { ...sender, message_id: m.id } : null;
             end = turn ? answerEnd(list, i, answers.get(which) || []) : -1;
             continue;

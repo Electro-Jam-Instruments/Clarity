@@ -1505,7 +1505,7 @@ export const UnifiedMessageDisplay = forwardRef(({
           const isBurstExpandable = !!burstSummary && burstSummary.count > 1
           const isBurstExpanded = isBurstExpandable ? groupExpansion.burst.isExpanded(message.id) : false
 
-          // An exchange between agents (#148): collapsed, only its one line.
+          // An exchange between agents (#148): collapsed, only who to whom and what was said, on up to two lines.
           const isExchange = isExchangeRow(message)
           const pictures = isExchange && !isExpanded ? [] : picturesOf(message)
 
@@ -1813,7 +1813,7 @@ export const UnifiedMessageDisplay = forwardRef(({
                       <div style={{
                         flex: 1,
                         minWidth: 0, // Allow flex item to shrink below content size
-                        maxHeight: isExpandable && !isExpanded ? '1.5em' : 'none',
+                        maxHeight: isExpandable && !isExpanded ? (isExchange ? '3em' : '1.5em') : 'none', // whole lines, at any text size
                         overflow: isExpandable && !isExpanded ? 'hidden' : 'visible',
                         fontFamily: (() => {
                           const styles = getContentStyle(message)

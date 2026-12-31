@@ -1144,6 +1144,22 @@
       "approved_by": "Brett",
       "date": "2026-12-30",
       "note": "2026-12-29: \"agreed on both, so do we queue this\", to the plan that messages between agents show as one collapsed row, are not read out and do not mark the session unread; and \"wht if it opened with [A2A-agetn1name-agetnt2name]\", for the words of the row (#168, #148). 2026-12-30: \"ok i need th HIDE stuff -- how do we get hat out\". His yes to the behaviour; the exact words of the hint were chosen for him (#195)."
+    },
+    {
+      "id": "a9262a821908",
+      "file": "shared/config/sentBy.js",
+      "summary": "the wording: shared/config/sentBy.js line 42: now \"return `${exchangeNames(sender)}${said ? `: ${said}` : ''}`\"",
+      "approved_by": "Brett",
+      "date": "2026-12-31",
+      "note": "2026-12-30: \"waht I reall care about is a summary X to Y [first line or tow of what was side]\", then \"yes, go thorugh work\" to starting on these rows."
+    },
+    {
+      "id": "1d931a086094",
+      "file": "shared/config/messageTypeConfig.js",
+      "summary": "defaults: shared/config/messageTypeConfig.js line 44: now \"'USER:agent_message': {\" and 18 more lines",
+      "approved_by": "Brett",
+      "date": "2026-12-31",
+      "note": "2026-12-30: \"waht I reall care about is a summary X to Y [first line or tow of what was side]\", then \"yes, go thorugh work\" to starting on these rows."
     }
   ]
 }

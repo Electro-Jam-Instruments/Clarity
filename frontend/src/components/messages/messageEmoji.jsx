@@ -40,7 +40,7 @@ export const getSubagentEmoji = (message) => {
 
 // Helper: Get emoji for message type
 export const getMessageEmoji = (message, { asString = false } = {}) => {
-  if (isExchangeRow(message)) return ''   // its words say it all: "A2A, ..." (#148)
+  if (isExchangeRow(message)) return ''   // its words say it all: who to whom, and what (#148)
   if (message.type === 'user') return '👤'
   if (message.type === 'thinking') return '💭'
   if (message.type === 'tool_call' && !['Task', 'Agent'].includes(message.metadata?.tool_name)) return '🔧'

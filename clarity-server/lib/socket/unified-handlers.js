@@ -755,8 +755,8 @@ export function attachUnifiedHandlers(io, providers = {}) {
       // or nothing - it is only ever compared, never shown).
       const ownId = typeof clientMessageId === 'string' && clientMessageId.length <= 100 ? clientMessageId : null;
       let sender = readSentBy(sentBy);
-      // Who it is to, by the project's name: said in its row and to its agent (#148).
-      const to = isUnattended(sender) && ownProject(provider.sessions?.get?.(target)?.project_id)?.name;
+      // Who it is to: the name the program gave, else the project's. Said in its row and to its agent (#148).
+      const to = isUnattended(sender) && !sender.to && ownProject(provider.sessions?.get?.(target)?.project_id)?.name;
       if (to) sender = { ...sender, to };
       provider.sendPrompt(target, prompt, { client_message_id: ownId, ...(sender ? { sent_by: sender } : {}) }).then(
         (result) => uhLog('RCV', 'send-message turn over', { session_id: target, stop_reason: result?.stop_reason }),

@@ -121,9 +121,14 @@ describe('inside an opened message', () => {
 
 test('in an exchange between agents (#148): named and drawn while its row is open, and not before', async () => {
   show([mine({ sent_by: { kind: 'agent', name: 'night-runner', to: 'recipe-book', subject: 'see the cake' } })])
-  expect(row().getAttribute('aria-label')).toBe('A2A, night-runner to recipe-book: see the cake')
+  expect(row().getAttribute('aria-label')).toBe('night-runner to recipe-book: see the cake')
   expect(row().querySelector('[data-picture], img, button')).toBeNull()
   fireEvent.click(row())
-  expect(row().getAttribute('aria-label')).toBe('A2A, night-runner to recipe-book: see the cake\n\nLook\nImage: cake.png')
+  expect(row().getAttribute('aria-label')).toBe('night-runner to recipe-book: see the cake\n\nLook\nImage: cake.png')
   await waitFor(() => expect(row().querySelector('img')).toBeTruthy())
+})
+
+test('in an exchange between agents, with no subject (#207): the closed row has the words beside the picture', () => {
+  show([mine({ sent_by: { kind: 'agent', name: 'night-runner', to: 'recipe-book' } })])
+  expect(row().getAttribute('aria-label')).toBe('night-runner to recipe-book: Look')
 })

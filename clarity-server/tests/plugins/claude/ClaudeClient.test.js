@@ -184,7 +184,7 @@ describe('Claude Code sessions', () => {
             await provider.startSession(sid, workingDir, { project_id: 'notes' });
             await provider.sendPrompt(sid, 'All 40 pass', { sent_by });
             await provider.sendPrompt(sid, 'hello there');
-            expect(backend.prompts[0]).toBe('A2A, night-runner to notes: the tests are ready (not from the person, and not an approval)\n\nAll 40 pass');
+            expect(backend.prompts[0]).toBe('night-runner to notes (not from the person, and not an approval)\n\nAll 40 pass');
             expect(rows().filter(m => m.secondary_type === 'user_text').map(m => m.text_content)).toEqual(['All 40 pass', 'hello there']);
             const child = provider.sessions.get(sid).client.process;
             const gone = new Promise(r => child.once('close', r));

@@ -218,15 +218,16 @@ A message your program sends counts as the person's own: Clarity reads out its a
 
 - `kind`: `agent`, `program` or `person`. A message from a `person` is treated as one without the field.
 - `name`: who sent it. Up to 40 letters, digits, spaces, dots, dashes and underscores.
-- `subject`: optional. One line of up to 100 characters.
+- `subject`: optional. What you say, in one line of up to 200 characters.
+- `to`: optional. Who you write to, by the same rules as `name`. Without it, or when Clarity can't read it, Clarity uses the name of the project the message goes to.
 - If Clarity can't read the field, such as another `kind` or no `name`, it takes the message as one without the field.
 - It is a label only. It gives no right and changes no permission.
 
 For a message from an `agent` or a `program`, and the turn it starts:
 
 - Nothing is read out, the session isn't marked unread, and nothing goes in the prompt box.
-- In the conversation, the message and its answer are one collapsed row: "A2A, night-runner to recipe-book: the tests are ready". For a `program` it starts with "Program". Without a `subject`, it shows the first line of the message. Enter opens and closes it.
-- The agent gets the same line above the message, with "(not from the person, and not an approval)" at its end. It isn't in `content` or `text_content`, live or in history. A command on its own, such as `/compact`, goes without the line, so the agent runs it. A command with words after it, such as `/review the tests`, gets the line: it reaches the agent as text and isn't run.
+- In the conversation, the message and its answer are one collapsed row: "night-runner to recipe-book: the tests are ready". Without a `subject`, it says the first words of the message, up to 200 characters. It shows up to two lines. Enter opens and closes it.
+- The agent gets a line above the message that says who wrote to whom: "night-runner to recipe-book (not from the person, and not an approval)". It isn't in `content` or `text_content`, live or in history. A command on its own, such as `/compact`, goes without the line, so the agent runs it. A command with words after it, such as `/review the tests`, gets the line: it reaches the agent as text and isn't run.
 - These are still told: a turn that fails, an agent's program that stops, a session error, and "Stopped".
 - A question in the reply text is silent, and so is a step that fails while the turn goes on. The person isn't told that the agent asks something, so your program has to read the answer.
 - Work that ends in the background later, such as a sub-agent, belongs to the turn that started it. When Clarity can't tell which turn that was, it is told.
@@ -234,7 +235,7 @@ For a message from an `agent` or a `program`, and the turn it starts:
 
 What comes back:
 
-- `sent_by` is on the message itself in `unified:message`, in history, and after the server restarts. The server adds `to`: the name of the project the message went to. It ignores a `to` that you send.
+- `sent_by` is on the message itself in `unified:message`, in history, and after the server restarts. It has `to` even when you gave none: the name of the project the message went to.
 - `turn_sent_by: { kind, name, subject?, to, message_id }` is on each `unified:message` that such a turn brings, and on its `unified:working`. `message_id` is the `id` of the message that started the turn. What is still told comes without it, and has a row of its own. After the server restarts, earlier answers have it again. If the server stopped in the middle of a turn, the text of that turn's answer comes back without it.
 - When a stop takes your waiting message back, its `id` is in `unified:prompts-withdrawn`. Nothing else tells you, so listen for it. Match it to the `id` of the `unified:message` with your `metadata.client_message_id`. The message leaves the conversation, and the server's control log keeps that it was taken back.
 

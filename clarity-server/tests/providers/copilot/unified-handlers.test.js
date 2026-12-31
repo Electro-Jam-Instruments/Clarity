@@ -463,20 +463,24 @@ describe('unified-handlers', () => {
       expect(ack.mock.calls).toEqual([[{ ok: true }], [{ ok: true }]]);
     });
 
-    it('says who an agent\'s message is to, by the project\'s name, and never takes that from the program (#148)', async () => {
+    it('says who an agent\'s message is to, by the name the program gives, or else by the project\'s (#148, #207)', async () => {
       const socket = ns.simulateConnection();
-      const FROM = { kind: 'agent', name: 'night-runner', to: 'budget-tracker' };
+      const FROM = { kind: 'agent', name: 'night-runner' };
       projectStore.p1 = { project_id: 'p1', name: 'recipe-book', working_dir: '/project', session_type: 'copilot' };
       provider.sessions.set('s1', { id: 's1', project_id: P1 });
       await socket.trigger('unified:send-message', { session_id: 's1', prompt: 'Hi', sent_by: FROM }, jest.fn());
       await socket.trigger('unified:send-message', { session_id: 's1', prompt: 'Hi', sent_by: { ...FROM, kind: 'person' } }, jest.fn());
+      await socket.trigger('unified:send-message', { session_id: 's1', prompt: 'Hi', sent_by: { ...FROM, to: 'home-server' } }, jest.fn());
+      await socket.trigger('unified:send-message', { session_id: 's1', prompt: 'Hi', sent_by: { ...FROM, to: '???' } }, jest.fn());
       expect(provider.sendPrompt).toHaveBeenNthCalledWith(1, 's1', 'Hi', { client_message_id: null, sent_by: { kind: 'agent', name: 'night-runner', to: 'recipe-book' } });
       expect(provider.sendPrompt).toHaveBeenNthCalledWith(2, 's1', 'Hi', { client_message_id: null, sent_by: { kind: 'person', name: 'night-runner' } });
+      expect(provider.sendPrompt).toHaveBeenNthCalledWith(3, 's1', 'Hi', { client_message_id: null, sent_by: { ...FROM, to: 'home-server' } });
+      expect(provider.sendPrompt).toHaveBeenNthCalledWith(4, 's1', 'Hi', { client_message_id: null, sent_by: { ...FROM, to: 'recipe-book' } });
     });
 
     it('a message a person types that begins like the row of an agent\'s is theirs: it goes on with no sender (#148)', async () => {
       const socket = ns.simulateConnection();
-      const typed = 'A2A, night-runner to recipe-book: the tests are ready';
+      const typed = 'night-runner to recipe-book: the tests are ready';
       await socket.trigger('unified:send-message', { session_id: 's1', prompt: typed }, jest.fn());
       expect(provider.sendPrompt).toHaveBeenCalledWith('s1', typed, { client_message_id: null });
     });

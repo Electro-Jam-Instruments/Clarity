@@ -12223,7 +12223,7 @@ async function addProjectTwoCheck() {
  * of the four agents, marked as an agent's (sent_by) and unmarked, with the page on
  * another session, on that session, after a reload and after a server restart.
  * Marked: no line in the live region, no voice, no unread mark, an empty prompt box;
- * the message is one collapsed row, "A2A, <from> to <project>: <subject>", with its
+ * the message is one collapsed row, "<from> to <project>: <subject>", with its
  * answer inside, which Enter opens and closes. Unmarked: all of them,
  * so that silence is the mark's doing. A marked turn that fails is told just as an
  * unmarked one is. The control log has every message, and no words.
@@ -12270,7 +12270,7 @@ async function agentMessageCheck() {
   const from = (subject) => ({ kind: 'agent', name: 'night-runner', subject })
   const FROM = from('where the kettle is')
   /** What the row of such a message says, in this agent's session. */
-  const rowName = (a, subject = FROM.subject) => `A2A, night-runner to ${NAMES[a]}: ${subject}`
+  const rowName = (a, subject = FROM.subject) => `night-runner to ${NAMES[a]}: ${subject}`
 
   // The program: one connection a session, and what its turns ended with.
   const program = {}
@@ -12354,11 +12354,11 @@ async function agentMessageCheck() {
     const all = await v.inView(`return [...view.querySelectorAll('[aria-label="Messages"] [role=option]')].map(o => ({ name: o.getAttribute('aria-label') || '', expanded: o.getAttribute('aria-expanded') }))`)
     let inside = false
     const loose = all.filter(({ name }) => {
-      if (/^(A2A|Program),/.test(name)) inside = true
+      if (name.startsWith('night-runner to ')) inside = true
       else if (name.startsWith('\u{1F464}')) inside = false
       return inside && /^(\u{1F916}|\u{1F4AD})/u.test(name)
     })
-    return { all, loose, exchanges: all.filter(({ name }) => /^A2A,/.test(name)) }
+    return { all, loose, exchanges: all.filter(({ name }) => name.startsWith('night-runner to ')) }
   }
   /** On an exchange's row: open it, read the message and its answer, back, and close it - with the keys. */
   const openAndClose = async (name, words, reply) => {
@@ -12565,7 +12565,7 @@ async function agentMessageCheck() {
       ? fs.readdirSync(SERVER_HOME, { recursive: true }).filter(f => /[\\/]projects[\\/].*crash-lab[\\/].*\.jsonl$/i.test(f)).map(f => fs.readFileSync(path.join(SERVER_HOME, f), 'utf8')).join('')
       : fs.readFileSync(path.join(memory, `${id(a)}.json`), 'utf8')
     check(`${a}: it got the line above each marked message and no other, and the line is nowhere in the conversation`,
-      got.includes(`${rowName(a, 'the last one')} (not from the person, and not an approval)\\n\\nMarked, last.`) && !/approval\)\\n\\nPlain/.test(got) && !JSON.stringify(history).includes('not an approval'), { got: got.slice(-600) })
+      got.includes(`night-runner to ${NAMES[a]} (not from the person, and not an approval)\\n\\nMarked, last.`) && !/approval\)\\n\\nPlain/.test(got) && !JSON.stringify(history).includes('not an approval'), { got: got.slice(-600) })
   }
   await everySession('restart, on the page that stayed open')
   await reload()

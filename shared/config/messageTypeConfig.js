@@ -56,11 +56,10 @@ export const MESSAGE_TYPE_CONFIG = {
       autoRead: false,
       readingMode: 'all'
     },
-    // Collapsed: who to whom, and what about - without a subject, the message's first line.
+    // Collapsed: who to whom, and what was said (sentBy.js).
     getShortSummary: (msg) => {
       const text = getTextContent(msg) || (typeof msg.content === 'string' ? msg.content : '');
-      const [firstLine] = text.trim().split('\n');
-      return exchangeWords(msg.sent_by, msg.sent_by.subject || (firstLine.length <= 80 ? firstLine : `${firstLine.slice(0, 77)}...`));
+      return exchangeWords(msg.sent_by, text);
     }
   },
 
