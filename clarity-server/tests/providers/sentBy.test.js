@@ -278,7 +278,9 @@ describe('after a restart of the server', () => {
 
     test.each([
         ['missing', (f) => fs.rmSync(f)],
+        ['empty', (f) => fs.writeFileSync(f, '')],
         ['cut short', (f) => fs.writeFileSync(f, fs.readFileSync(f, 'utf8').slice(0, 60))],
+        ['not JSON', (f) => fs.writeFileSync(f, '\u0000\u0001 broken\n{')],
         ['of other values', (f) => fs.writeFileSync(f, 'null\n7\n"x"\n[]\n{}\n')],
         ['with a sender that cannot be read', (f) => fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace('"agent"', '"owner"'))]
     ])('a file that is %s counts as no mark, and the conversation is all there', async (_what, damage) => {

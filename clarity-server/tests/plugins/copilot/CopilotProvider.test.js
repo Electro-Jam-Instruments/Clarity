@@ -542,6 +542,12 @@ describe('CopilotProvider', () => {
   // =============================================
 
   describe('utility methods', () => {
+    it('hasSession returns true for active sessions', async () => {
+      await provider.startSession('s1', '/project');
+      expect(provider.hasSession('s1')).toBe(true);
+      expect(provider.hasSession('s2')).toBe(false);
+    });
+
     it('getEventBuffer returns empty for unknown session', () => {
       expect(provider.getEventBuffer('unknown')).toEqual([]);
     });
