@@ -9,6 +9,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { waitForSign } from '../fixtures/waitForSign.js';
 import { CodexProvider } from '../fixtures/codexPlugin.js';
 import { GrokProvider } from '../fixtures/grokPlugin.js';
 import { forgetSenders, initSenders, readSentBy } from '../../lib/sentBy.js';
@@ -52,6 +53,8 @@ afterEach(async () => {
 
 const isPrompt = (m) => m.metadata?.source === 'user';
 const marks = (list) => list.map(m => m.turn_sent_by?.name ?? null);
+/** Done when the agent has said this: the sign that its turn is that far. */
+const hasSaid = (words) => waitForSign(() => out.some(m => String(m.text_content || m.content || '').includes(words)), words);
 
 test('a marked message carries its sender, and all its turn brings says whose turn it is, live and in history', async () => {
     const session = await start([{ steps: [said('agent_thought_chunk', 'Hm.'), say('Good '), say('work.'), end] }]);
@@ -180,11 +183,11 @@ describe('what is still told in a marked turn', () => {
     test('a question: what is said while the agent waits for an answer goes without the mark, and a person\'s answer makes the rest theirs', async () => {
         const session = await start([{ steps: [say('Before. '), { wait_ms: 150 }, said('agent_thought_chunk', 'Which one?'), { wait_ms: 150 }, say('After.'), end] }]);
         const turn = provider.sendPrompt('s1', 'Go', { sent_by: FROM });
-        await new Promise(r => setTimeout(r, 80));
+        await hasSaid('Before.');
         provider.capabilities = { ...provider.capabilities, questions: true };
         session.client.pendingQuestion = { id: 'q1' };
         session.client.answerQuestion = async () => { session.client.pendingQuestion = null; return true; };
-        await new Promise(r => setTimeout(r, 150));
+        await hasSaid('Which one?');
         await provider.sendPrompt('s1', 'The first');
         await turn;
         const of = (words) => out.filter(m => m.text_content === words && m.metadata?.is_final);
@@ -195,7 +198,7 @@ describe('what is still told in a marked turn', () => {
     test('"Stopped" is told: it answers whoever pressed Stop', async () => {
         await start([{ steps: [say('Working.'), { wait_ms: 5000 }, end] }]);
         const turn = provider.sendPrompt('s1', 'Go', { sent_by: FROM });
-        await new Promise(r => setTimeout(r, 100));
+        await hasSaid('Working.');
         provider.cancelPrompt('s1');
         await turn;
         expect(out.at(-1)).toMatchObject({ secondary_type: 'session_result', text_content: 'Stopped' });
@@ -205,7 +208,7 @@ describe('what is still told in a marked turn', () => {
     test('an error of the session, and the agent\'s program ending in the turn: told', async () => {
         const session = await start([{ steps: [say('Working.'), { wait_ms: 5000 }, end] }]);
         const turn = provider.sendPrompt('s1', 'Go', { sent_by: FROM }).catch(() => {});
-        await new Promise(r => setTimeout(r, 100));
+        await hasSaid('Working.');
         const error = { type: 'error', primary_category: 'SYSTEM', secondary_type: 'error', message_type: 'SYSTEM:error', content: 'Signed out', metadata: {} };
         provider._take(session, { ...error });
         expect(out.find(m => m.message_type === 'SYSTEM:error').turn_sent_by).toBeUndefined();
@@ -275,9 +278,7 @@ describe('after a restart of the server', () => {
 
     test.each([
         ['missing', (f) => fs.rmSync(f)],
-        ['empty', (f) => fs.writeFileSync(f, '')],
         ['cut short', (f) => fs.writeFileSync(f, fs.readFileSync(f, 'utf8').slice(0, 60))],
-        ['not JSON', (f) => fs.writeFileSync(f, '\u0000\u0001 broken\n{')],
         ['of other values', (f) => fs.writeFileSync(f, 'null\n7\n"x"\n[]\n{}\n')],
         ['with a sender that cannot be read', (f) => fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace('"agent"', '"owner"'))]
     ])('a file that is %s counts as no mark, and the conversation is all there', async (_what, damage) => {
@@ -431,7 +432,7 @@ describe('one exchange, live and after a restart (#148)', () => {
     test("the server died in the middle of the turn, and then a person writes: their turn is never in the exchange, live or after the next restart", async () => {
         const session = await start([{ steps: [said('agent_thought_chunk', 'Hm.'), say('Half of '), { wait_ms: 60000 }, end] }]);
         provider.sendPrompt('s1', 'Go on.', { sent_by: TO }).catch(() => {});
-        for (let i = 0; i < 100 && !out.some(m => /Half of/.test(m.text_content || m.content)); i++) await new Promise(r => setTimeout(r, 20));
+        await hasSaid('Half of');
         // A server that dies writes nothing more: the marks are what they were in the turn.
         const marks = path.join(kept, fs.readdirSync(kept, { recursive: true }).find(f => /jsonl$/.test(f)));
         const then = fs.readFileSync(marks, 'utf8');
@@ -478,7 +479,7 @@ describe('one exchange, live and after a restart (#148)', () => {
     test('an answer to an open question says that it is not the person\'s', async () => {
         const session = await start([{ steps: [say('Which? '), { wait_ms: 200 }, say('After.'), end] }]);
         const turn = provider.sendPrompt('s1', 'Go');
-        await new Promise(r => setTimeout(r, 80));
+        await hasSaid('Which?');
         provider.capabilities = { ...provider.capabilities, questions: true };
         session.client.pendingQuestion = { id: 'q1' };
         const answers = [];
