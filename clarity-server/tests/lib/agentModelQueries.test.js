@@ -18,6 +18,7 @@ import { fileURLToPath } from 'url';
 import {
     queryClaudeModels
 } from '../../lib/modelCatalog/liveQuery.js';
+import { waitForSign } from '../fixtures/waitForSign.js';
 import { queryCodexModels } from '../fixtures/codexPlugin.js';
 import { queryCopilotModels } from '../fixtures/copilotPlugin.js';
 import { queryGrokModels } from '../fixtures/grokPlugin.js';
@@ -455,8 +456,8 @@ describe('reload is bounded: one round at a time, and the newest answer stands (
 
         pending.shift()({ models: ['opus'] });
         await first;
-        await delay(10);
         // The one round queued behind the first, shared by all ten.
+        await waitForSign(() => asks > 1, 'the second round');
         expect(asks).toBe(2);
 
         pending.shift()({ models: ['opus'] });
