@@ -12478,6 +12478,23 @@ async function agentMessageCheck() {
     await page.send('Emulation.clearDeviceMetricsOverride')
   }
 
+  say('A LONG ONE: TWO WHOLE LINES')
+  // At 100%, at 200% zoom of a 1280x900 window, and narrow.
+  const long = 'Marked, the kettle test is ready. Two parts of it were slow, and both were repaired this morning. The list of what is left is in the folder of the project, and nothing else waits for you before the evening comes around.'
+  await tell(['codex'], long, { kind: 'agent', name: 'night-runner', to: 'Worker' })
+  await settle([v])
+  for (const [width, height, scale] of [[1200, 900, 1], [640, 450, 2], [360, 502, 1]]) {
+    await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: false })
+    await settle([v])
+    await toList()
+    const two = await v.inView(`${LIST} const box = [...row.querySelectorAll('div')].find(d => getComputedStyle(d).overflowY === 'hidden' && getComputedStyle(d).maxHeight !== 'none'), css = getComputedStyle(box), line = parseFloat(css.lineHeight)
+      return { name: row.getAttribute('aria-label'), lines: box.clientHeight / line, wide: list.scrollWidth - list.clientWidth, page: document.documentElement.scrollWidth - innerWidth }`)
+    fs.writeFileSync(path.join(LOGS, `exchange-long-${width}x${height}.png`), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64'))
+    const lines = Math.round(two.lines)
+    check(`${width}x${height} at ${scale * 100}%: ${lines} whole line${lines === 1 ? '' : 's'}, two at most`, Math.abs(two.lines - lines) < 0.1 && lines >= 1 && lines <= 2 && (width > 1000 || lines === 2) && two.wide <= 0 && two.page <= 0 && /^night-runner to Worker: Marked, the kettle test is ready\. Two parts .*\.\.\.$/.test(two.name) && two.name.length <= 'night-runner to Worker: '.length + 200, two)
+  }
+  await page.send('Emulation.clearDeviceMetricsOverride')
+
   say('A TURN THAT FAILS')
   await v.open('Photo Organizer')
   await until(async () => !(await unread()).length, 5000, 'none unread')
@@ -12558,7 +12575,7 @@ async function agentMessageCheck() {
     const joined = await ack(s, 'unified:join-project', { project_id: await projectKey(id(a)), with_history: true })
     const history = joined?.buffered_events || []
     const prompts = history.filter(m => m.secondary_type === 'user_text').map(m => ({ words: turnText(m), sent_by: m.sent_by }))
-    const wrong = prompts.filter(m => /^Marked/.test(m.words) !== (m.sent_by?.kind === 'agent' && m.sent_by.name === 'night-runner' && m.sent_by.to === NAMES[a] && !!m.sent_by.subject))
+    const wrong = prompts.filter(m => /^Marked/.test(m.words) !== (m.sent_by?.kind === 'agent' && m.sent_by.name === 'night-runner' && (m.words === long ? m.sent_by.to === 'Worker' && !m.sent_by.subject : m.sent_by.to === NAMES[a] && !!m.sent_by.subject)))
     check(`${a}: all its ${prompts.length} messages are back, each marked one with its sender, and no other`, prompts.length >= 7 && !wrong.length, { prompts })
     // The agent's own record of the conversation: what it got, word for word.
     const got = a === 'claude'
