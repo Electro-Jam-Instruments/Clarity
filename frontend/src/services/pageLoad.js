@@ -21,6 +21,7 @@ const NOTE = 'clarity_page_before'
 let line = null         // this load's line, until it is sent
 let mayWrite = false
 let forUpdate = false   // this page is about to load itself anew, after an update
+let left = false        // the page has been left: its note is final
 let writeNote = () => {}
 
 function takeNote() {
@@ -43,6 +44,7 @@ export function watchPageLoad({
 } = {}) {
   mayWrite = false
   forUpdate = false
+  left = false
   const opened = now()
   const before = takeNote()
   line = {
@@ -60,6 +62,7 @@ export function watchPageLoad({
   }
 
   writeNote = () => {
+    if (left) return
     const bytes = memory()
     try {
       sessionStorage.setItem(NOTE, JSON.stringify({
@@ -70,7 +73,6 @@ export function watchPageLoad({
   }
 
   // Leaving a page hides it too, after 'pagehide': that is not "hidden at the end".
-  let left = false
   const onVisibility = () => {
     if (left) return
     if (doc.hidden) writeNote()
@@ -102,6 +104,7 @@ export function pageMayWrite() {
 
 /** Called right before the page loads itself anew after an update. */
 export function noteUpdateReload() {
+  if (left) return   // the person's own reload or leaving: hiding the page woke the one that waited
   forUpdate = true
   writeNote()
 }

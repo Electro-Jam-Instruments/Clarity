@@ -74,6 +74,17 @@ describe('the reason', () => {
     expect(lastLine()).toMatchObject({ reason: 'update', before: { hidden: true } })
   })
 
+  // Leaving hides the page, and that wakes the reload that waits for it to be hidden.
+  it.each(['reload', 'navigate'])('left by the person while the update waits (%s): not the update', (navigation) => {
+    const page = load()
+    let whenHidden
+    noteOwnServerVersion('2.0.0', { served: true, appVersion: '1.0.0', isHidden: () => false, onHidden: (fn) => { whenHidden = fn }, reload: () => {} })
+    page.leave()
+    whenHidden()
+    load({ navigation })
+    expect(lastLine()).toMatchObject({ reason: navigation === 'reload' ? 'reload' : 'plain', before: { hidden: false } })
+  })
+
   it('loaded by Clarity because the new app took over', () => {
     const page = load()
     const sw = Object.assign(new EventTarget(), { controller: {}, register: () => Promise.resolve() })
@@ -106,6 +117,14 @@ describe('the page before', () => {
     clock += 60_000
     page.leave()
     load({ navigation: 'reload' })
+    expect(lastLine().before.hidden).toBe(false)
+  })
+
+  it('left while looked at, then frozen: still not hidden', () => {
+    const page = load()
+    page.leave()
+    page.freeze()
+    load()
     expect(lastLine().before.hidden).toBe(false)
   })
 
