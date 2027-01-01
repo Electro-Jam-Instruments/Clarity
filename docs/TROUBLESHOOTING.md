@@ -120,7 +120,7 @@ Pairings, removals and session control are also recorded in a file named for the
 
 ## Why a page loaded
 
-Each time the Clarity page loads, it writes one line in its own server's log. Search `clarity-server.log` for `[CLIENT] page-load`.
+Each time the Clarity page loads, it writes one line in its own server's log. The line is written once that server answers and accepts the browser, so a page that is closed or loaded again before then leaves none. Search `clarity-server.log` for `[CLIENT] page-load`.
 
 ```text
 [CLIENT] page-load {"at":"2026-12-31T18:20:05.000Z","reason":"discarded","navigation":"back_forward","before":{"open_seconds":5400,"hidden":true,"js_memory_mb":310,"noted_seconds_ago":1260}}
