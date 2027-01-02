@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.9.26] - 2027-01-01
+
+This alpha is for testing only. Nothing prompts a regular install to update to it.
+
 ### Added
 - **The server's log says why each page loaded.** The browser threw it away, Clarity was updated, it was reloaded, or it was a plain load. Nothing is said or shown. (Issue #202.)
 
@@ -16,6 +20,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 - **After a server restart, messages between agents stay one collapsed row.** A page that was open could show them as plain messages until you reloaded it. (Issue #208.)
 - **Add project opens right after you made a project.** Now and then it said that no server is connected. (Issue #210.)
+
+### Known issues
+- A page with many sessions still loads slowly, though sooner than before. (Issue #130.)
+- When an OpenAI key is set on the computer, starting a Codex session uses it and replaces the saved ChatGPT sign-in. (Issue #123.)
+- When a server restarts in the middle of a reply, the reply is lost and nothing says so. (Issue #127.)
+- After a server crashes, a project can say it runs elsewhere when nothing runs it. (Issue #199.)
 
 ## [0.9.25] - 2026-12-30
 
