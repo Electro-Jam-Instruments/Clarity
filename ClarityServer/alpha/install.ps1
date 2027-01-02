@@ -2529,7 +2529,9 @@ function Install-Clarity {
     New-Item -ItemType Directory -Path $folder -Force | Out-Null
     try {
         if (Test-Path $tempExtract) { Remove-Item -Recurse -Force $tempExtract }
-        Expand-Archive -Path $tempZip -DestinationPath $tempExtract -Force
+        # Not Expand-Archive: it took 25 seconds for this package, this takes 4.
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path -LiteralPath $tempZip).ProviderPath, $tempExtract)
         # A single wrapper directory (GitHub archive style), or the contents directly.
         $topLevelItems = Get-ChildItem -Path $tempExtract
         $topLevelDirs = $topLevelItems | Where-Object { $_.PSIsContainer }

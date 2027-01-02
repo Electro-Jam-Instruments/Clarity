@@ -656,7 +656,9 @@ function New-StagedTree {
     }
 
     Write-Log "Extracting to $StagingPath"
-    Expand-Archive -LiteralPath $zipPath -DestinationPath $StagingPath -Force
+    # Not Expand-Archive: it took 25 seconds for this package, this takes 4.
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::ExtractToDirectory($zipPath, $StagingPath)
 
     # Some archives wrap everything in a single top-level folder. Flatten it so the
     # staged tree has the same shape as the install.
